@@ -1,0 +1,106 @@
+package com.sk.devutils.app
+import com.sk.cryptoutils.app.ExecutionEngine
+import com.sk.cryptoutils.app.OperationRegistry
+import com.sk.cryptoutils.crypto.provider.SecureRandomFactory
+import com.sk.devutils.util.UtilityRegistry
+import com.sk.devutils.util.compare.TextCompareTool
+import com.sk.devutils.util.convert.ImageCompressTool
+import com.sk.devutils.util.convert.ImageConvertTool
+import com.sk.devutils.util.convert.TimestampTool
+import com.sk.devutils.util.crypto.CryptoToolSpec
+import com.sk.devutils.util.crypto.CryptoUtilityCatalog
+import com.sk.devutils.util.encoding.Base64Tool
+import com.sk.devutils.util.encoding.BaseConvertTool
+import com.sk.devutils.util.encoding.EscapeTool
+import com.sk.devutils.util.encoding.GzipTool
+import com.sk.devutils.util.encoding.HtmlEntityTool
+import com.sk.devutils.util.encoding.UrlTool
+import com.sk.devutils.util.format.JsonFormatterTool
+import com.sk.devutils.util.format.JsonYamlTool
+import com.sk.devutils.util.format.SqlFormatterTool
+import com.sk.devutils.util.format.XmlFormatterTool
+import com.sk.devutils.util.generate.LoremTool
+import com.sk.devutils.util.generate.PasswordTool
+import com.sk.devutils.util.generate.UuidTool
+import com.sk.devutils.util.inspect.CertificateDecoderTool
+import com.sk.devutils.util.inspect.ChecksumTool
+import com.sk.devutils.util.inspect.CronTool
+import com.sk.devutils.util.inspect.GlobTool
+import com.sk.devutils.util.inspect.HashGeneratorTool
+import com.sk.devutils.util.inspect.JwtTool
+import com.sk.devutils.util.inspect.MarkdownTool
+import com.sk.devutils.util.inspect.RegexTool
+import com.sk.devutils.util.security.DefangTool
+import com.sk.devutils.util.security.HashIdentifierTool
+import com.sk.devutils.util.security.IocExtractorTool
+import com.sk.devutils.util.security.JwtInspectorTool
+import com.sk.devutils.util.security.MagicDecoderTool
+import com.sk.devutils.util.spi.Utility
+import com.sk.devutils.util.validate.XmlValidatorTool
+import com.sk.devutils.util.validate.YamlValidatorTool
+import java.security.SecureRandom
+import java.time.Clock
+class UtilityCatalogAssembly(
+    private val operationRegistry: OperationRegistry,
+    private val engine: ExecutionEngine,
+    private val clock: Clock = Clock.systemUTC(),
+    private val random: SecureRandom = SecureRandomFactory.shared()
+) {
+    fun developerUtilities(hashGenerator: HashGeneratorTool = hashGenerator()): List<Utility> =
+        encoding() + formatting() + validation() + conversion() + generation() +
+            inspection(hashGenerator) + comparison()
+    fun securityTools(hashGenerator: HashGeneratorTool = hashGenerator()): List<Utility> = listOf(
+        MagicDecoderTool(),
+        HashIdentifierTool(hashGeneratorAlgorithmIds = hashGenerator.algorithmIds),
+        JwtInspectorTool(clock = clock),
+        IocExtractorTool(),
+        DefangTool()
+    )
+    fun missingCryptoTools(): List<CryptoToolSpec> = CryptoUtilityCatalog.missingTools(operationRegistry)
+    fun assemble(): UtilityRegistry {
+        val hashGenerator = hashGenerator()
+        val target = UtilityRegistry(developerUtilities(hashGenerator) + securityTools(hashGenerator))
+        CryptoUtilityCatalog.registerAll(target, operationRegistry, engine)
+        return target
+    }
+    private fun hashGenerator(): HashGeneratorTool = HashGeneratorTool(operationRegistry, engine)
+    private fun encoding(): List<Utility> = listOf(
+        Base64Tool(),
+        UrlTool(),
+        HtmlEntityTool(),
+        EscapeTool(),
+        GzipTool(),
+        BaseConvertTool()
+    )
+    private fun formatting(): List<Utility> = listOf(
+        JsonFormatterTool(),
+        XmlFormatterTool(),
+        SqlFormatterTool(),
+        JsonYamlTool()
+    )
+    private fun validation(): List<Utility> = listOf(
+        YamlValidatorTool(),
+        XmlValidatorTool()
+    )
+    private fun conversion(): List<Utility> = listOf(
+        ImageConvertTool(),
+        ImageCompressTool(),
+        TimestampTool(clock = clock)
+    )
+    private fun generation(): List<Utility> = listOf(
+        UuidTool(random = random, clock = clock),
+        PasswordTool(random = random),
+        LoremTool(random = random)
+    )
+    private fun inspection(hashGenerator: HashGeneratorTool): List<Utility> = listOf(
+        CronTool(clock = clock),
+        RegexTool(),
+        GlobTool(),
+        MarkdownTool(),
+        ChecksumTool(),
+        hashGenerator,
+        CertificateDecoderTool(clock = clock),
+        JwtTool(operationRegistry, engine, clock)
+    )
+    private fun comparison(): List<Utility> = listOf(TextCompareTool())
+}

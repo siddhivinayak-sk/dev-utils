@@ -1,0 +1,32 @@
+# Required_Module_Set: the Java platform modules linked into the Bundled_Runtime by jlinkRuntime.
+# This file is the single declaration of the set. One module per line; blank lines and '#' comments are ignored.
+# Reconcile with the output of `./gradlew :dev-utils:suggestModules` (jdeps) before a release.
+
+# Application and library dependencies
+java.desktop
+java.sql
+java.naming
+java.logging
+java.xml
+java.xml.crypto
+java.security.jgss
+java.prefs
+java.management
+java.net.http
+java.compiler   # javax.lang.model types referenced by error_prone_annotations (found by jdeps)
+jdk.jfr         # JFR event classes referenced by duckdb_jdbc (found by jdeps)
+
+# Cryptographic providers used through the JDK security APIs (Requirement 2.6)
+jdk.crypto.ec
+jdk.crypto.cryptoki
+
+# Locale data and character sets for the UI message bundles (Requirement 2.5)
+jdk.localedata
+jdk.charsets
+
+# Other JDK modules used by the class path
+jdk.zipfs
+jdk.httpserver
+jdk.unsupported
+jdk.unsupported.desktop
+jdk.security.auth

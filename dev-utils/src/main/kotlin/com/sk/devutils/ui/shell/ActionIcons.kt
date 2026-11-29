@@ -1,0 +1,82 @@
+package com.sk.devutils.ui.shell
+
+import com.formdev.flatlaf.extras.FlatSVGIcon
+import java.awt.Color
+import java.util.concurrent.ConcurrentHashMap
+
+object ActionIcons {
+    const val RUN = "run"
+    const val AUTO_RUN = "auto-run"
+    const val CANCEL = "cancel"
+    const val OPEN = "open"
+    const val SAVE = "save"
+    const val COPY = "copy"
+    const val CLEAR = "clear"
+    const val SWAP = "swap"
+    const val PASTE = "paste"
+    const val EXAMPLE = "example"
+    const val PRESET_SAVE = "preset-save"
+    const val PRESET_REVERT = "preset-revert"
+    const val HELP = "help"
+    const val INFO_NAME = "info"
+    const val KEY = "key"
+    const val GENERATE = "generate"
+
+    const val INFO = "icons/actions/info.svg"
+    const val INLINE_SIZE = 14
+    const val TOOLBAR_SIZE = 16
+
+    private const val DIRECTORY = "icons/actions/"
+    private const val EXTENSION = ".svg"
+    private const val LIGHT_GREY = 0x6E6E6E
+    private const val DARK_FOREGROUND = 0xBBBBBB
+
+    val NAMES: List<String> = listOf(
+        RUN, AUTO_RUN, CANCEL, OPEN, SAVE, COPY, CLEAR, SWAP, PASTE, EXAMPLE, PRESET_SAVE, PRESET_REVERT, HELP, INFO_NAME, KEY, GENERATE
+    )
+
+    private val cache = ConcurrentHashMap<Pair<String, Int>, FlatSVGIcon>()
+
+    fun resource(name: String): String = DIRECTORY + name + EXTENSION
+
+    fun icon(name: String, size: Int = TOOLBAR_SIZE): FlatSVGIcon =
+        cache.computeIfAbsent(name to size) { create(it.first, it.second) }
+
+    fun info(): FlatSVGIcon = icon(INFO_NAME, INLINE_SIZE)
+
+    fun run(size: Int = TOOLBAR_SIZE): FlatSVGIcon = icon(RUN, size)
+
+    fun autoRun(size: Int = TOOLBAR_SIZE): FlatSVGIcon = icon(AUTO_RUN, size)
+
+    fun cancel(size: Int = TOOLBAR_SIZE): FlatSVGIcon = icon(CANCEL, size)
+
+    fun open(size: Int = TOOLBAR_SIZE): FlatSVGIcon = icon(OPEN, size)
+
+    fun save(size: Int = TOOLBAR_SIZE): FlatSVGIcon = icon(SAVE, size)
+
+    fun copy(size: Int = TOOLBAR_SIZE): FlatSVGIcon = icon(COPY, size)
+
+    fun clear(size: Int = TOOLBAR_SIZE): FlatSVGIcon = icon(CLEAR, size)
+
+    fun swap(size: Int = TOOLBAR_SIZE): FlatSVGIcon = icon(SWAP, size)
+
+    fun paste(size: Int = TOOLBAR_SIZE): FlatSVGIcon = icon(PASTE, size)
+
+    fun example(size: Int = TOOLBAR_SIZE): FlatSVGIcon = icon(EXAMPLE, size)
+
+    fun presetSave(size: Int = TOOLBAR_SIZE): FlatSVGIcon = icon(PRESET_SAVE, size)
+
+    fun presetRevert(size: Int = TOOLBAR_SIZE): FlatSVGIcon = icon(PRESET_REVERT, size)
+
+    fun help(size: Int = TOOLBAR_SIZE): FlatSVGIcon = icon(HELP, size)
+
+    fun key(size: Int = TOOLBAR_SIZE): FlatSVGIcon = icon(KEY, size)
+
+    fun generate(size: Int = TOOLBAR_SIZE): FlatSVGIcon = icon(GENERATE, size)
+
+    private fun create(name: String, size: Int): FlatSVGIcon {
+        val icon = FlatSVGIcon(resource(name), size, size, ActionIcons::class.java.classLoader)
+        icon.colorFilter = FlatSVGIcon.ColorFilter().add(Color(LIGHT_GREY), Color(LIGHT_GREY), Color(DARK_FOREGROUND))
+        return icon
+    }
+}

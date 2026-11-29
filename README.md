@@ -1,0 +1,500 @@
+# Dev Utils
+
+Dev Utils is a desktop toolbox for developers. It is a Kotlin Swing application (Gradle module `:dev-utils`, main class `com.sk.devutils.app.MainKt`) that keeps common encoding, formatting, conversion, inspection, security, and cryptography tasks in one window, with tabs, drag and drop, and a saved session.
+
+Every download carries its own trimmed Java 25 runtime, so you do not need to install Java.
+
+## Contents
+
+- [Utility categories](#utility-categories)
+- [Download](#download)
+- [Verify the download](#verify-the-download)
+- [Install and start](#install-and-start)
+  - [Windows](#windows)
+  - [macOS](#macos)
+  - [Linux](#linux)
+- [Opening unsigned downloads](#opening-unsigned-downloads)
+- [Uninstall and user data](#uninstall-and-user-data)
+- [Platform support notes](#platform-support-notes)
+- [Command-line options](#command-line-options)
+- [Run from source or from the shaded JAR](#run-from-source-or-from-the-shaded-jar)
+- [Build the packages locally](#build-the-packages-locally)
+- [Publish a release](#publish-a-release)
+- [License](#license)
+
+## Utility categories
+
+The utility catalog groups tools into eight categories (`UtilityCategory` in `dev-utils/src/main/kotlin/com/sk/devutils/util/spi`).
+
+| Category | Utilities |
+|---|---|
+| Encoding | Base64 encoder/decoder, URL encoder/decoder, HTML entity encoder/decoder, escape and unescape, number base converter, gzip compress/decompress |
+| Formatting | JSON formatter and validator, XML formatter, SQL formatter, JSON to YAML converter |
+| Conversion | Image format converter, image compressor, Unix timestamp converter |
+| Generation | UUID generator, password generator, Lorem Ipsum generator |
+| Inspection | Hash generator, checksum generator, certificate decoder, JWT encoder and decoder, regex tester, glob tester, cron expression builder, Markdown preview, XML validator, YAML validator |
+| Comparison | Text compare |
+| Security | JWT security inspector, hash identifier, IOC extractor, defang and refang, magic decoder |
+| Crypto | Hashing, MAC, password hashing, key derivation, symmetric and asymmetric encryption, key agreement, key encapsulation, digital signatures, JWE, JWS, JWT, JWK, JOSE decoder, encoding, hash identifier, JWT analyzer, certificate viewer, random generator |
+
+## Download
+
+Download the files from the GitHub release named `Dev Utils <version>` on the [releases page](https://github.com/siddhivinayak-sk/kotlin-projects/releases). Release tags are named `dev-utils-v<version>`, because the repository holds several projects.
+
+Every file is named `dev-utils-<version>-<platform>.<extension>`. Each platform has one portable archive, which runs after extraction, and two native installers. The release also contains one checksum file, `dev-utils-<version>-SHA256SUMS.txt`, that covers every file.
+
+The table uses version `1.0.0` as an example.
+
+| Platform | Portable archive | Native installers | Supported OS versions (Java 25 runtime) |
+|---|---|---|---|
+| `windows-x64` | `dev-utils-1.0.0-windows-x64.zip` | `dev-utils-1.0.0-windows-x64.msi`, `dev-utils-1.0.0-windows-x64.exe` | Windows 11; Windows Server 2016, 2019, 2022, 2025 |
+| `macos-x64` (Intel) | `dev-utils-1.0.0-macos-x64.zip` | `dev-utils-1.0.0-macos-x64.dmg`, `dev-utils-1.0.0-macos-x64.pkg` | macOS 15 ¹ |
+| `macos-arm64` (Apple silicon) | `dev-utils-1.0.0-macos-arm64.zip` | `dev-utils-1.0.0-macos-arm64.dmg`, `dev-utils-1.0.0-macos-arm64.pkg` | macOS 15 ¹, macOS 26 |
+| `linux-x64` | `dev-utils-1.0.0-linux-x64.tar.gz` | `dev-utils-1.0.0-linux-x64.deb`, `dev-utils-1.0.0-linux-x64.rpm` | Ubuntu 24.04 LTS, 26.04 LTS; RHEL 8, 9, 10; Oracle Linux 8, 9, 10; SLES 15, 16 ² |
+| `linux-arm64` | `dev-utils-1.0.0-linux-arm64.tar.gz` | `dev-utils-1.0.0-linux-arm64.deb`, `dev-utils-1.0.0-linux-arm64.rpm` | RHEL 8, 9, 10; Oracle Linux 8, 9, 10 ²; built and smoke-tested on Ubuntu 24.04 |
+
+The OS versions come from the [Oracle JDK 25 Certified System Configurations](https://www.oracle.com/java/technologies/javase/products-doc-jdk25certconfig.html). Dev Utils bundles an OpenJDK 25 runtime (Eclipse Temurin in release builds), so other recent versions of these systems usually work but are not certified.
+
+1. Oracle certifies macOS 15 up to 15.6 and marks macOS 14 as no longer supported. On macOS 26, Oracle certifies Apple silicon only.
+2. Linux needs glibc 2.28 or newer, because the bundled DuckDB library requires it ([DuckDB requirements](https://duckdb.org/docs/2.0/operations_manual/installing_duckdb/requirements.html)). musl-based distributions such as Alpine are not supported. Oracle lists only XWayland mode (no native Wayland) for recent distributions; Swing applications use XWayland automatically on a Wayland desktop.
+
+There is no `windows-arm64` package. See [Platform support notes](#platform-support-notes).
+
+### Pre-release versions
+
+A pre-release such as `1.0.0-rc.1` keeps its full version in every file name (`dev-utils-1.0.0-rc.1-linux-x64.deb`). Inside the packages the version is mapped to what each format accepts:
+
+| Format | Package version for `1.0.0-rc.1` |
+|---|---|
+| DEB, RPM | `1.0.0~rc.1` (sorts before `1.0.0`, so the final release upgrades it) |
+| MSI, EXE, DMG, PKG | `1.0.0` (these formats accept numbers only) |
+| zip, tar.gz | `1.0.0-rc.1` |
+
+Because MSI, EXE, DMG, and PKG see the same number for a pre-release and its final release, uninstall a pre-release before you install the final release of the same number if the installer does not replace it.
+
+## Verify the download
+
+Download `dev-utils-<version>-SHA256SUMS.txt` into the folder that holds the file you downloaded, then run the command for your system in that folder. Each line of the checksum file has the format `<sha256>  <file name>`, as written by `sha256sum`.
+
+**Linux**
+
+```sh
+sha256sum -c --ignore-missing dev-utils-1.0.0-SHA256SUMS.txt
+```
+
+**macOS**
+
+```sh
+shasum -a 256 -c --ignore-missing dev-utils-1.0.0-SHA256SUMS.txt
+```
+
+If your `shasum` does not accept `--ignore-missing`, check only the line of your file:
+
+```sh
+grep ' dev-utils-1.0.0-macos-arm64.dmg$' dev-utils-1.0.0-SHA256SUMS.txt | shasum -a 256 -c
+```
+
+Both commands print `<file name>: OK` when the file is intact.
+
+**Windows (PowerShell)**
+
+```powershell
+$file = "dev-utils-1.0.0-windows-x64.msi"
+$expected = (Select-String -Path dev-utils-1.0.0-SHA256SUMS.txt -SimpleMatch "  $file").Line.Split(' ')[0]
+$actual = (Get-FileHash -Algorithm SHA256 $file).Hash.ToLower()
+if ($actual -eq $expected) { "OK: $file" } else { "MISMATCH: $file" }
+```
+
+`Get-FileHash -Algorithm SHA256 <file>` alone prints the digest in upper case; compare it with the line in the checksum file, ignoring case.
+
+Local builds write a per-platform checksum file, `dev-utils/build/dist/dev-utils-<version>-<platform>.sha256`, in the same format. The same commands work with that file from `dev-utils/build/dist`, and there `sha256sum -c` and `shasum -a 256 -c` work without `--ignore-missing`. Manual workflow runs also include the per-platform file in each `dev-utils-<platform>` workflow artifact.
+
+## Install and start
+
+Choose one download per machine: the portable archive needs no installation, and the native installers add Dev Utils to the operating system menus. A newer installer replaces an older installation. Your settings and session are kept, because they live in the [user data directory](#uninstall-and-user-data), outside the installation.
+
+The current releases are not code-signed, so Windows and macOS warn on first use. [Opening unsigned downloads](#opening-unsigned-downloads) lists the steps for each file type.
+
+### Windows
+
+The MSI and EXE installers install Dev Utils **for the current user only, without administrator rights**. The default installation directory is `%LocalAppData%\Dev Utils` (for example `C:\Users\<you>\AppData\Local\Dev Utils`). Both installers install the same product with the same upgrade code, so use either one.
+
+**MSI or EXE installer**
+
+1. Double-click `dev-utils-<version>-windows-x64.msi` or `dev-utils-<version>-windows-x64.exe`.
+2. Optionally change the installation directory, and choose whether to create a desktop shortcut.
+3. Finish the installer, then start **Dev Utils** from the Start menu (group **Dev Utils**) or the desktop shortcut.
+
+**Portable archive**
+
+1. Right-click `dev-utils-<version>-windows-x64.zip` > **Properties**, select **Unblock**, and click **OK** (see [SmartScreen](#windows-smartscreen)).
+2. Extract the archive, for example with right-click > **Extract All**. It contains one folder, `dev-utils-<version>-windows-x64`.
+3. Double-click `Dev Utils.exe` in that folder.
+
+The folder also contains `dev-utils-console.exe`. It is the same application with a console window that shows standard output and error, which helps when you diagnose start-up problems or use the [command-line options](#command-line-options).
+
+### macOS
+
+Pick the download that matches your Mac: `macos-arm64` for Apple silicon, `macos-x64` for Intel. Apple menu > **About This Mac** shows the chip.
+
+**DMG**
+
+1. Double-click `dev-utils-<version>-macos-<arch>.dmg`.
+2. Drag **Dev Utils** onto the **Applications** folder in the window that opens, then eject the disk image.
+3. Start **Dev Utils** from Applications or Launchpad. On first start, follow [Gatekeeper](#macos-gatekeeper).
+
+**PKG**
+
+1. Double-click `dev-utils-<version>-macos-<arch>.pkg`. If macOS blocks the installer, follow [Gatekeeper](#macos-gatekeeper) and open it again.
+2. Follow the installer. It installs `Dev Utils.app` into `/Applications` and may ask for an administrator password.
+3. Start **Dev Utils** from Applications or Launchpad.
+
+**Portable archive**
+
+1. Double-click `dev-utils-<version>-macos-<arch>.zip` to extract it. It contains the folder `dev-utils-<version>-macos-<arch>` with `Dev Utils.app` inside.
+2. Optionally move `Dev Utils.app` to `/Applications`.
+3. Remove the quarantine flag, then double-click the app:
+
+   ```sh
+   xattr -dr com.apple.quarantine "dev-utils-1.0.0-macos-arm64/Dev Utils.app"
+   ```
+
+### Linux
+
+The DEB and RPM packages install Dev Utils into `/opt/dev-utils` and add a **Dev Utils** entry with the application icon to the desktop menu under **Development**. Installing a package needs `sudo`.
+
+**DEB (Debian, Ubuntu)**
+
+```sh
+sudo apt install ./dev-utils-1.0.0-linux-x64.deb
+```
+
+**RPM (Fedora, RHEL, Oracle Linux, SUSE)**
+
+```sh
+sudo dnf install ./dev-utils-1.0.0-linux-x64.rpm
+# SUSE: sudo zypper install ./dev-utils-1.0.0-linux-x64.rpm
+```
+
+The RPM is not GPG-signed. If your package manager refuses it for that reason, add `--nogpgcheck` (dnf) or `--allow-unsigned-rpm` (zypper).
+
+Start Dev Utils from the desktop menu, or from a terminal:
+
+```sh
+"/opt/dev-utils/bin/Dev Utils"
+```
+
+**Portable archive**
+
+```sh
+tar -xzf dev-utils-1.0.0-linux-x64.tar.gz
+"./dev-utils-1.0.0-linux-x64/bin/Dev Utils"
+```
+
+The portable archive adds no menu entry. You can move the extracted folder anywhere; it needs no root rights.
+
+### Launcher locations
+
+| | Installed | Portable archive (inside the extracted folder) |
+|---|---|---|
+| Windows | `%LocalAppData%\Dev Utils\Dev Utils.exe`, `dev-utils-console.exe` | `Dev Utils.exe`, `dev-utils-console.exe` |
+| macOS | `/Applications/Dev Utils.app/Contents/MacOS/Dev Utils` | `Dev Utils.app/Contents/MacOS/Dev Utils` |
+| Linux | `/opt/dev-utils/bin/Dev Utils` | `bin/Dev Utils` |
+
+## Opening unsigned downloads
+
+Dev Utils releases are unsigned until code signing is set up (see [Signing](#optional-code-signing-and-notarization)). Verify the [checksum](#verify-the-download) first, then use the steps below.
+
+### Windows SmartScreen
+
+Windows marks downloaded files, and SmartScreen shows **Windows protected your PC** when you open an unsigned EXE or MSI, or an app extracted from a downloaded zip.
+
+| Download | What to do |
+|---|---|
+| EXE installer | In the SmartScreen dialog, click **More info**, then **Run anyway**. |
+| MSI installer | Same as the EXE: **More info** > **Run anyway**. |
+| Portable zip | Before extracting, right-click the zip > **Properties** > select **Unblock** > **OK**. The extracted files then open without a prompt. If you already extracted it, unblock the files in PowerShell: `Get-ChildItem -Recurse .\dev-utils-1.0.0-windows-x64 \| Unblock-File`, or click **More info** > **Run anyway** when `Dev Utils.exe` starts. |
+
+If **Smart App Control** is on (Windows 11), it blocks unsigned apps and offers no per-app exception ([Microsoft FAQ](https://support.microsoft.com/en-us/windows/smart-app-control-frequently-asked-questions-285ea03d-fa88-4d56-882e-6698afdb7003)). In that case wait for a signed release, or run Dev Utils from the shaded JAR.
+
+### macOS Gatekeeper
+
+macOS blocks apps and installers that are not notarized by Apple. On macOS 15 and later, the Control-click (right-click) > **Open** shortcut no longer bypasses this check; you approve the app in System Settings instead ([Apple support](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac)).
+
+1. Open the app or installer once. macOS reports that it cannot verify it. Click **Done**.
+2. Open **System Settings** > **Privacy & Security**, scroll to **Security**, and click **Open Anyway** next to the Dev Utils message.
+3. Confirm with your password or Touch ID, then click **Open** in the next dialog.
+
+On macOS 14 and earlier, Control-click the app or installer and choose **Open**, then **Open** again.
+
+| Download | What to do |
+|---|---|
+| DMG | Drag the app to Applications, then apply the steps above to `Dev Utils.app` on first start. |
+| PKG | Apply the steps above to the `.pkg` file, then run the installer. If the installed app is blocked at first start, apply the steps to the app too. |
+| Portable zip | Run `xattr -dr com.apple.quarantine "<folder>/Dev Utils.app"` after extracting, or apply the steps above on first start. |
+
+Instead of the System Settings steps you can remove the quarantine flag from any download in Terminal: `xattr -dr com.apple.quarantine <file or app>`.
+
+## Uninstall and user data
+
+### Uninstall
+
+| System | Download | How to uninstall |
+|---|---|---|
+| Windows | MSI or EXE | **Settings** > **Apps** > **Installed apps** > **Dev Utils** > **Uninstall** (or Control Panel > **Programs and Features**). |
+| Windows | Portable zip | Delete the extracted folder. |
+| macOS | DMG, PKG, or zip | Quit Dev Utils and move `Dev Utils.app` to the Trash. For the PKG you can also delete the installer receipt: find it with `pkgutil --pkgs \| grep -i devutils` and remove it with `sudo pkgutil --forget <id>`. |
+| Linux | DEB | `sudo apt remove dev-utils` |
+| Linux | RPM | `sudo dnf remove dev-utils` (SUSE: `sudo zypper remove dev-utils`) |
+| Linux | Portable tar.gz | Delete the extracted folder. |
+
+Uninstalling removes the application files and the menu entries the installer created.
+
+### User data directory
+
+Dev Utils keeps its configuration database (`cryptographic_utils.duckdb`), saved session, and logs (`logs/`) in the user data directory, outside the installation:
+
+| System | Location |
+|---|---|
+| Windows | `%USERPROFILE%\.cryptographic_utils` (a hidden folder) |
+| macOS, Linux | `~/.cryptographic_utils` (readable by the owner only) |
+
+Installing, upgrading, and uninstalling leave this directory unchanged. The packaged application and the shaded JAR share it, so your settings carry over between them. To remove your data as well, delete the directory after uninstalling. This deletes all saved settings and sessions:
+
+```sh
+rm -rf ~/.cryptographic_utils                                     # macOS, Linux
+```
+
+```powershell
+Remove-Item -Recurse -Force "$env:USERPROFILE\.cryptographic_utils"   # Windows
+```
+
+If Dev Utils fails to start, it shows an error dialog and writes the cause to the log files in `logs/`.
+
+## Platform support notes
+
+- **macOS on Intel (`macos-x64`) is supported for a limited time.** DuckDB, which stores the configuration, only partially supports Intel Macs in version 2.0, and DuckDB 2.1 drops them ([DuckDB requirements](https://duckdb.org/docs/2.0/operations_manual/installing_duckdb/requirements.html)). The GitHub `macos-15-intel` runner that builds this package is available until August 2027 ([announcement](https://github.com/actions/runner-images/issues/13045)). When Dev Utils moves to DuckDB 2.1 or the runner is retired, whichever comes first, `macos-x64` packages stop. The last `macos-x64` release keeps working, but receives no updates.
+- **Windows on Arm (`windows-arm64`) has no native package**, because the WebP image library (webp-imageio 0.9.0) has no Windows arm64 build. Install the `windows-x64` package instead; Windows 11 on Arm runs it through its built-in x64 emulation. Windows 10 on Arm emulates only 32-bit x86 apps and cannot run it ([Microsoft: how emulation works on Arm](https://learn.microsoft.com/en-us/windows/arm/apps-on-arm-x86-emulation)).
+- **WebP fallback.** If the WebP native library cannot load at run time (for example when the temporary directory does not allow running files), Dev Utils still reads WebP images through a pure-Java reader, removes WebP from the image converter's target formats, and records the cause in the log.
+- **Configuration store fallback.** If the DuckDB native library cannot load, Dev Utils shows an error notice and keeps running the utilities that do not need saved configuration.
+
+## Command-line options
+
+The launcher passes its arguments to the application unchanged. Dev Utils accepts no argument (start the window) or exactly one option:
+
+| Option | Effect |
+|---|---|
+| `--version` | Prints one line and exits with code 0 without opening a window. |
+| `--smoke-test` | Initializes the application without opening a window and exits with a status code. |
+
+Any other argument, or more than one option, prints the problem and `Usage: dev-utils [--version | --smoke-test]` to standard error and exits with code 64.
+
+On Windows use `dev-utils-console.exe` for these options, because `Dev Utils.exe` has no console to print to.
+
+```sh
+"/opt/dev-utils/bin/Dev Utils" --version                                  # Linux
+"/Applications/Dev Utils.app/Contents/MacOS/Dev Utils" --version          # macOS
+```
+
+```powershell
+& "$env:LOCALAPPDATA\Dev Utils\dev-utils-console.exe" --version             # Windows
+```
+
+The output has the format `Dev Utils <version> (Java <runtime version>, <OS name> <CPU architecture>)`, for example:
+
+```text
+Dev Utils 1.0.0 (Java 25.0.1+8-LTS, Linux amd64)
+```
+
+### Smoke test
+
+`--smoke-test` checks what packaging can break: it installs the look and feel, loads the message bundles, icons, and syntax-highlighting themes, opens the configuration store, runs a DuckDB query, and checks the WebP native library. It opens no window, but Swing still needs a display, so on a Linux machine without one run it under `xvfb-run -a`.
+
+By default the smoke test uses the real user data directory. Set `DEV_UTILS_DATA_DIR` to run it against a separate directory; this variable applies only to `--smoke-test`, not to normal starts.
+
+```sh
+DEV_UTILS_DATA_DIR="$(mktemp -d)" xvfb-run -a "/opt/dev-utils/bin/Dev Utils" --smoke-test; echo "exit=$?"
+```
+
+```powershell
+$env:DEV_UTILS_DATA_DIR = Join-Path $env:TEMP "dev-utils-smoke"
+& "$env:LOCALAPPDATA\Dev Utils\dev-utils-console.exe" --smoke-test; "exit=$LASTEXITCODE"
+Remove-Item Env:DEV_UTILS_DATA_DIR
+```
+
+On failure it prints `step=<name> cause=<exception>: <message>` to standard error. The steps are `look-and-feel`, `resources`, `configuration-store`, `duckdb-native`, and `webp-native`.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | All steps passed. |
+| 2 | No display is available (headless). |
+| 3 | The configuration database is locked by another running Dev Utils. |
+| 4 | The configuration database is corrupt. |
+| 5 | The configuration database could not be opened, including when the DuckDB native library is unavailable, or the DuckDB probe query failed. |
+| 70 | Another step failed (for example look and feel, resources, or the WebP native library). |
+
+## Run from source or from the shaded JAR
+
+All Gradle commands below run in the `crypto-utils` directory. Use `./gradlew` on macOS and Linux and `.\gradlew.bat` on Windows.
+
+### Prerequisites
+
+- A JDK 17 or newer to run Gradle 9.9.2 (the wrapper downloads Gradle itself).
+- The Java 25 toolchain (`jdkToolchainVersion=25` in `gradle.properties`). Gradle uses an installed JDK 25 when it finds one and otherwise downloads one through the Foojay toolchain resolver. You do not need to set `JAVA_HOME` to JDK 25.
+
+### From source
+
+The `:dev-utils` module has no Gradle `run` task. Run it from your IDE or from a packaged App_Image:
+
+- **IDE (IntelliJ IDEA)**: open the `crypto-utils` directory as a Gradle project, set the project SDK to JDK 25, and run `com.sk.devutils.app.MainKt` (the `main` function in `dev-utils/src/main/kotlin/com/sk/devutils/app/Main.kt`) with the class path of the `dev-utils` module's `main` source set. Add the VM option `--enable-native-access=ALL-UNNAMED` to avoid JDK native-access warnings from DuckDB and webp-imageio. Add `--version` or `--smoke-test` as program arguments to try the options.
+- **App_Image**: `./gradlew :dev-utils:appImage` builds the self-contained application from the current sources into `dev-utils/build/jpackage/` (`Dev Utils/` on Windows and Linux, `Dev Utils.app` on macOS). Start the launcher listed in [Launcher locations](#launcher-locations), relative to that directory.
+
+### From the shaded JAR
+
+The shaded JAR contains the application and all libraries but no Java runtime, so it needs Java 25 installed.
+
+```sh
+./gradlew :dev-utils:shadowJar          # also built by ./gradlew build
+java --enable-native-access=ALL-UNNAMED -jar dev-utils/build/libs/dev-utils-1.0.0.jar
+java --enable-native-access=ALL-UNNAMED -jar dev-utils/build/libs/dev-utils-1.0.0.jar --version
+DEV_UTILS_DATA_DIR="$(mktemp -d)" java --enable-native-access=ALL-UNNAMED -jar dev-utils/build/libs/dev-utils-1.0.0.jar --smoke-test
+```
+
+Without `--enable-native-access=ALL-UNNAMED` the JAR still runs, but the JDK prints native-access warnings when DuckDB and webp-imageio load their libraries. The packaged launchers pass this option already (`jpackageJavaOptions` in `gradle.properties`).
+
+On an Intel Mac, the IDE run and the shaded JAR cannot open the configuration store: they use the default DuckDB JAR, which has no macOS x64 library. Dev Utils then shows an error notice and runs the other utilities, and `--smoke-test` exits with code 5. The `macos-x64` packages and `appImage` use the DuckDB `macos_amd64` JAR and are not affected.
+
+`./gradlew :dev-utils:shadedJarLaunchTest` starts the shaded JAR with `--version` and `--smoke-test` in a child JVM as an automated check.
+
+## Build the packages locally
+
+`jpackage` cannot cross-compile, so each machine builds only the packages of its own operating system and CPU architecture (the host platform). The build fails with the list of supported platforms on any other host, for example Windows on Arm. All outputs go to `dev-utils/build/dist`.
+
+### Tools per operating system
+
+The build uses the `jlink` and `jpackage` tools of the Java 25 toolchain resolved by Gradle, independent of the Java that runs Gradle. Each installer task checks its external tools first and fails with the missing tool's name and install command.
+
+| Host | Needed for | Tools and install commands |
+|---|---|---|
+| Windows | MSI, EXE | WiX 5 CLI `5.0.2` (`wixCliVersion`) with the Util and UI extensions. Install the [.NET SDK](https://dotnet.microsoft.com/download), then: `dotnet tool install --global wix --version 5.0.2` and `wix extension add -g WixToolset.Util.wixext/5.0.2 WixToolset.UI.wixext/5.0.2`. Gradle also finds `wix.exe` in `%USERPROFILE%\.dotnet\tools` when it is not on `PATH`. WiX v3 (`candle` and `light`) from [wixtoolset.org](https://wixtoolset.org) works as well. |
+| Windows | Signing only | `signtool.exe` from the Windows SDK. |
+| macOS | DMG, PKG | Nothing extra: `hdiutil`, `pkgbuild`, and `productbuild` ship with macOS. |
+| macOS | Signing and notarization | Xcode command-line tools (`xcode-select --install`) for `codesign`, `xcrun notarytool`, and `xcrun stapler`. |
+| Linux | DEB | `fakeroot` and `dpkg-deb`: `sudo apt-get install fakeroot dpkg` |
+| Linux | RPM | `rpmbuild`: `sudo apt-get install rpm` (Debian, Ubuntu) or `sudo dnf install rpm-build` (Fedora, RHEL) |
+| Linux | `verifyPackage` without a display | `xvfb-run`: `sudo apt-get install xvfb` |
+
+On Ubuntu, one command installs everything the release pipeline uses: `sudo apt-get install fakeroot rpm xvfb`.
+
+### Gradle tasks
+
+Run each task as `./gradlew :dev-utils:<task>`.
+
+| Task | Output or effect |
+|---|---|
+| `checkPackagingEnvironment` | Validates the host platform, `appVersion`, and toolchain, and prints the packaging settings. |
+| `prepareAppClasspath` | Copies the application JAR and its libraries to `build/jpackage-input`, replacing the DuckDB JAR with the one for the host platform only. |
+| `suggestModules` | Runs `jdeps` over the class path and reports the Java modules it uses compared with `build-logic/src/main/resources/required-modules.txt` (report in `build/reports/suggest-modules.txt`). Update that file when the report shows missing modules. |
+| `jlinkRuntime` | Builds the trimmed Java 25 runtime in `build/runtime`. |
+| `appImage` | Builds the App_Image in `build/jpackage` (launcher, runtime, class path, icon, and `legal/` notices). |
+| `verifyPackage` | Checks the App_Image contents and runtime modules, runs the launcher with `--smoke-test` (90-second timeout, temporary data directory, `xvfb-run -a` on Linux without `DISPLAY`) and checks the `--version` output. |
+| `portableArchive` | `build/dist/dev-utils-<version>-<platform>.zip` (Windows, macOS) or `.tar.gz` (Linux). |
+| `msiInstaller`, `exeInstaller` | Windows only: `build/dist/dev-utils-<version>-windows-x64.msi` and `.exe`. |
+| `dmgInstaller`, `pkgInstaller` | macOS only: `build/dist/dev-utils-<version>-macos-<arch>.dmg` and `.pkg`. |
+| `debInstaller`, `rpmInstaller` | Linux only: `build/dist/dev-utils-<version>-linux-<arch>.deb` and `.rpm`. |
+| `nativeInstallers` | Both installers of the host platform. |
+| `checksums` | `build/dist/dev-utils-<version>-<platform>.sha256` for the artifacts already in `build/dist`. |
+| `packageAll` | The portable archive and both installers, followed by `checksums`. |
+| `generateIconSet` | Regenerates `packaging/icons/devutils.ico`, `.icns`, `.png` and the window icon from `packaging/icons/devutils-source.png` (see `packaging/icons/README.md`). |
+| `renderPlaceholderIcon` | Renders the placeholder source icon to `build/icons/devutils-source.png`. |
+| `checkReleaseTag` | Release pipeline: fails when `-PreleaseTag=dev-utils-v<version>` does not match `appVersion`. |
+| `combineChecksums` | Release pipeline: merges the per-platform `.sha256` files in `-PchecksumsDir=<dir>` into `dev-utils-<version>-SHA256SUMS.txt` after re-hashing every artifact. |
+
+Typical commands:
+
+```sh
+./gradlew build                                        # tests and the shaded JAR
+./gradlew :dev-utils:packageAll :dev-utils:verifyPackage   # every package of this host, then verify
+./gradlew :dev-utils:portableArchive                   # only the portable archive
+./gradlew -p build-logic test                          # unit and property tests of the packaging logic
+./gradlew -p build-logic functionalTest                # Gradle TestKit tests (needs network access)
+```
+
+`build`, `test`, `check`, and `shadowJar` do not run any packaging task.
+
+The package metadata (name, vendor, description, copyright, license, homepage, macOS bundle identifier, Windows upgrade code, Linux package name, launcher Java options) and the version are declared once in `gradle.properties` (`appVersion` and the `jpackage*` properties). `appVersion` must have the form `MAJOR.MINOR.PATCH` with an optional `-suffix`, MAJOR at least 1, MAJOR and MINOR at most 255, and PATCH at most 65535; the build stops with an explanation otherwise.
+
+## Publish a release
+
+The workflow `.github/workflows/dev-utils-release.yml` builds, tests, packages, and verifies Dev Utils on one GitHub-hosted runner per platform: `windows-2025`, `macos-15-intel`, `macos-latest`, `ubuntu-24.04`, and `ubuntu-24.04-arm`.
+
+1. Set `appVersion` in `crypto-utils/gradle.properties` (for example `appVersion=1.1.0`), commit, and push.
+2. Tag the commit and push the tag:
+
+   ```sh
+   git tag dev-utils-v1.1.0
+   git push origin dev-utils-v1.1.0
+   ```
+
+3. The workflow fails early if the tag version differs from `appVersion`. When every platform job succeeds, it creates the GitHub release `Dev Utils 1.1.0` with every package and `dev-utils-1.1.0-SHA256SUMS.txt`. A version with a pre-release suffix, such as `1.1.0-rc.1`, is published as a GitHub pre-release. If any platform fails, no release is created.
+
+Other triggers:
+
+- **Manual run** (Actions > `dev-utils-release` > **Run workflow**): builds every platform and uploads the files as workflow artifacts named `dev-utils-<platform>`, without a release.
+- **Pull request** that changes `crypto-utils/**` or the workflow: builds, tests, and verifies the `linux-x64` App_Image only.
+
+### Optional code signing and notarization
+
+Signing is off by default. Without signing secrets the build prints a notice that the packages are unsigned. To turn signing on, add the secrets below under the repository's **Settings** > **Secrets and variables** > **Actions**; the workflow passes them to the build, so no workflow change is needed. For a local build, set the same names as environment variables before running Gradle. Package file names are the same for signed and unsigned builds.
+
+| Secret | Platform | Value |
+|---|---|---|
+| `DEVUTILS_WIN_CERT_BASE64` | Windows | Base64 of the code-signing certificate (`.pfx`). Turns Windows signing on. |
+| `DEVUTILS_WIN_CERT_PASSWORD` | Windows | Password of the `.pfx` (optional for a passwordless file). |
+| `DEVUTILS_WIN_TIMESTAMP_URL` | Windows | RFC 3161 timestamp server (optional, default `http://timestamp.digicert.com`). |
+| `DEVUTILS_MAC_APP_IDENTITY` | macOS | Full identity name, for example `Developer ID Application: Your Name (TEAMID)`. Turns macOS signing on for the app and the DMG. |
+| `DEVUTILS_MAC_INSTALLER_IDENTITY` | macOS | Full identity name, for example `Developer ID Installer: Your Name (TEAMID)`. Signs the PKG; required for notarization. |
+| `DEVUTILS_MAC_KEYCHAIN` | macOS | Keychain that holds the identities (optional). |
+| `DEVUTILS_MAC_NOTARY_APPLE_ID` | macOS | Apple ID for notarization. |
+| `DEVUTILS_MAC_NOTARY_TEAM_ID` | macOS | Team ID for notarization. |
+| `DEVUTILS_MAC_NOTARY_PASSWORD` | macOS | App-specific password for notarization. |
+| `DEVUTILS_MAC_CERT_BASE64` | macOS, CI only | Base64 of a `.p12` holding the Developer ID certificates. The workflow imports it into a temporary keychain and uses that keychain unless `DEVUTILS_MAC_KEYCHAIN` is set. |
+| `DEVUTILS_MAC_CERT_PASSWORD` | macOS, CI only | Password of that `.p12`. |
+
+- Windows signing signs both launchers, the MSI, and the EXE with `signtool sign /fd SHA256` and the timestamp server.
+- macOS signing signs every native library (including those inside JARs), the `.app` with the hardened runtime, the DMG, and the PKG. Notarization needs all three `DEVUTILS_MAC_NOTARY_*` values; the build then submits the DMG and PKG with `xcrun notarytool submit --wait` and staples the ticket.
+- The build fails before any tool runs when the values cannot work together, for example a password without a certificate, an incomplete set of notarization values, or notarization without `DEVUTILS_MAC_INSTALLER_IDENTITY`.
+- Linux packages are not signed.
+- Secret values are never printed; the build masks them in its own output and in signing-tool errors.
+
+To create the Base64 values:
+
+```sh
+base64 -i certificate.p12 | tr -d '\n' > certificate.b64      # macOS
+gh secret set DEVUTILS_MAC_CERT_BASE64 < certificate.b64
+```
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("certificate.pfx")) | Set-Content certificate.b64 -NoNewline
+gh secret set DEVUTILS_WIN_CERT_BASE64 --body (Get-Content certificate.b64 -Raw)
+```
+
+Delete the `.b64` files afterwards.
+
+## License
+
+Dev Utils is distributed under a **Proprietary** license, as declared by `jpackageLicense` in `gradle.properties`.
+
+Every package contains the license notices of the bundled Java runtime and of each third-party library in a `legal/` directory:
+
+| Package | Location of `legal/` |
+|---|---|
+| Windows | `Dev Utils\legal\` (installed: `%LocalAppData%\Dev Utils\legal\`) |
+| macOS | `Dev Utils.app/Contents/legal/` |
+| Linux | `lib/legal/` (installed: `/opt/dev-utils/lib/legal/`) |
+
+It holds `runtime/` (the Java runtime notices, one directory per module), `third-party-licenses.properties` (the library list that the About dialog shows), and `third-party/<library>/` (the `LICENSE` and `NOTICE` files of each library JAR). The About dialog lists the third-party libraries and shows the Dev Utils version and the Java runtime version.
+
+---
+
+The OS support, Gatekeeper, SmartScreen, Smart App Control, and Windows on Arm statements summarize the linked Oracle, DuckDB, Apple, Microsoft, and GitHub pages. Content was rephrased for compliance with licensing restrictions.

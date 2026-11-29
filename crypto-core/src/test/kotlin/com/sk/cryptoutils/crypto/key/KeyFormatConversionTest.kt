@@ -1,0 +1,70 @@
+package com.sk.cryptoutils.crypto.key
+
+import com.sk.cryptoutils.crypto.spi.KeyFormat
+import com.sk.cryptoutils.crypto.spi.KeyMaterial
+import java.nio.file.Files
+import java.nio.file.Path
+import org.junit.jupiter.api.Assertions.assertArrayEquals
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.DisplayName
+import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.MethodSource
+
+@DisplayName("Property 22: key format conversion round-trip (Validates: Requirements 30.7)")
+class KeyFormatConversionTest {
+
+    private val generator = KeyGenerator()
+    private val writer = KeyWriter()
+    private val loader = KeyLoader()
+
+    @ParameterizedTest(name = "{0} via {2}")
+    @MethodSource("roundTripCases")
+    fun formatRoundTripYieldsEquivalentKey(
+        label: String,
+        spec: KeyGenerationSpec,
+        format: KeyFormat,
+        @TempDir dir: Path
+    ) {
+        val generated = generator.generate(spec)
+        val export = writer.export(generated.keyMaterial, KeyExportRequest(format))
+        val path = dir.resolve("$label-${format.name}")
+        Files.write(path, export.bytes)
+
+        val result = loader.load(KeySource.File(path))
+
+        assertTrue(result.succeeded)
+        val material = result.material!!
+        val original = generated.keyMaterial
+        if (original is KeyMaterial.Symmetric) {
+            val loaded = material as KeyMaterial.Symmetric
+            assertArrayEquals(original.secret.bytes, loaded.secret.bytes)
+        } else {
+            assertEquals(generated.publicFingerprintSha256, result.description!!.publicFingerprintSha256)
+        }
+    }
+
+    companion object {
+        @JvmStatic
+        fun roundTripCases(): List<Arguments> {
+            val asymmetric = listOf(
+                "RSA-2048" to RsaKeySpec(2048),
+                "EC-P-256" to EcKeySpec("P-256"),
+                "EC-P-384" to EcKeySpec("P-384"),
+                "Ed25519" to EdwardsKeySpec(EdwardsAlgorithm.ED25519),
+                "Ed448" to EdwardsKeySpec(EdwardsAlgorithm.ED448)
+            )
+            val formats = listOf(KeyFormat.PEM, KeyFormat.DER, KeyFormat.JWK)
+            val cases = mutableListOf<Arguments>()
+            for ((label, spec) in asymmetric) {
+                for (format in formats) {
+                    cases.add(Arguments.of(label, spec, format))
+                }
+            }
+            cases.add(Arguments.of("oct-AES-256", SymmetricKeySpec(SymmetricAlgorithm.AES, 256), KeyFormat.JWK))
+            return cases
+        }
+    }
+}

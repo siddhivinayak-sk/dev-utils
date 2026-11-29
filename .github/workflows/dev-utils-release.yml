@@ -1,0 +1,299 @@
+# Release_Pipeline for Dev Utils (crypto-utils/dev-utils), Requirements 12 and 13.
+#
+# - Tag `dev-utils-v<version>`: builds, tests, packages, and verifies every Target_Platform on a matching runner.
+#   The `release` job (appended below the build jobs) publishes the GitHub_Release.
+# - Manual run (workflow_dispatch): same platform jobs; Distribution_Artifacts stay workflow artifacts, no release.
+# - Pull request touching crypto-utils: builds and verifies the linux-x64 App_Image only, no release.
+#
+# Signing turns on when the DEVUTILS_* repository secrets exist and stays off otherwise (missing secrets
+# arrive as empty strings, which the build treats as unset). No workflow change is needed to enable it.
+name: dev-utils-release
+
+on:
+  push:
+    tags:
+      - 'dev-utils-v*'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'crypto-utils/**'
+      - '.github/workflows/dev-utils-release.yml'
+
+# Read-only token everywhere; only the release job gets contents: write.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # Cancel superseded pull-request runs; never cancel a tag or manual run half-way.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+    working-directory: crypto-utils
+
+jobs:
+  package:
+    name: package (${{ matrix.platform }})
+    if: github.event_name != 'pull_request'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            platform: windows-x64
+          - os: macos-15-intel
+            platform: macos-x64
+          - os: macos-latest
+            platform: macos-arm64
+          - os: ubuntu-24.04
+            platform: linux-x64
+          - os: ubuntu-24.04-arm
+            platform: linux-arm64
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 25 (Temurin)
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      # Caches Gradle dependencies, wrapper distributions, and resolved JDK toolchains (Requirement 12.10).
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-home-cache-includes: |
+            caches
+            notifications
+            jdks
+
+      - name: Make the Gradle wrapper executable
+        if: runner.os != 'Windows'
+        run: chmod +x ./gradlew
+
+      # JDK 25 jpackage needs the WiX CLI (v4.0.4+) on PATH plus the Util and UI extensions at the same version.
+      - name: Install WiX CLI
+        if: runner.os == 'Windows'
+        run: |
+          wix_version="$(sed -n 's/^wixCliVersion=//p' gradle.properties | tr -d '[:space:]')"
+          if [ -z "$wix_version" ]; then
+            echo "::error file=crypto-utils/gradle.properties::wixCliVersion is not set"
+            exit 1
+          fi
+          dotnet tool install --global wix --version "$wix_version"
+          tools_dir="$(cygpath -u "$USERPROFILE")/.dotnet/tools"
+          export PATH="$tools_dir:$PATH"
+          wix extension add -g "WixToolset.Util.wixext/$wix_version" "WixToolset.UI.wixext/$wix_version"
+          wix --version
+          cygpath -w "$tools_dir" >> "$GITHUB_PATH"
+
+      # fakeroot and rpm build the DEB and RPM; xvfb lets verifyPackage run the smoke test without a display.
+      - name: Install Linux packaging tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fakeroot rpm xvfb
+
+      # Optional: import a Developer ID certificate (.p12 holding the Application and, if used, the Installer
+      # identity) into a temporary keychain, so that adding secrets is enough to turn on macOS signing.
+      # Skipped when DEVUTILS_MAC_CERT_BASE64 is not defined; DEVUTILS_MAC_KEYCHAIN, if set, takes precedence.
+      - name: Import macOS signing certificate
+        if: runner.os == 'macOS'
+        env:
+          MAC_CERT_BASE64: ${{ secrets.DEVUTILS_MAC_CERT_BASE64 }}
+          MAC_CERT_PASSWORD: ${{ secrets.DEVUTILS_MAC_CERT_PASSWORD }}
+        run: |
+          if [ -z "$MAC_CERT_BASE64" ]; then
+            echo "DEVUTILS_MAC_CERT_BASE64 is not set; no certificate imported."
+            exit 0
+          fi
+          keychain="$RUNNER_TEMP/devutils-signing.keychain-db"
+          keychain_password="$(openssl rand -base64 32)"
+          echo "::add-mask::$keychain_password"
+          cert="$RUNNER_TEMP/devutils-signing.p12"
+          trap 'rm -f "$cert"' EXIT
+          printf '%s' "$MAC_CERT_BASE64" | base64 --decode > "$cert"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$cert" -k "$keychain" -f pkcs12 -P "$MAC_CERT_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/productbuild -T /usr/bin/productsign -T /usr/bin/pkgbuild
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" > /dev/null
+          existing="$(security list-keychains -d user | tr -d '"' | xargs)"
+          # shellcheck disable=SC2086 # split the existing keychain list into arguments
+          security list-keychains -d user -s "$keychain" $existing
+          echo "DEVUTILS_IMPORTED_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+
+      - name: Check release tag against appVersion
+        if: startsWith(github.ref, 'refs/tags/dev-utils-v')
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: ./gradlew :dev-utils:checkReleaseTag -PreleaseTag="$RELEASE_TAG"
+
+      # `build` runs the crypto-utils tests; verifyPackage smoke-tests the App_Image (Requirement 12.4).
+      # Secrets are scoped to this step only and are masked in logs by GitHub (Requirement 13.9).
+      - name: Build, test, package, and verify
+        env:
+          DEVUTILS_WIN_CERT_BASE64: ${{ secrets.DEVUTILS_WIN_CERT_BASE64 }}
+          DEVUTILS_WIN_CERT_PASSWORD: ${{ secrets.DEVUTILS_WIN_CERT_PASSWORD }}
+          DEVUTILS_WIN_TIMESTAMP_URL: ${{ secrets.DEVUTILS_WIN_TIMESTAMP_URL }}
+          DEVUTILS_MAC_APP_IDENTITY: ${{ secrets.DEVUTILS_MAC_APP_IDENTITY }}
+          DEVUTILS_MAC_INSTALLER_IDENTITY: ${{ secrets.DEVUTILS_MAC_INSTALLER_IDENTITY }}
+          DEVUTILS_MAC_KEYCHAIN: ${{ secrets.DEVUTILS_MAC_KEYCHAIN || env.DEVUTILS_IMPORTED_KEYCHAIN }}
+          DEVUTILS_MAC_NOTARY_APPLE_ID: ${{ secrets.DEVUTILS_MAC_NOTARY_APPLE_ID }}
+          DEVUTILS_MAC_NOTARY_TEAM_ID: ${{ secrets.DEVUTILS_MAC_NOTARY_TEAM_ID }}
+          DEVUTILS_MAC_NOTARY_PASSWORD: ${{ secrets.DEVUTILS_MAC_NOTARY_PASSWORD }}
+        run: ./gradlew build :dev-utils:packageAll :dev-utils:verifyPackage
+
+      # Paths of actions are relative to GITHUB_WORKSPACE, not to defaults.run.working-directory.
+      - name: Upload Distribution_Artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: dev-utils-${{ matrix.platform }}
+          path: crypto-utils/dev-utils/build/dist/*
+          if-no-files-found: error
+          # The artifacts are zip, tar.gz, and installer files that are already compressed.
+          compression-level: 0
+
+      - name: Delete temporary macOS keychain
+        if: always() && runner.os == 'macOS' && env.DEVUTILS_IMPORTED_KEYCHAIN != ''
+        run: security delete-keychain "$DEVUTILS_IMPORTED_KEYCHAIN"
+
+  pr-verify:
+    name: pr-verify (linux-x64)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 25 (Temurin)
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-home-cache-includes: |
+            caches
+            notifications
+            jdks
+
+      - name: Make the Gradle wrapper executable
+        run: chmod +x ./gradlew
+
+      - name: Install xvfb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb
+
+      # Builds and tests, then verifies the linux-x64 App_Image; no installers, no signing, no release.
+      - name: Build, test, and verify the App_Image
+        run: ./gradlew build :dev-utils:verifyPackage
+
+  # Publishes the GitHub_Release for a Release_Tag (Requirements 12.6, 12.7, 12.9). `needs: package` without
+  # `always()` skips this job when any Target_Platform job fails or is cancelled, so no partial release exists.
+  release:
+    name: release
+    needs: package
+    if: startsWith(github.ref, 'refs/tags/dev-utils-v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # The only job whose token may write repository contents (creating the release and uploading its assets).
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ github.ref_name }}
+      # Relative to the crypto-utils working directory; combineChecksums reads its default build/release-artifacts.
+      RELEASE_DIR: dev-utils/build/release-artifacts
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 25 (Temurin)
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-home-cache-includes: |
+            caches
+            notifications
+            jdks
+
+      - name: Make the Gradle wrapper executable
+        run: chmod +x ./gradlew
+
+      # The package jobs already ran this check; repeating it here is cheap and guards the release name.
+      - name: Check release tag against appVersion
+        run: ./gradlew :dev-utils:checkReleaseTag -PreleaseTag="$RELEASE_TAG"
+
+      # merge-multiple puts every file directly in one directory; combineChecksums does not search subdirectories.
+      - name: Download Distribution_Artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: dev-utils-*
+          merge-multiple: true
+          path: crypto-utils/dev-utils/build/release-artifacts
+
+      # Recomputes every digest, rejects unlisted artifacts, and writes dev-utils-<version>-SHA256SUMS.txt
+      # into the download directory.
+      - name: Combine checksums
+        run: ./gradlew :dev-utils:combineChecksums
+
+      # Attaches the 15 Distribution_Artifacts (5 Target_Platforms x portable archive + 2 Native_Installers) and
+      # the combined Checksum_File. The per-platform .sha256 files are not attached: Requirement 12.7 asks for one
+      # combined Checksum_File, which lists every artifact. A version with a pre-release suffix (for example
+      # 1.1.0-rc.1) is published as a GitHub pre-release.
+      - name: Create GitHub_Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version="${RELEASE_TAG#dev-utils-v}"
+          combined="$RELEASE_DIR/dev-utils-$version-SHA256SUMS.txt"
+          if [ ! -f "$combined" ]; then
+            echo "::error::Combined Checksum_File $combined was not written"
+            exit 1
+          fi
+          shopt -s nullglob
+          artifacts=()
+          for file in "$RELEASE_DIR/dev-utils-$version-"*; do
+            case "$file" in
+              *.sha256 | *-SHA256SUMS.txt) ;;
+              *) artifacts+=("$file") ;;
+            esac
+          done
+          expected=15
+          if [ "${#artifacts[@]}" -ne "$expected" ]; then
+            echo "::error::Expected $expected Distribution_Artifacts for $version in $RELEASE_DIR, found ${#artifacts[@]}"
+            ls -l "$RELEASE_DIR"
+            exit 1
+          fi
+          prerelease=()
+          case "$version" in
+            *-*) prerelease=(--prerelease) ;;
+          esac
+          gh release create "$RELEASE_TAG" \
+            --verify-tag \
+            --title "Dev Utils $version" \
+            --notes "Dev Utils $version. Verify downloads against dev-utils-$version-SHA256SUMS.txt." \
+            "${prerelease[@]}" \
+            "${artifacts[@]}" "$combined"

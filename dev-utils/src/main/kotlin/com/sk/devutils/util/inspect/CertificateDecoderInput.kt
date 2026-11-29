@@ -1,0 +1,162 @@
+package com.sk.devutils.util.inspect
+
+import com.sk.devutils.i18n.Messages
+import com.sk.devutils.util.spi.TextPosition
+import java.nio.charset.Charset
+import java.util.Base64
+import java.util.Locale
+
+internal enum class CertificateDecoderFormat { PEM, DER, BASE64 }
+
+internal class CertificateDecoderBlock(val der: ByteArray, val offset: Int, val position: TextPosition?)
+
+internal sealed interface CertificateDecoderInput {
+    class Blocks(
+        val format: CertificateDecoderFormat,
+        val blocks: List<CertificateDecoderBlock>,
+        val skippedLabels: List<String>
+    ) : CertificateDecoderInput
+
+    class Invalid(val reason: String, val offset: Int, val position: TextPosition?) : CertificateDecoderInput
+}
+
+internal object CertificateDecoderInputReader {
+    private const val KEY_PREFIX = "utility.certificate-decoder."
+    private const val BEGIN_MARKER = "-----BEGIN"
+    private const val ARMOR_DASHES = "-----"
+    private const val BYTE_ORDER_MARK = "\uFEFF"
+    private const val REPLACEMENT_CHARACTER = '\uFFFD'
+    private const val DER_SEQUENCE = 0x30
+    private const val DER_LONG_LENGTH_MIN = 0x81
+    private const val DER_LONG_LENGTH_MAX = 0x84
+    private const val DER_MIN_SIZE = 4
+    private const val BYTE_MASK = 0xFF
+    private const val BASE64_QUANTUM = 4
+    private const val PADDING = '='
+    private val BEGIN_LINE = Regex("-----BEGIN ([A-Z0-9 ]+)-----")
+    private val CERTIFICATE_LABELS = setOf("CERTIFICATE", "X509 CERTIFICATE")
+
+    private sealed interface Body {
+        class Decoded(val der: ByteArray) : Body
+        class Failed(val invalid: CertificateDecoderInput.Invalid) : Body
+    }
+
+    fun read(bytes: ByteArray, charset: Charset): CertificateDecoderInput {
+        if (looksLikeDer(bytes)) {
+            val block = CertificateDecoderBlock(bytes, 0, null)
+            return CertificateDecoderInput.Blocks(CertificateDecoderFormat.DER, listOf(block), emptyList())
+        }
+        val text = String(bytes, charset).removePrefix(BYTE_ORDER_MARK)
+        if (text.isBlank()) return CertificateDecoderInput.Invalid(Messages.text(KEY_PREFIX + "invalid.empty"), 0, null)
+        return if (text.contains(BEGIN_MARKER)) readPem(text) else readBase64(text)
+    }
+
+    fun positionAt(text: String, offset: Int): TextPosition {
+        val end = offset.coerceIn(0, text.length)
+        val line = 1 + text.take(end).count { it == '\n' }
+        val lineStart = text.lastIndexOf('\n', end - 1) + 1
+        return TextPosition(line, end - lineStart + 1)
+    }
+
+    private fun looksLikeDer(bytes: ByteArray): Boolean =
+        bytes.size >= DER_MIN_SIZE &&
+            bytes[0].toInt() and BYTE_MASK == DER_SEQUENCE &&
+            bytes[1].toInt() and BYTE_MASK in DER_LONG_LENGTH_MIN..DER_LONG_LENGTH_MAX
+
+    private fun readPem(text: String): CertificateDecoderInput {
+        val blocks = ArrayList<CertificateDecoderBlock>()
+        val skipped = ArrayList<String>()
+        var firstSkipped = -1
+        var cursor = 0
+        while (true) {
+            val begin = text.indexOf(BEGIN_MARKER, cursor)
+            if (begin < 0) break
+            val match = BEGIN_LINE.matchAt(text, begin) ?: return invalid(text, begin, "invalid.armor")
+            val label = match.groupValues[1]
+            val bodyStart = match.range.last + 1
+            val endLine = ARMOR_DASHES + "END " + label + ARMOR_DASHES
+            val end = text.indexOf(endLine, bodyStart)
+            val nested = text.indexOf(BEGIN_MARKER, bodyStart)
+            if (end < 0 || nested in bodyStart until end) return invalid(text, begin, "invalid.unterminated", label)
+            if (label in CERTIFICATE_LABELS) {
+                when (val body = decodePemBody(text, label, begin, bodyStart, end)) {
+                    is Body.Failed -> return body.invalid
+                    is Body.Decoded -> blocks += CertificateDecoderBlock(body.der, begin, positionAt(text, begin))
+                }
+            } else {
+                if (firstSkipped < 0) firstSkipped = begin
+                skipped += label
+            }
+            cursor = end + endLine.length
+        }
+        if (blocks.isEmpty()) return invalid(text, firstSkipped, "invalid.noCertificate", skipped.joinToString(", "))
+        return CertificateDecoderInput.Blocks(CertificateDecoderFormat.PEM, blocks, skipped)
+    }
+
+    private fun decodePemBody(text: String, label: String, begin: Int, start: Int, end: Int): Body {
+        val compact = StringBuilder(end - start)
+        for (index in start until end) {
+            val character = text[index]
+            if (character.isWhitespace()) continue
+            if (!isStandardBase64(character)) {
+                return Body.Failed(invalid(text, index, "invalid.pemCharacter", label, characterText(character)))
+            }
+            compact.append(character)
+        }
+        if (compact.isEmpty()) return Body.Failed(invalid(text, begin, "invalid.pemEmpty", label))
+        return try {
+            Body.Decoded(Base64.getDecoder().decode(compact.toString()))
+        } catch (malformed: IllegalArgumentException) {
+            val first = firstContentOffset(text, start)
+            Body.Failed(invalid(text, first, "invalid.pemBase64", label, malformed.message.orEmpty()))
+        }
+    }
+
+    private fun readBase64(text: String): CertificateDecoderInput {
+        val compact = StringBuilder(text.length)
+        for ((index, character) in text.withIndex()) {
+            if (character.isWhitespace()) continue
+            when {
+                isStandardBase64(character) -> compact.append(character)
+                character == '-' -> compact.append('+')
+                character == '_' -> compact.append('/')
+                character == REPLACEMENT_CHARACTER || character.isISOControl() ->
+                    return CertificateDecoderInput.Invalid(Messages.text(KEY_PREFIX + "invalid.binary"), 0, null)
+                else -> return invalid(text, index, "invalid.character", characterText(character))
+            }
+        }
+        val first = firstContentOffset(text, 0)
+        val unpadded = compact.trimEnd(PADDING)
+        val padding = (BASE64_QUANTUM - unpadded.length % BASE64_QUANTUM) % BASE64_QUANTUM
+        val der = try {
+            Base64.getDecoder().decode(unpadded.toString() + PADDING.toString().repeat(padding))
+        } catch (malformed: IllegalArgumentException) {
+            return invalid(text, first, "invalid.base64", malformed.message.orEmpty())
+        }
+        val block = CertificateDecoderBlock(der, first, positionAt(text, first))
+        return CertificateDecoderInput.Blocks(CertificateDecoderFormat.BASE64, listOf(block), emptyList())
+    }
+
+    private fun isStandardBase64(character: Char): Boolean =
+        character in 'A'..'Z' || character in 'a'..'z' || character in '0'..'9' ||
+            character == '+' || character == '/' || character == PADDING
+
+    private fun firstContentOffset(text: String, start: Int): Int {
+        var index = start
+        while (index < text.length && text[index].isWhitespace()) index++
+        return index
+    }
+
+    private fun characterText(character: Char): String {
+        val code = String.format(Locale.ROOT, "U+%04X", character.code)
+        return if (character.isLetterOrDigit() || character.code in PRINTABLE_ASCII) "\"$character\" ($code)" else code
+    }
+
+    private fun invalid(text: String, offset: Int, key: String, vararg args: String): CertificateDecoderInput.Invalid {
+        val reason = Messages.text(KEY_PREFIX + key, *args)
+        val safeOffset = offset.coerceAtLeast(0)
+        return CertificateDecoderInput.Invalid(reason, safeOffset, positionAt(text, safeOffset))
+    }
+
+    private val PRINTABLE_ASCII = 0x21..0x7E
+}
