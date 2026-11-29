@@ -14,11 +14,14 @@ import com.sk.devutils.ui.shell.ActionIcons
 import com.sk.devutils.ui.tab.ClipboardImageReader
 import com.sk.devutils.ui.tab.ClipboardSource
 import com.sk.devutils.ui.tab.ClipboardTextReader
+import com.sk.devutils.util.format.StructuredOutcome
+import com.sk.devutils.util.format.StructuredOutput
 import com.sk.devutils.util.spi.SyntaxStyle
 import com.sk.devutils.util.spi.TextPosition
 import java.awt.BorderLayout
 import java.awt.Color
 import java.awt.Dialog
+import java.awt.Dimension
 import java.awt.Frame
 import java.awt.HeadlessException
 import java.awt.Toolkit
@@ -102,6 +105,9 @@ class RichEditor(
     val wordWrapAction: Action = editorAction("editor.action.wordWrap") { wordWrap = !wordWrap }
     val copyOutputAction: Action = editorAction("editor.action.copyOutput") { copyOutput(CopyAsFormat.PLAIN) }
     val saveOutputAction: Action = editorAction("editor.action.saveOutput") { saveOutput() }
+    val formatAction: Action = editorAction("editor.action.format") { formatStructured() }
+    private val formatButton = JButton(formatAction)
+    private val formatMenuItem = JMenuItem(formatAction)
     val clearAction: Action = editorAction("editor.action.clear", ActionIcons.CLEAR, clearTooltipKey()) {
         clearHandler?.invoke() ?: clear()
     }
@@ -124,7 +130,11 @@ class RichEditor(
         set(value) {
             field = value
             applySyntaxStyle(value)
+            refreshFormatAvailability()
         }
+
+    val formatAvailable: Boolean
+        get() = formatButton.isVisible
 
     var wordWrap: Boolean
         get() = textArea.lineWrap
@@ -173,6 +183,7 @@ class RichEditor(
         bindKeys()
         wordWrap = false
         refreshMetrics()
+        refreshFormatAvailability()
     }
 
     fun receive(value: String) {
@@ -183,6 +194,7 @@ class RichEditor(
         textArea.caretPosition = 0
         clearMessage()
         refreshMetrics()
+        refreshFormatAvailability()
     }
 
     fun loadBytes(bytes: ByteArray, charset: Charset? = null) {
@@ -228,6 +240,31 @@ class RichEditor(
     fun clear() {
         textArea.text = ""
         clearMessage()
+        refreshFormatAvailability()
+    }
+
+    fun formatStructured(): Boolean {
+        when (val outcome = StructuredOutput.format(text, syntaxStyle)) {
+            null -> return false
+            is StructuredOutcome.Invalid -> {
+                showMessage(Messages.text("editor.format.invalid", outcome.format.displayName), true)
+                return false
+            }
+            is StructuredOutcome.Formatted -> {
+                val lineEnding = currentLineEnding
+                receive(outcome.text)
+                convertLineEndings(lineEnding)
+                return true
+            }
+        }
+    }
+
+    private fun refreshFormatAvailability() {
+        val available = role == EditorRole.OUTPUT && textArea.document.length > 0 &&
+            StructuredOutput.detect(textArea.text, syntaxStyle) != null
+        formatButton.isVisible = available
+        formatMenuItem.isVisible = available
+        formatAction.isEnabled = available
     }
 
     fun pasteFromClipboard(): Boolean {
@@ -355,6 +392,9 @@ class RichEditor(
             if (withExample) addNamed(toolBar, loadExampleAction)
         }
         if (role == EditorRole.OUTPUT) {
+            formatButton.toolTipText = Messages.text("editor.action.format.tooltip")
+            formatButton.isFocusable = false
+            toolBar.add(formatButton)
             toolBar.addSeparator()
             toolBar.add(copyOutputAction)
             toolBar.add(copyAsButton())
@@ -384,9 +424,10 @@ class RichEditor(
     private fun buildFooter(): JPanel {
         val footer = JPanel(BorderLayout())
         footer.border = EmptyBorder(FOOTER_INSET, FOOTER_SIDE, FOOTER_INSET, FOOTER_SIDE)
-        val metricsRow = JPanel(BorderLayout())
+        val metricsRow = JPanel(BorderLayout(FOOTER_SIDE, 0))
         metricsRow.isOpaque = false
-        metricsRow.add(metricsLabel, BorderLayout.WEST)
+        metricsLabel.minimumSize = Dimension(0, 0)
+        metricsRow.add(metricsLabel, BorderLayout.CENTER)
         metricsRow.add(charsetBar, BorderLayout.EAST)
         footer.add(metricsRow, BorderLayout.CENTER)
         messageLabel.isVisible = false
@@ -403,6 +444,7 @@ class RichEditor(
         popup.add(JMenuItem(replaceAction))
         popup.add(JMenuItem(goToLineAction))
         if (role == EditorRole.OUTPUT) {
+            popup.add(formatMenuItem)
             popup.addSeparator()
             popup.add(JMenuItem(copyOutputAction))
             val copyAs = JMenu(Messages.text("editor.action.copyAs"))
@@ -550,6 +592,7 @@ class RichEditor(
         }
         metricsLabel.text = content + METRIC_SEPARATOR + caret + selection
         charsetBar.display(currentLineEnding, detectedLineEnding, currentCharset, detectedCharset)
+        metricsLabel.toolTipText = metricsLabel.text + METRIC_SEPARATOR + charsetBar.detectedText
         statusListeners.forEach { it(current) }
     }
 

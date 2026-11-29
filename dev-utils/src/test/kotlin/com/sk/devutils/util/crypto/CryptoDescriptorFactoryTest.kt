@@ -42,6 +42,26 @@ class CryptoDescriptorFactoryTest {
         assertEquals(emptyList(), problems)
     }
     @Test
+    fun `direction scoped parameters are shown only for their direction`() {
+        val scoped = utilities.flatMap { utility ->
+            utility.algorithms.flatMap { algorithm ->
+                algorithm.parameterSchema.definitions.filter { it.direction != null }.map { Triple(utility, algorithm, it) }
+            }
+        }
+        assertEquals(
+            setOf("crypto.jwe", "crypto.jwt"),
+            scoped.map { it.first.descriptor.id }.toSet()
+        )
+        scoped.forEach { (utility, algorithm, definition) ->
+            val key = CryptoOptionKeys.parameterKey(definition.name)
+            OperationDirection.entries.forEach { direction ->
+                val values = mapOf(CryptoOptionKeys.ALGORITHM to algorithm.id, CryptoOptionKeys.DIRECTION to direction.name)
+                val visible = key in OptionFormState(utility.descriptor.options, values).visibleKeys()
+                assertEquals(direction == definition.direction, visible, "${utility.descriptor.id}.$key for $direction")
+            }
+        }
+    }
+    @Test
     fun `key options exist only when an algorithm of the tool uses them`() {
         utilities.forEach { utility ->
             val keys = utility.descriptor.options.map { it.key }.toSet()
@@ -110,7 +130,8 @@ class CryptoDescriptorFactoryTest {
             OperationCategory.MAC to ("Generate" to "Verify"),
             OperationCategory.PASSWORD_HASH to ("Hash" to "Verify"),
             OperationCategory.KEY_ENCAPSULATION to ("Encapsulate" to "Decapsulate"),
-            OperationCategory.ENCODING to ("Encode" to "Decode")
+            OperationCategory.ENCODING to ("Encode" to "Decode"),
+            OperationCategory.JWT to ("Create" to "Decode and validate")
         )
         OperationCategory.entries.forEach { category ->
             val (forward, reverse) = expected[category] ?: ("Forward" to "Reverse")
@@ -212,7 +233,8 @@ class CryptoDescriptorFactoryTest {
     }
     private fun expectedVisible(key: String, algorithm: AlgorithmDescriptor): Boolean? = when {
         key.startsWith(CryptoOptionKeys.PARAMETER_PREFIX) ->
-            algorithm.parameterSchema.definition(key.removePrefix(CryptoOptionKeys.PARAMETER_PREFIX)) != null
+            algorithm.parameterSchema.definition(key.removePrefix(CryptoOptionKeys.PARAMETER_PREFIX))
+                ?.let { it.direction == null || it.direction == OperationDirection.FORWARD } ?: false
         key == CryptoOptionKeys.KEY || key == CryptoOptionKeys.KEY_ENCODING -> takesKey(algorithm)
         key == CryptoOptionKeys.KEY_PASSWORD -> takesKey(algorithm) && algorithm.keyRequirement.keyKind !in PASSWORDLESS_KINDS
         key == CryptoOptionKeys.DIRECTION -> algorithm.supportsDirection

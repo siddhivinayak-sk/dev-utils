@@ -36,7 +36,7 @@ class FilterComboBox(
         choices.keepFilter = { isPopupVisible }
         renderer = ChoiceCellRenderer(labelOf)
         setEditor(labelEditor)
-        isEditable = true
+        setEditable(true)
         labelEditor.field.document.addDocumentListener(object : DocumentListener {
             override fun insertUpdate(event: DocumentEvent) = typed()
             override fun removeUpdate(event: DocumentEvent) = typed()

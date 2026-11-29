@@ -16,12 +16,20 @@ val appVersion = providers.gradleProperty("appVersion").get()
 group = "com.sk.cryptoutils"
 version = appVersion
 
+val hostOsName = providers.systemProperty("os.name").get().lowercase()
+val hostOsArch = providers.systemProperty("os.arch").get().lowercase()
+val duckdbHostClassifier: String? = when {
+    hostOsName.startsWith("mac") && hostOsArch in setOf("x86_64", "amd64") -> "macos_amd64"
+    else -> null
+}
+
 dependencies {
     api("org.bouncycastle:bcprov-jdk18on:$bouncyCastleVersion")
     api("org.bouncycastle:bcpkix-jdk18on:$bouncyCastleVersion")
     api("com.nimbusds:nimbus-jose-jwt:$nimbusJoseVersion")
     api("com.google.crypto.tink:tink:$tinkVersion")
     api("org.duckdb:duckdb_jdbc:$duckdbVersion")
+    duckdbHostClassifier?.let { runtimeOnly("org.duckdb:duckdb_jdbc:$duckdbVersion:$it") }
     api("tools.jackson.dataformat:jackson-dataformat-yaml:$jacksonVersion")
 
     testImplementation(kotlin("test"))

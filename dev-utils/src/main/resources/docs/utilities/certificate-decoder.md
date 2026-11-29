@@ -7,7 +7,7 @@ Decodes X.509 certificates and certificate chains and shows their fields, extens
 Use it to inspect a server or client certificate, to see when a certificate expires, to read its Subject Alternative Names and key usage, or to check that the certificates of a chain belong together.
 
 ## How to use it
-1. Paste a PEM certificate into the Input editor, or open a `.pem`, `.crt`, `.cer`, or `.der` file with Open Input.
+1. Paste a PEM certificate into the Input editor, or open a `.pem`, `.crt`, `.cer`, or `.der` file with Open... above the input.
 2. To check a chain, paste several `-----BEGIN CERTIFICATE-----` blocks one after another, leaf first.
 3. Press Run. This utility has no options and does not auto-run.
 4. Read each certificate and the chain section in the Output tab.

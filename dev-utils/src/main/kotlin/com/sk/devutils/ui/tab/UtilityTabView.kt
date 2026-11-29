@@ -49,6 +49,7 @@ import com.sk.devutils.util.spi.UtilityFinding
 import com.sk.devutils.util.spi.UtilityRequest
 import com.sk.devutils.util.spi.UtilityResult
 import java.awt.BorderLayout
+import java.awt.Dimension
 import java.awt.FlowLayout
 import java.awt.Toolkit
 import java.awt.event.ActionEvent
@@ -79,6 +80,7 @@ import javax.swing.JPanel
 import javax.swing.JScrollPane
 import javax.swing.JSplitPane
 import javax.swing.JTabbedPane
+import javax.swing.JToggleButton
 import javax.swing.JToolBar
 import javax.swing.KeyStroke
 import javax.swing.SwingUtilities
@@ -128,6 +130,8 @@ class UtilityTabView(
     private var renderedPreview: RenderedPreview? = null
     private var previewComponent: JComponent? = null
     private var detailsComponent: JComponent? = null
+    private var chosenResultTab = ResultTab.OUTPUT
+    private var replacingResultTabs = false
     private var closed = false
 
     val noticePanel = ErrorNoticePanel()
@@ -157,6 +161,9 @@ class UtilityTabView(
     val secondaryInputPanel: CaptionedEditor? = secondaryEditor?.let { editor ->
         CaptionedEditor(InputCaptionText.secondary(descriptor), editor, editor.textArea) { chooseAndLoadSecondary() }
     }
+    private val inputHost = JPanel(BorderLayout())
+    private var inputSplit: JSplitPane? = null
+    val secondaryToggle: JToggleButton? = createSecondaryToggle()
     private val initialInputs = OptionValidator.resolve(utilityId, descriptor.options, tab.options, tab.secondaryText)
     val outputEditor = RichEditor(EditorRole.OUTPUT, appearanceService, descriptor.syntaxStyle)
     val binaryOutput = BinaryOutputPanel(
@@ -437,9 +444,6 @@ class UtilityTabView(
             ToolbarSpec.RUN to runAction,
             ToolbarSpec.CANCEL to cancelAction,
             ToolbarSpec.AUTO_RUN to autoRunAction,
-            ToolbarSpec.OPEN_INPUT to loadAction,
-            ToolbarSpec.SAVE_OUTPUT to saveAction,
-            ToolbarSpec.COPY_OUTPUT to copyOutputAction,
             ToolbarSpec.USE_AS_INPUT to useOutputAction,
             ToolbarSpec.HELP to helpAction
         )
@@ -485,6 +489,7 @@ class UtilityTabView(
     private fun buildBody(): JComponent {
         outputTabs.addTab(Messages.text("tab.output"), outputArea)
         outputTabs.addTab(Messages.text("tab.history"), historyPanel)
+        outputTabs.addChangeListener { resultTabSelected() }
         val outputColumn = JPanel(BorderLayout())
         val notices = JPanel()
         notices.layout = BoxLayout(notices, BoxLayout.Y_AXIS)
@@ -492,6 +497,7 @@ class UtilityTabView(
         notices.add(warningStrip)
         outputColumn.add(notices, BorderLayout.NORTH)
         outputColumn.add(outputTabs, BorderLayout.CENTER)
+        outputColumn.minimumSize = Dimension(MIN_EDITOR_WIDTH, MIN_EDITOR_HEIGHT)
         val editors: JComponent = if (inputKind == InputKind.NONE) {
             outputColumn
         } else {
@@ -500,9 +506,12 @@ class UtilityTabView(
                 isContinuousLayout = true
             }
         }
+        editors.minimumSize = Dimension(MIN_EDITOR_WIDTH, MIN_EDITOR_HEIGHT)
         val panel = optionsPanel ?: return editors
         val formScroll = JScrollPane(optionForm)
         formScroll.border = BorderFactory.createEmptyBorder()
+        formScroll.horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_NEVER
+        formScroll.verticalScrollBar.unitIncrement = FORM_SCROLL_UNIT
         panel.setContent(formScroll, optionForm)
         return JSplitPane(JSplitPane.HORIZONTAL_SPLIT, panel, editors).apply {
             resizeWeight = 0.0
@@ -521,8 +530,58 @@ class UtilityTabView(
         primaryContent.add(binaryBanner, BorderLayout.NORTH)
         primaryContent.add(inputEditor, BorderLayout.CENTER)
         val primary: JComponent = primaryInputPanel ?: primaryContent
+        primary.minimumSize = Dimension(MIN_INPUT_WIDTH, MIN_EDITOR_HEIGHT)
         val secondary = secondaryInputPanel ?: return primary
-        return JSplitPane(JSplitPane.HORIZONTAL_SPLIT, primary, secondary).apply { resizeWeight = HALF }
+        secondary.minimumSize = Dimension(MIN_INPUT_WIDTH, MIN_EDITOR_HEIGHT)
+        val split = JSplitPane(JSplitPane.HORIZONTAL_SPLIT, primary, secondary).apply {
+            resizeWeight = HALF
+            isContinuousLayout = true
+        }
+        val toggle = secondaryToggle ?: return split
+        inputSplit = split
+        inputHost.minimumSize = Dimension(MIN_INPUT_WIDTH, MIN_EDITOR_HEIGHT)
+        toggle.addActionListener { setSecondaryInputVisible(toggle.isSelected, focus = toggle.isSelected) }
+        primaryInputPanel?.addHeaderControl(toggle)
+        setSecondaryInputVisible(initialInputs.secondaryText?.isNotEmpty() == true, focus = false)
+        return inputHost
+    }
+
+    val secondaryInputVisible: Boolean
+        get() = secondaryInputPanel != null && (inputSplit == null || inputSplit?.parent === inputHost)
+
+    fun setSecondaryInputVisible(visible: Boolean, focus: Boolean = false) {
+        val split = inputSplit ?: return
+        val primary: JComponent = primaryInputPanel ?: return
+        val secondary = secondaryInputPanel ?: return
+        val toggle = secondaryToggle ?: return
+        toggle.isSelected = visible
+        toggle.toolTipText = Messages.text(if (visible) "tab.input.secondary.hide" else "tab.input.secondary.show", toggleLabel())
+        val changed = visible != (split.parent === inputHost) || inputHost.componentCount == 0
+        if (!changed) return
+        inputHost.removeAll()
+        if (visible) {
+            split.leftComponent = primary
+            split.rightComponent = secondary
+            inputHost.add(split, BorderLayout.CENTER)
+            SwingUtilities.invokeLater { if (split.parent === inputHost) split.setDividerLocation(HALF) }
+        } else {
+            inputHost.add(primary, BorderLayout.CENTER)
+        }
+        inputHost.revalidate()
+        inputHost.repaint()
+        if (focus) secondaryEditor?.textArea?.let { area -> SwingUtilities.invokeLater { area.requestFocusInWindow() } }
+    }
+
+    private fun toggleLabel(): String =
+        Messages.textOrNull("utility.$utilityId.input.secondary.toggle") ?: Messages.text("tab.input.secondary.toggle")
+
+    private fun createSecondaryToggle(): JToggleButton? {
+        if (secondaryInputPanel == null || !descriptor.secondaryInputOptional) return null
+        val label = toggleLabel()
+        return JToggleButton(label).apply {
+            accessibleContext.accessibleName = Messages.text("tab.input.secondary.toggle.accessible", label)
+            isFocusable = true
+        }
     }
 
     private fun bindInput() {
@@ -712,6 +771,7 @@ class UtilityTabView(
             programmaticInput = false
         }
         tab.secondaryText = secondary.text
+        if (secondary.text.isNotEmpty()) setSecondaryInputVisible(true)
     }
 
     private fun setBinary(input: BinaryInput) {
@@ -862,25 +922,47 @@ class UtilityTabView(
         useOutputAction.isEnabled = canUseOutputAsInput
         verdictBanner.showVerdict(result.verdict)
         warningStrip.showWarnings(result.warnings)
-        replaceResultTabs(preview, details)
+        replaceResultTabs(preview, details, result.verdict?.valid == false)
         publishSummary()
     }
 
-    private fun replaceResultTabs(preview: RenderedPreview?, details: JComponent?) {
-        previewComponent?.let { outputTabs.remove(it) }
-        detailsComponent?.let { outputTabs.remove(it) }
-        renderedPreview?.close()
-        renderedPreview = preview
-        previewComponent = preview?.component
-        detailsComponent = details
-        var index = 1
-        preview?.let {
-            outputTabs.insertTab(Messages.text("tab.preview"), null, it.component, null, index)
-            index++
+    private fun replaceResultTabs(preview: RenderedPreview?, details: JComponent?, failedVerdict: Boolean) {
+        val chosen = chosenResultTab
+        replacingResultTabs = true
+        try {
+            previewComponent?.let { outputTabs.remove(it) }
+            detailsComponent?.let { outputTabs.remove(it) }
+            renderedPreview?.close()
+            renderedPreview = preview
+            previewComponent = preview?.component
+            detailsComponent = details
+            var index = 1
+            preview?.let {
+                outputTabs.insertTab(Messages.text("tab.preview"), null, it.component, null, index)
+                index++
+            }
+            details?.let { outputTabs.insertTab(Messages.text("tab.details"), null, it, null, index) }
+            outputTabs.selectedComponent = when (chosen) {
+                ResultTab.PREVIEW -> previewComponent
+                ResultTab.DETAILS -> detailsComponent
+                ResultTab.OUTPUT, ResultTab.HISTORY -> if (failedVerdict) detailsComponent else null
+            } ?: outputArea
+        } finally {
+            replacingResultTabs = false
         }
-        details?.let { outputTabs.insertTab(Messages.text("tab.details"), null, it, null, index) }
-        outputTabs.selectedIndex = if (preview != null) 1 else 0
     }
+
+    private fun resultTabSelected() {
+        if (replacingResultTabs) return
+        chosenResultTab = when (outputTabs.selectedComponent) {
+            null, outputArea -> ResultTab.OUTPUT
+            historyPanel -> ResultTab.HISTORY
+            detailsComponent -> ResultTab.DETAILS
+            else -> ResultTab.PREVIEW
+        }
+    }
+
+    private enum class ResultTab { OUTPUT, PREVIEW, DETAILS, HISTORY }
 
     private fun showFailure(failure: OutcomeView.Failure) {
         noticePanel.showNotice(failure.notice)
@@ -896,7 +978,8 @@ class UtilityTabView(
 
     private fun restore(entry: HistoryEntry) {
         if (controller.restore(entry)) {
-            outputTabs.selectedIndex = outputTabs.indexOfComponent(previewComponent ?: outputArea)
+            chosenResultTab = ResultTab.OUTPUT
+            outputTabs.selectedComponent = outputArea
         }
     }
 
@@ -1319,5 +1402,9 @@ class UtilityTabView(
         const val SPLIT_WEIGHT = 0.45
         const val HALF = 0.5
         const val BANNER_GAP = 4
+        const val MIN_EDITOR_WIDTH = 320
+        const val MIN_EDITOR_HEIGHT = 120
+        const val MIN_INPUT_WIDTH = 200
+        const val FORM_SCROLL_UNIT = 16
     }
 }

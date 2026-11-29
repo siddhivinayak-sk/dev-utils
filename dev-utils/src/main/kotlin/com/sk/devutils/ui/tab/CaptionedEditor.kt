@@ -2,6 +2,7 @@ package com.sk.devutils.ui.tab
 
 import com.sk.devutils.i18n.Messages
 import java.awt.BorderLayout
+import java.awt.FlowLayout
 import javax.swing.BorderFactory
 import javax.swing.JButton
 import javax.swing.JComponent
@@ -17,6 +18,7 @@ class CaptionedEditor(
 
     val captionLabel = JLabel(caption)
     val openButton = JButton(Messages.text("tab.input.open"))
+    private val headerControls = JPanel(FlowLayout(FlowLayout.TRAILING, GAP, 0))
 
     init {
         captionLabel.putClientProperty(STYLE_CLASS, CAPTION_STYLE)
@@ -27,12 +29,19 @@ class CaptionedEditor(
         openButton.toolTipText = openDescription
         openButton.accessibleContext.accessibleName = openDescription
         openButton.addActionListener { onOpen() }
+        headerControls.isOpaque = false
+        headerControls.add(openButton)
         val header = JPanel(BorderLayout(GAP, 0))
         header.border = BorderFactory.createEmptyBorder(GAP / 2, GAP, GAP / 2, GAP)
         header.add(captionLabel, BorderLayout.CENTER)
-        header.add(openButton, BorderLayout.EAST)
+        header.add(headerControls, BorderLayout.EAST)
         add(header, BorderLayout.NORTH)
         add(content, BorderLayout.CENTER)
+    }
+
+    fun addHeaderControl(component: JComponent) {
+        headerControls.add(component, 0)
+        headerControls.revalidate()
     }
 
     private companion object {

@@ -7,7 +7,7 @@ Renders GitHub-Flavored Markdown (tables, task lists, strikethrough, autolinks) 
 Use it to check how a README or note will look, to produce a standalone HTML page from Markdown, or to check Mermaid diagram blocks.
 
 ## How to use it
-1. Paste or type Markdown into the Input editor, or open a `.md` file with Open Input.
+1. Paste or type Markdown into the Input editor, or open a `.md` file with Open... above the input.
 2. Choose Output: Preview or Export HTML.
 3. The preview updates as you type. Press Run if Auto-run is off.
 4. Read the rendered page in the Preview tab. In Export HTML, copy or save the HTML from the Output tab.

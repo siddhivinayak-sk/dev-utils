@@ -1,5 +1,6 @@
 package com.sk.devutils.ui.shell
 
+import com.formdev.flatlaf.FlatClientProperties
 import com.sk.cryptoutils.app.AppLogger
 import com.sk.devutils.app.MasterPasswordControl
 import com.sk.devutils.app.McpControlState
@@ -85,6 +86,7 @@ import javax.swing.JOptionPane
 import javax.swing.JScrollPane
 import javax.swing.JSplitPane
 import javax.swing.JTable
+import javax.swing.JToggleButton
 import javax.swing.SwingUtilities
 import javax.swing.UIManager
 import javax.swing.WindowConstants
@@ -174,6 +176,7 @@ class ShellWindow(
     val tabBar = TabBar(tabManager, tabFactory::create, ::renameTab, ::closeTab, releasedKeys, welcomePanel)
 
     private val splitPane = JSplitPane(JSplitPane.HORIZONTAL_SPLIT, catalogPanel, tabBar)
+    private val catalogToggle = JToggleButton()
     private val forwarder = OutputForwarder(tabManager)
     private val shellActions = LinkedHashMap<String, ShellAction>()
     private val recentMenu = JMenu(MenuBarBuilder.labelFor(ShellActionIds.OPEN_RECENT, scheme))
@@ -217,6 +220,7 @@ class ShellWindow(
         minimumSize = Dimension(MIN_FRAME_WIDTH, MIN_FRAME_HEIGHT)
         AppIcons.install(this)
         buildActions()
+        installCatalogToggle()
         configureRecentMenu()
         jMenuBar = MenuBarBuilder(
             shellActions,
@@ -380,6 +384,24 @@ class ShellWindow(
         if (visible) splitPane.dividerLocation = catalogDivider
         splitPane.revalidate()
         shellActions[ShellActionIds.TOGGLE_CATALOG]?.selected = visible
+        updateCatalogToggle(visible)
+    }
+
+    private fun installCatalogToggle() {
+        val action = shellActions[ShellActionIds.TOGGLE_CATALOG] ?: return
+        catalogToggle.action = action
+        catalogToggle.hideActionText = true
+        catalogToggle.icon = ActionIcons.icon(ActionIcons.SIDEBAR, ActionIcons.INLINE_SIZE)
+        catalogToggle.putClientProperty(FlatClientProperties.BUTTON_TYPE, FlatClientProperties.BUTTON_TYPE_TOOLBAR_BUTTON)
+        catalogToggle.isFocusable = false
+        catalogToggle.accessibleContext.accessibleName = Messages.text("shell.catalog.toggle.accessible")
+        updateCatalogToggle(catalogPanel.isVisible)
+        statusBar.addLeadingControl(catalogToggle)
+    }
+
+    private fun updateCatalogToggle(visible: Boolean) {
+        catalogToggle.isSelected = visible
+        catalogToggle.toolTipText = Messages.text(if (visible) "shell.catalog.hide.tooltip" else "shell.catalog.show.tooltip")
     }
 
     fun restoreWindowState(state: WindowState = loadWindowState()) {

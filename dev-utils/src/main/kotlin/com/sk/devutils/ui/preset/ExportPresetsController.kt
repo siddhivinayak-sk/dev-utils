@@ -241,7 +241,7 @@ class ExportPresetsController(
             }
         }
         val exportedRecipes = if (withRecipes) recipes?.invoke().orEmpty() else emptyList()
-        val mode = if (encrypted && secret != null) SecretsExport.Encrypted(secret) else SecretsExport.None
+        val mode = if (encrypted) SecretsExport.Encrypted(secret) else SecretsExport.None
         val text = codec.encode(presets, exportedRecipes, mode)
         Files.writeString(
             target,

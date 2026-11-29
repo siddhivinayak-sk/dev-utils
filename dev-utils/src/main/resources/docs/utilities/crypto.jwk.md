@@ -23,8 +23,8 @@ Values: jwk-convert (default), jwk-thumbprint, jwk-set-list, openssh-fingerprint
 jwk-convert changes the format of a key. jwk-thumbprint computes the thumbprint of a key. jwk-set-list summarizes each key of a JWK Set. openssh-fingerprint computes the fingerprint of an OpenSSH public key.
 
 ### Input encoding
-Values: Raw, Hex, Base64, Base64 URL-safe, Base32. Default: Raw. Shown: always.
-
+Values: Automatic, Raw, Hex, Base64, Base64 URL-safe, Base32. Default: Automatic. Shown: always.
+ Automatic uses the text as typed, like Raw.
 How the text in the Input editor becomes bytes. Keep Raw for a JWK Set or an OpenSSH key line.
 
 ### Output encoding
@@ -93,7 +93,7 @@ The digest used for the thumbprint.
 Output encoding values are Automatic, Raw, Hex, Base64, Base64 URL-safe, and Base32. JWK generates no IV, nonce, or salt, and it has no verify operation.
 
 ## Using the output
-Copy Output copies the result. Save Output writes it to a file. Use as Input moves the output into the Input editor, for example a JWK Set to list with jwk-set-list. Send Output To passes a JWK to JWS, JWE, or JWT (Crypto Core) as a Key, and a pipeline chains several steps. Save the algorithm and target format as a Preset. A key saved in a Preset is encrypted when a Master Password is set. Publish only the public members of a JWK.
+Copy Output copies the result. Save Output writes it to a file. Use as Input moves the output into the Input editor, for example a JWK Set to list with jwk-set-list. Send Output To passes a JWK to JWS, JWE, or JWT as a Key, and a pipeline chains several steps. Save the algorithm and target format as a Preset. A key saved in a Preset is encrypted when a Master Password is set. Publish only the public members of a JWK.
 
 ## Examples
 ### Convert a public key to a JWK
@@ -116,6 +116,6 @@ jwk-convert and jwk-thumbprint need a Key, and jwk-set-list and openssh-fingerpr
 ## Related utilities
 - [Key Generator](devutils:open/crypto.keygen)
 - [JWS](devutils:open/crypto.jws)
-- [JWT (Crypto Core)](devutils:open/crypto.jwt)
+- [JWT](devutils:open/crypto.jwt)
 - [JOSE Decoder](devutils:open/crypto.jose-decode)
 - [Certificate Decoder](devutils:open/certificate-decoder)

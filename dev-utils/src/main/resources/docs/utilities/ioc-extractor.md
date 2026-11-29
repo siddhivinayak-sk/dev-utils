@@ -9,7 +9,7 @@ This is a security tool. See the authorized-use notice below.
 Use it on incident notes, threat reports, emails, or logs when you need a clean list of indicators to share, block, or search for.
 
 ## How to use it
-1. Paste text into the Input editor, or open a file with Open Input.
+1. Paste text into the Input editor, or open a file with Open... above the input.
 2. Choose the Export format.
 3. Turn on Keep defanged form if you want indicators written the way they appeared in defanged text.
 4. Press Run. Auto-run is off for this utility.
@@ -18,7 +18,7 @@ Use it on incident notes, threat reports, emails, or logs when you need a clean 
 Authorized-use notice: because this is a security tool, a banner at the top of the tab reads "Use this tool only on systems and data you are authorized to test." It asks you to work only on data you have permission to analyze. Dismiss hides the banner for this tool. The choice is remembered in later sessions.
 
 ## Inputs
-Text typed or pasted into the Input editor, or the text of a file opened with Open Input.
+Text typed or pasted into the Input editor, or the text of a file opened with Open... above the input.
 
 ## Options
 ### Export format

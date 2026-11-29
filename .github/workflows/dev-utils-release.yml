@@ -3,7 +3,7 @@
 # - Tag `dev-utils-v<version>`: builds, tests, packages, and verifies every Target_Platform on a matching runner.
 #   The `release` job (appended below the build jobs) publishes the GitHub_Release.
 # - Manual run (workflow_dispatch): same platform jobs; Distribution_Artifacts stay workflow artifacts, no release.
-# - Pull request touching crypto-utils: builds and verifies the linux-x64 App_Image only, no release.
+# - Pull request: builds and verifies the linux-x64 App_Image only, no release.
 #
 # Signing turns on when the DEVUTILS_* repository secrets exist and stays off otherwise (missing secrets
 # arrive as empty strings, which the build treats as unset). No workflow change is needed to enable it.
@@ -15,9 +15,6 @@ on:
       - 'dev-utils-v*'
   workflow_dispatch:
   pull_request:
-    paths:
-      - 'crypto-utils/**'
-      - '.github/workflows/dev-utils-release.yml'
 
 # Read-only token everywhere; only the release job gets contents: write.
 permissions:
@@ -31,7 +28,6 @@ concurrency:
 defaults:
   run:
     shell: bash
-    working-directory: crypto-utils
 
 jobs:
   package:
@@ -84,7 +80,7 @@ jobs:
         run: |
           wix_version="$(sed -n 's/^wixCliVersion=//p' gradle.properties | tr -d '[:space:]')"
           if [ -z "$wix_version" ]; then
-            echo "::error file=crypto-utils/gradle.properties::wixCliVersion is not set"
+            echo "::error file=gradle.properties::wixCliVersion is not set"
             exit 1
           fi
           dotnet tool install --global wix --version "$wix_version"
@@ -137,7 +133,7 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
         run: ./gradlew :dev-utils:checkReleaseTag -PreleaseTag="$RELEASE_TAG"
 
-      # `build` runs the crypto-utils tests; verifyPackage smoke-tests the App_Image (Requirement 12.4).
+      # `build` runs all module tests; verifyPackage smoke-tests the App_Image (Requirement 12.4).
       # Secrets are scoped to this step only and are masked in logs by GitHub (Requirement 13.9).
       - name: Build, test, package, and verify
         env:
@@ -152,12 +148,11 @@ jobs:
           DEVUTILS_MAC_NOTARY_PASSWORD: ${{ secrets.DEVUTILS_MAC_NOTARY_PASSWORD }}
         run: ./gradlew build :dev-utils:packageAll :dev-utils:verifyPackage
 
-      # Paths of actions are relative to GITHUB_WORKSPACE, not to defaults.run.working-directory.
       - name: Upload Distribution_Artifacts
         uses: actions/upload-artifact@v7
         with:
           name: dev-utils-${{ matrix.platform }}
-          path: crypto-utils/dev-utils/build/dist/*
+          path: dev-utils/build/dist/*
           if-no-files-found: error
           # The artifacts are zip, tar.gz, and installer files that are already compressed.
           compression-level: 0
@@ -216,7 +211,7 @@ jobs:
       contents: write
     env:
       RELEASE_TAG: ${{ github.ref_name }}
-      # Relative to the crypto-utils working directory; combineChecksums reads its default build/release-artifacts.
+      # Relative to the repository root; combineChecksums reads its default build/release-artifacts.
       RELEASE_DIR: dev-utils/build/release-artifacts
     steps:
       - name: Check out
@@ -251,7 +246,7 @@ jobs:
         with:
           pattern: dev-utils-*
           merge-multiple: true
-          path: crypto-utils/dev-utils/build/release-artifacts
+          path: dev-utils/build/release-artifacts
 
       # Recomputes every digest, rejects unlisted artifacts, and writes dev-utils-<version>-SHA256SUMS.txt
       # into the download directory.

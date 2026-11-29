@@ -16,6 +16,18 @@ class GeneratedKeyText(val keyType: KeyType, val privateText: String, val public
 
     fun otherHalf(half: KeyHalf): String? = if (half == KeyHalf.PUBLIC) privateText.takeIf { publicText != null } else publicText
 
+    val pairText: String?
+        get() {
+            val public = publicText ?: return null
+            if (!privateText.trimStart().startsWith(PEM_BEGIN)) return privateText
+            return privateText.trimEnd() + PAIR_SEPARATOR + public
+        }
+
+    private companion object {
+        const val PEM_BEGIN = "-----BEGIN"
+        const val PAIR_SEPARATOR = "\n\n"
+    }
+
     override fun toString(): String = "GeneratedKeyText(keyType=$keyType, hasPublic=${publicText != null})"
 }
 

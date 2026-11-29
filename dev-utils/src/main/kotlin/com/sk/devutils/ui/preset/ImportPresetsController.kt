@@ -419,7 +419,7 @@ class ImportPresetsController(
         preview.busy = true
         preview.message = Messages.text("preset.import.working")
         preview.changed()
-        val ready = if (needsUnlock && unlock != null) unlock.request(parent) else CompletableFuture.completedFuture(true)
+        val ready = if (needsUnlock) unlock.request(parent) else CompletableFuture.completedFuture(true)
         ready.thenCompose { unlocked ->
             val presets = planned.map { finalPreset(it, keepSecrets = unlocked) }
             val stripped = if (unlocked) 0 else planned.sumOf { it.prepared?.secrets?.size ?: 0 }

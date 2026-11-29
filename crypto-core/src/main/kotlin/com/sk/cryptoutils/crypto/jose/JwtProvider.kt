@@ -34,7 +34,7 @@ class JwtProvider(private val service: JwtService = JwtService()) : OperationPro
             category = OperationCategory.JWT,
             standardReference = "RFC 7519",
             securityStatus = SecurityStatus.SECURE,
-            keyRequirement = KeyRequirement(KeyKind.NONE, keyRequired = true),
+            keyRequirement = KeyRequirement(KeyKind.NONE, keyRequired = true, optionalWhenReverse = true),
             parameterSchema = schema(),
             supportsDirection = true
         )
@@ -48,14 +48,16 @@ class JwtProvider(private val service: JwtService = JwtService()) : OperationPro
             findings.add(ValidationFinding("algorithmId", "Unknown JWT operation '${request.algorithmId}'"))
             return findings
         }
-        val mode = modeOf(request)
+        val mode = effectiveMode(request)
         if (mode == null) {
             findings.add(ValidationFinding(MODE, "A supported token mode is required", MODES))
             return findings
         }
         validateKey(mode, request, findings)
-        validateSignAlgorithm(mode, request, findings)
-        validateEncryptionAlgorithms(mode, request, findings)
+        if (request.direction != OperationDirection.REVERSE || !detectFromHeader(request)) {
+            validateSignAlgorithm(mode, request, findings)
+            validateEncryptionAlgorithms(mode, request, findings)
+        }
         validateClockSkew(request, findings)
         validateCustomClaims(request, findings)
         if (request.direction == OperationDirection.REVERSE && request.input.isEmpty()) {
@@ -130,18 +132,20 @@ class JwtProvider(private val service: JwtService = JwtService()) : OperationPro
     }
 
     private fun validateToken(request: OperationRequest): OperationResult {
-        val mode = modeOf(request)!!
+        val requested = modeOf(request)!!
         val validateRequest = JwtValidateRequest(
-            mode = mode,
+            mode = requested,
             token = String(request.input, StandardCharsets.UTF_8),
             signAlgorithm = request.parameters.choiceValue(SIGN_ALG),
             keyManagement = request.parameters.choiceValue(ALG),
             contentEncryption = request.parameters.choiceValue(ENC),
             expectedIssuer = request.parameters.textValue(EXPECTED_ISS)?.takeIf { it.isNotBlank() },
             expectedAudience = request.parameters.textValue(EXPECTED_AUD)?.takeIf { it.isNotBlank() },
-            clockSkewSeconds = request.parameters.integerValue(CLOCK_SKEW) ?: 0
+            clockSkewSeconds = request.parameters.integerValue(CLOCK_SKEW) ?: 0,
+            detectFromHeader = detectFromHeader(request)
         )
         val result = service.validate(validateRequest, request.keyMaterial, request.keyMaterial)
+        val mode = result.mode ?: requested
         val details = buildMap {
             put("mode", mode.name)
             put("valid", result.valid.toString())
@@ -155,8 +159,22 @@ class JwtProvider(private val service: JwtService = JwtService()) : OperationPro
             signatureFailed -> Outcome.INTEGRITY_FAILURE
             else -> Outcome.FAILED
         }
-        val warnings = if (mode == JwtMode.UNSECURED) listOf(UNSECURED_WARNING) else emptyList()
+        val warnings = buildList {
+            if (mode == JwtMode.UNSECURED) add(UNSECURED_WARNING)
+            if (!result.signatureVerified) add(NOT_VERIFIED_WARNING)
+        }
         return OperationResult(result.claimsJson.toByteArray(StandardCharsets.UTF_8), outcome, details, warnings)
+    }
+
+    private fun detectFromHeader(request: OperationRequest): Boolean =
+        request.parameters.boolValue(DETECT_FROM_HEADER) ?: false
+
+    private fun effectiveMode(request: OperationRequest): JwtMode? {
+        val requested = modeOf(request) ?: return null
+        if (request.direction != OperationDirection.REVERSE || !detectFromHeader(request) || request.input.isEmpty()) {
+            return requested
+        }
+        return runCatching { service.detectMode(String(request.input, StandardCharsets.UTF_8)) }.getOrDefault(requested)
     }
 
     private fun claimsOf(request: OperationRequest): JwtClaims = JwtClaims(
@@ -191,9 +209,10 @@ class JwtProvider(private val service: JwtService = JwtService()) : OperationPro
     }
 
     private fun validateKey(mode: JwtMode, request: OperationRequest, findings: MutableList<ValidationFinding>) {
-        if (mode != JwtMode.UNSECURED && request.keyMaterial == null) {
-            findings.add(ValidationFinding("keyMaterial", "A key is required for ${mode.name} tokens"))
-        }
+        if (mode == JwtMode.UNSECURED || request.keyMaterial != null) return
+        if (request.direction == OperationDirection.REVERSE && mode == JwtMode.SIGNED) return
+        val action = if (request.direction == OperationDirection.REVERSE) "decrypt" else "create"
+        findings.add(ValidationFinding("keyMaterial", "A key is required to $action ${mode.name} tokens"))
     }
 
     private fun validateSignAlgorithm(
@@ -304,6 +323,14 @@ class JwtProvider(private val service: JwtService = JwtService()) : OperationPro
             ),
             ParameterDefinition(IAT_VALUE, "Issued-at value", ParameterKind.INTEGER, required = false),
             ParameterDefinition(CLAIMS, "Custom claims (JSON)", ParameterKind.TEXT, required = false),
+            ParameterDefinition(
+                DETECT_FROM_HEADER,
+                "Use mode and algorithms from the token header",
+                ParameterKind.BOOLEAN,
+                required = false,
+                defaultValue = ParameterValue.Bool(false),
+                direction = OperationDirection.REVERSE
+            ),
             ParameterDefinition(EXPECTED_ISS, "Expected issuer", ParameterKind.TEXT, required = false),
             ParameterDefinition(EXPECTED_AUD, "Expected audience", ParameterKind.TEXT, required = false),
             ParameterDefinition(
@@ -340,10 +367,13 @@ class JwtProvider(private val service: JwtService = JwtService()) : OperationPro
         private const val EXPECTED_ISS = "expectedIssuer"
         private const val EXPECTED_AUD = "expectedAudience"
         private const val CLOCK_SKEW = "clockSkew"
+        const val DETECT_FROM_HEADER = "detectFromHeader"
         private const val TIME_NONE = "NONE"
         private const val MAX_CLOCK_SKEW = 600L
         private const val UNSECURED_WARNING =
             "Unsecured JWT (alg=none) is for authorised testing only and offers no integrity protection"
+        private const val NOT_VERIFIED_WARNING =
+            "The signature was not verified because no key was provided. Do not trust the decoded claims."
 
         private val MODES = JwtMode.entries.map { it.name }
         private val TIME_MODES = listOf(TIME_NONE) + JwtTimeMode.entries.map { it.name }

@@ -1,5 +1,9 @@
 package com.sk.cryptoutils.crypto.jose
 
+import com.nimbusds.jose.JOSEObject
+import com.nimbusds.jose.JWEObject
+import com.nimbusds.jose.JWSObject
+import com.nimbusds.jose.PlainObject
 import com.nimbusds.jose.util.JSONObjectUtils
 import com.nimbusds.jwt.JWTClaimsSet
 import com.nimbusds.jwt.PlainJWT
@@ -44,7 +48,8 @@ data class JwtValidateRequest(
     val expectedIssuer: String? = null,
     val expectedAudience: String? = null,
     val clockSkewSeconds: Long = 0,
-    val nowEpochSeconds: Long = System.currentTimeMillis() / 1000
+    val nowEpochSeconds: Long = System.currentTimeMillis() / 1000,
+    val detectFromHeader: Boolean = false
 )
 
 data class JwtCheck(val name: String, val passed: Boolean, val reason: String)
@@ -53,7 +58,9 @@ data class JwtValidateResult(
     val checks: List<JwtCheck>,
     val headerJson: String,
     val claimsJson: String,
-    val valid: Boolean
+    val valid: Boolean,
+    val mode: JwtMode? = null,
+    val signatureVerified: Boolean = true
 )
 
 class JwtService(
@@ -80,12 +87,21 @@ class JwtService(
 
     fun validate(request: JwtValidateRequest, signingKey: KeyMaterial?, encryptionKey: KeyMaterial?): JwtValidateResult {
         val token = request.token.trim()
-        return when (request.mode) {
-            JwtMode.UNSECURED -> validateUnsecured(request, token)
+        val mode = if (request.detectFromHeader) detectMode(token) else request.mode
+        val result = when (mode) {
+            JwtMode.UNSECURED -> validateUnsecured(request, token, trusted = request.mode == JwtMode.UNSECURED)
             JwtMode.SIGNED -> validateSigned(request, token, signingKey)
             JwtMode.ENCRYPTED -> validateEncrypted(request, token, encryptionKey)
             JwtMode.NESTED -> validateNested(request, token, signingKey, encryptionKey)
         }
+        return result.copy(mode = mode)
+    }
+
+    fun detectMode(token: String): JwtMode = when (val parsed = JOSEObject.parse(token.trim())) {
+        is PlainObject -> JwtMode.UNSECURED
+        is JWSObject -> JwtMode.SIGNED
+        is JWEObject -> if (parsed.header.contentType.equals(TYPE_JWT, ignoreCase = true)) JwtMode.NESTED else JwtMode.ENCRYPTED
+        else -> throw IllegalArgumentException("The token is not a compact JWS, JWE, or unsecured JWT")
     }
 
     private fun signClaims(request: JwtCreateRequest, claimsSet: JWTClaimsSet, signingKey: KeyMaterial?): String {
@@ -126,17 +142,38 @@ class JwtService(
     }
 
     private fun validateSigned(request: JwtValidateRequest, token: String, signingKey: KeyMaterial?): JwtValidateResult {
-        val algorithm = requireNotNull(request.signAlgorithm) { "A sign algorithm is required" }
-        val key = requireNotNull(signingKey) { "A signing key is required" }
-        val result = jwsService.verify(JwsVerifyRequest(algorithm, token), key)
+        if (signingKey == null) return decodeSigned(request, token)
+        val algorithm = signAlgorithmOf(request, token)
+        val result = jwsService.verify(JwsVerifyRequest(algorithm, token), signingKey)
         val signatureCheck = signatureCheck(result)
         val claimsJson = String(result.payload, StandardCharsets.UTF_8)
         return assemble(request, signatureCheck, result.headerJson, claimsJson)
     }
 
-    private fun validateEncrypted(request: JwtValidateRequest, token: String, encryptionKey: KeyMaterial?): JwtValidateResult {
+    private fun decodeSigned(request: JwtValidateRequest, token: String): JwtValidateResult {
+        val jws = JWSObject.parse(token)
+        val headerJson = JSONObjectUtils.toJSONString(jws.header.toJSONObject())
+        val claimsJson = jws.payload?.toString().orEmpty()
+        val check = JwtCheck(CHECK_SIGNATURE, false, NOT_VERIFIED_REASON)
+        return assemble(request, check, headerJson, claimsJson).copy(signatureVerified = false)
+    }
+
+    private fun signAlgorithmOf(request: JwtValidateRequest, token: String): String =
+        if (request.detectFromHeader) {
+            JWSObject.parse(token).header.algorithm.name
+        } else {
+            requireNotNull(request.signAlgorithm) { "A sign algorithm is required" }
+        }
+
+    private fun encryptionOf(request: JwtValidateRequest, token: String): Pair<String, String> {
+        if (request.detectFromHeader) return jweService.headerAlgorithms(token)
         val keyManagement = requireNotNull(request.keyManagement) { "A key management algorithm is required" }
         val contentEncryption = requireNotNull(request.contentEncryption) { "A content encryption algorithm is required" }
+        return keyManagement to contentEncryption
+    }
+
+    private fun validateEncrypted(request: JwtValidateRequest, token: String, encryptionKey: KeyMaterial?): JwtValidateResult {
+        val (keyManagement, contentEncryption) = encryptionOf(request, token)
         val key = requireNotNull(encryptionKey) { "An encryption key is required" }
         val decrypted = jweService.decrypt(
             key,
@@ -153,9 +190,7 @@ class JwtService(
         signingKey: KeyMaterial?,
         encryptionKey: KeyMaterial?
     ): JwtValidateResult {
-        val keyManagement = requireNotNull(request.keyManagement) { "A key management algorithm is required" }
-        val contentEncryption = requireNotNull(request.contentEncryption) { "A content encryption algorithm is required" }
-        val algorithm = requireNotNull(request.signAlgorithm) { "A sign algorithm is required" }
+        val (keyManagement, contentEncryption) = encryptionOf(request, token)
         val encKey = requireNotNull(encryptionKey) { "An encryption key is required" }
         val sigKey = requireNotNull(signingKey) { "A signing key is required" }
         val decrypted = jweService.decrypt(
@@ -163,17 +198,22 @@ class JwtService(
             JweDecryptRequest(keyManagement, contentEncryption, JweService.MAX_PBES2_COUNT, token)
         )
         val inner = String(decrypted.payload, StandardCharsets.UTF_8).trim()
+        val algorithm = signAlgorithmOf(request, inner)
         val result = jwsService.verify(JwsVerifyRequest(algorithm, inner), sigKey)
         val signatureCheck = signatureCheck(result)
         val claimsJson = String(result.payload, StandardCharsets.UTF_8)
         return assemble(request, signatureCheck, result.headerJson, claimsJson)
     }
 
-    private fun validateUnsecured(request: JwtValidateRequest, token: String): JwtValidateResult {
+    private fun validateUnsecured(request: JwtValidateRequest, token: String, trusted: Boolean): JwtValidateResult {
         val plain = PlainJWT.parse(token)
         val headerJson = JSONObjectUtils.toJSONString(plain.header.toJSONObject())
         val claimsJson = plain.jwtClaimsSet.toString()
-        val check = JwtCheck(CHECK_SIGNATURE, true, "Unsecured token (alg=none); no signature to verify")
+        val check = if (trusted) {
+            JwtCheck(CHECK_SIGNATURE, true, "Unsecured token (alg=none); no signature to verify")
+        } else {
+            JwtCheck(CHECK_SIGNATURE, false, "The token header says alg=none, so the token has no signature to verify")
+        }
         return assemble(request, check, headerJson, claimsJson)
     }
 
@@ -283,6 +323,8 @@ class JwtService(
             "ES256", "ES256K", "ES384", "ES512",
             "EdDSA"
         )
+
+        const val NOT_VERIFIED_REASON = "Not verified: no key was provided, so the token was only decoded"
 
         private const val DEFAULT_SALT_LENGTH = 16
         private const val DEFAULT_PBES2_COUNT = 10000

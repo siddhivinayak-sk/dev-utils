@@ -11,8 +11,8 @@ object CryptoUtilityCatalog {
     const val ID_PREFIX = "crypto."
     val tools: List<CryptoToolSpec> = listOf(
         CryptoToolSpec(
-            "crypto.hash", "Hash (Crypto Core)", OperationCategory.HASH,
-            "Single digest with full algorithm list and encodings: compute one message digest or checksum of text or a file with any Crypto Core hash algorithm",
+            "crypto.hash", "Hash", OperationCategory.HASH,
+            "Single digest with full algorithm list and encodings: compute one message digest or checksum of text or a file with any supported hash algorithm",
             inputKind = InputKind.TEXT_OR_FILE, binaryEncoding = CryptoTextEncoding.HEX,
             preferredAlgorithmId = "SHA-256"
         ),
@@ -70,8 +70,8 @@ object CryptoUtilityCatalog {
             additionalDataEncoding = CryptoTextEncoding.RAW
         ),
         CryptoToolSpec(
-            "crypto.jwt", "JWT (Crypto Core)", OperationCategory.JWT,
-            "Advanced JWT claims validation: build, sign, and validate JSON Web Tokens with the full Crypto Core algorithm and key set"
+            "crypto.jwt", "JWT", OperationCategory.JWT,
+            "Advanced JWT claims validation: build, sign, encrypt, decode, and validate JSON Web Tokens with every supported algorithm and key type"
         ),
         CryptoToolSpec(
             "crypto.jwk", "JWK", OperationCategory.JWK,

@@ -9,10 +9,12 @@ import com.sk.devutils.util.spi.UtilityFinding
 import com.sk.devutils.util.spi.UtilityOption
 import java.awt.Color
 import java.awt.Cursor
+import java.awt.Dimension
 import java.awt.GridBagConstraints
 import java.awt.GridBagLayout
 import java.awt.Insets
 import java.awt.KeyboardFocusManager
+import java.awt.Rectangle
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import java.util.concurrent.CopyOnWriteArrayList
@@ -27,13 +29,20 @@ import javax.swing.JPasswordField
 import javax.swing.JScrollPane
 import javax.swing.JSpinner
 import javax.swing.JTextArea
+import javax.swing.JViewport
+import javax.swing.Scrollable
 import javax.swing.SpinnerNumberModel
+import javax.swing.SwingConstants
+import javax.swing.SwingUtilities
 import javax.swing.UIManager
+import javax.swing.plaf.basic.BasicHTML
+import javax.swing.text.View
+import kotlin.math.ceil
 import javax.swing.event.DocumentEvent
 import javax.swing.event.DocumentListener
 import javax.swing.text.JTextComponent
 
-class OptionForm internal constructor(val state: OptionFormState) : JPanel(GridBagLayout()) {
+class OptionForm internal constructor(val state: OptionFormState) : JPanel(GridBagLayout()), Scrollable {
     private val bindings = LinkedHashMap<String, ControlBinding>()
     private val labels = HashMap<String, JLabel>()
     private val labelCells = HashMap<String, JComponent>()
@@ -60,6 +69,66 @@ class OptionForm internal constructor(val state: OptionFormState) : JPanel(GridB
     fun componentFor(key: String): JComponent? = bindings[key]?.component
 
     fun errorLabelFor(key: String): JLabel? = bindings[key]?.errorLabel
+
+    override fun doLayout() {
+        var resized = false
+        bindings.values.forEach { binding ->
+            relaxMinimumWidth(binding.component)
+            resized = fitWrappedLabel(binding.errorLabel, binding.component.width) || resized
+        }
+        resized = fitWrappedLabel(generalLabel, width - insets.left - insets.right - CELL_GAP * 2) || resized
+        super.doLayout()
+        if (resized) SwingUtilities.invokeLater { revalidate() }
+    }
+
+    private fun fitWrappedLabel(label: JLabel, availableWidth: Int): Boolean {
+        val before = label.preferredSize.takeIf { label.isPreferredSizeSet }
+        label.preferredSize = null
+        label.minimumSize = null
+        val natural = label.preferredSize
+        val view = label.getClientProperty(BasicHTML.propertyKey) as? View
+        val size = if (view == null || availableWidth <= 0 || natural.width <= availableWidth) {
+            null
+        } else {
+            view.setSize(availableWidth.toFloat(), 0f)
+            val labelInsets = label.insets
+            val height = ceil(view.getPreferredSpan(View.Y_AXIS)).toInt() + labelInsets.top + labelInsets.bottom
+            Dimension(availableWidth, height)
+        }
+        label.preferredSize = size
+        val shown = size ?: natural
+        label.minimumSize = Dimension(minOf(shown.width, MIN_FIELD_WIDTH), shown.height)
+        return before != size
+    }
+
+    override fun getMinimumSize(): Dimension {
+        if (isMinimumSizeSet) return super.getMinimumSize()
+        val labelWidth = labelCells.values.filter { it.isVisible }.maxOfOrNull { it.preferredSize.width } ?: 0
+        val width = labelWidth + MIN_FIELD_WIDTH + CELL_GAP * 4 + insets.left + insets.right
+        return Dimension(minOf(width, preferredSize.width), 0)
+    }
+
+    override fun getPreferredScrollableViewportSize(): Dimension = preferredSize
+
+    override fun getScrollableUnitIncrement(visibleRect: Rectangle, orientation: Int, direction: Int): Int = SCROLL_UNIT
+
+    override fun getScrollableBlockIncrement(visibleRect: Rectangle, orientation: Int, direction: Int): Int {
+        val extent = if (orientation == SwingConstants.VERTICAL) visibleRect.height else visibleRect.width
+        return (extent - SCROLL_UNIT).coerceAtLeast(SCROLL_UNIT)
+    }
+
+    override fun getScrollableTracksViewportWidth(): Boolean = true
+
+    override fun getScrollableTracksViewportHeight(): Boolean {
+        val viewport = parent as? JViewport ?: return false
+        return viewport.height > preferredSize.height
+    }
+
+    private fun relaxMinimumWidth(component: JComponent) {
+        component.minimumSize = null
+        val preferred = component.preferredSize
+        component.minimumSize = Dimension(minOf(preferred.width, MIN_FIELD_WIDTH), preferred.height)
+    }
 
     fun setDerived(values: Map<String, String>): Boolean {
         if (!state.setDerived(values)) return false
@@ -187,6 +256,8 @@ class OptionForm internal constructor(val state: OptionFormState) : JPanel(GridB
         }
 
         private const val CELL_GAP = 3
+        private const val SCROLL_UNIT = 16
+        const val MIN_FIELD_WIDTH = 120
     }
 }
 

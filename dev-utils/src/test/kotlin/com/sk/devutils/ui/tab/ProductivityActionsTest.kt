@@ -265,7 +265,7 @@ class ProductivityActionsTest {
                 val rule = descriptor.reverse!!
                 val option = descriptor.options.firstOrNull { it.key == rule.optionKey }
                 assertTrue(option is UtilityOption.Choice, "${descriptor.id}: ${rule.optionKey} must be a choice option")
-                val values = (option as UtilityOption.Choice).values
+                val values = option.values
                 assertTrue(rule.mapping.isNotEmpty(), descriptor.id)
                 rule.mapping.forEach { (from, to) ->
                     assertTrue(from in values, "${descriptor.id}: $from")

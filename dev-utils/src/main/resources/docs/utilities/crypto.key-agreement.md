@@ -23,8 +23,8 @@ Values: ECDH (default), X25519, X448. Default: ECDH. Shown: always.
 Selects the key agreement scheme. For ECDH the curve comes from the keys.
 
 ### Input encoding
-Values: Raw, Hex, Base64, Base64 URL-safe, Base32. Default: Raw. Shown: always.
-
+Values: Automatic, Raw, Hex, Base64, Base64 URL-safe, Base32. Default: Automatic. Shown: always.
+ Automatic uses the text as typed, like Raw.
 How the Input editor text would become bytes. Key Agreement does not use the input, so leave it unchanged.
 
 ### Output encoding

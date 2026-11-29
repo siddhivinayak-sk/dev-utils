@@ -67,7 +67,8 @@ class JwtInspectorTool(
         ),
         syntaxStyle = SyntaxStyle.NONE,
         isSecurityTool = true,
-        inputCaptions = InputCaptions.forUtility(ID)
+        inputCaptions = InputCaptions.forUtility(ID),
+        secondaryInputOptional = true
     )
 
     override fun validate(request: UtilityRequest): List<UtilityFinding> {

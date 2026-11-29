@@ -34,7 +34,8 @@ class XmlValidatorTool : Utility {
         syntaxStyle = SyntaxStyle.XML,
         isSecurityTool = false,
         autoRunDefault = true,
-        inputCaptions = InputCaptions.forUtility(ID)
+        inputCaptions = InputCaptions.forUtility(ID),
+        secondaryInputOptional = true
     )
 
     private class Prepared(val schema: Schema?, val grammar: String?, val notes: List<String>)

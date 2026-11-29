@@ -12,6 +12,7 @@ import java.awt.RenderingHints
 import java.time.Duration
 import javax.swing.BorderFactory
 import javax.swing.Icon
+import javax.swing.JComponent
 import javax.swing.JLabel
 import javax.swing.JPanel
 import javax.swing.JSeparator
@@ -62,9 +63,9 @@ class StatusBar(
     private val messageLabel = JLabel()
     private val editorContextLabel = JLabel()
     private val versionLabel = JLabel()
+    private val leadingSection = JPanel(FlowLayout(FlowLayout.LEADING, SECTION_GAP, 0))
 
     init {
-        val leadingSection = JPanel(FlowLayout(FlowLayout.LEADING, SECTION_GAP, 0))
         leadingSection.isOpaque = false
         leadingSection.add(statusLabel)
         leadingSection.add(activeTabLabel)
@@ -86,6 +87,11 @@ class StatusBar(
         getAccessibleContext().accessibleName = StatusBarText.statusBarAccessibleName()
         statusModel.addChangeListener { snapshot -> render(snapshot) }
         render(statusModel.snapshot)
+    }
+
+    fun addLeadingControl(component: JComponent) {
+        leadingSection.add(component, 0)
+        leadingSection.revalidate()
     }
 
     fun setStatus(status: ApplicationStatus) {

@@ -10,7 +10,7 @@ Use it to sign a file or message for a recipient, to check a signature you recei
 1. Choose the Algorithm.
 2. Set Direction to Sign or Verify.
 3. For Sign, load the private key into Key. Use Generate... to create a key pair of the right type. For Verify, load the public key. Use Copy Public Key in the Generate dialog to keep the public half.
-4. Type the message into the Input editor, or open a file with Open Input.
+4. Type the message into the Input editor, or open a file with Open... above the input.
 5. To verify, paste the signature into Expected value and set Expected value encoding.
 6. Press Run. Copy the signature from the Output tab, or read the Valid or Invalid banner above the output when verifying.
 
@@ -29,8 +29,8 @@ Values: Sign, Verify. Default: Sign. Shown: always.
 Sign makes a signature with a private key. Verify checks a signature with a public key.
 
 ### Input encoding
-Values: Raw, Hex, Base64, Base64 URL-safe, Base32. Default: Raw. Shown: always.
-
+Values: Automatic, Raw, Hex, Base64, Base64 URL-safe, Base32. Default: Automatic. Shown: always.
+ Automatic uses the text as typed, like Raw.
 How the text in the Input editor becomes message bytes. Raw uses the text as typed.
 
 ### Output encoding
@@ -108,5 +108,5 @@ A signature that does not match is a normal result. The tool shows the red Inval
 - [JWS](devutils:open/crypto.jws)
 - [Key Generator](devutils:open/crypto.keygen)
 - [Asymmetric Encryption](devutils:open/crypto.asymmetric)
-- [Hash (Crypto Core)](devutils:open/crypto.hash)
+- [Hash](devutils:open/crypto.hash)
 - [Certificate Decoder](devutils:open/certificate-decoder)

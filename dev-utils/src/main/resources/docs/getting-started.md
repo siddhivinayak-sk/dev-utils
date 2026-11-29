@@ -19,15 +19,18 @@ Dev Utils is a set of developer utilities such as encoders, formatters, converte
 
 ## Working in a tab
 
-1. Type or paste input, or use **Open Input** to load a file. You can also drop a file onto the input.
+1. Type or paste input, or use **Open...** above the input to load a file. You can also drop a file onto the input.
 2. Set the options. Only the options that apply to the current mode are shown.
 3. Click **Run** (Ctrl+Enter), or let auto-run do it.
 4. Read the result in the Output, Preview, Details, and History tabs.
 
-Other buttons in the toolbar and the input editor:
+Other buttons in the toolbar and the editors:
 
 - **Load Example** fills the input and options with a sample so you can see what the utility does. The help page of each utility also has "Try this example" links.
-- **Copy Output** (Ctrl+Shift+C) copies the result. **Save Output** (Ctrl+S) writes it to a file. Binary results such as images are saved byte for byte. **Save Input As...** (Ctrl+Shift+S) is in the File menu.
+- **Copy Output** (Ctrl+Shift+C) and **Save Output...** (Ctrl+S) are above the output. Binary results such as images are saved byte for byte with **Save As...** in the output panel. **Save Input As...** (Ctrl+Shift+S) is in the File menu.
+- **Format** above the output pretty-prints a JSON, XML, or YAML result.
+- **Close All Tabs** is the button at the right end of the tab strip, next to the list of open tabs. The button at the left end of the status bar shows or hides the utility list.
+- When the second input of a utility is optional, such as the JSON Schema of the JSON Formatter, a toggle above the input shows or hides its editor. Hidden text is kept and still used.
 - **Use as Input** (Ctrl+Shift+U) moves the output into the input and runs the utility again. For utilities that have two directions, such as Base64 or JSON to YAML, it also flips the direction. Base64 set to Encode becomes Decode, for example.
 
 ## Presets

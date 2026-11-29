@@ -8,13 +8,13 @@ Use it to move a configuration between a JSON-based tool and a YAML-based tool, 
 
 ## How to use it
 1. Choose the Direction: JSON to YAML or YAML to JSON.
-2. Paste the input into the Input editor or open a file with Open Input.
+2. Paste the input into the Input editor or open a file with Open... above the input.
 3. Adjust the options for the direction you chose.
 4. Press Run, or turn on Auto-run to convert while you type.
 5. Read the result in the Output tab.
 
 ## Inputs
-Text typed or pasted into the Input editor, or the contents of a file opened with Open Input. For JSON to YAML, one JSON value. For YAML to JSON, one YAML document or several documents separated by lines of three dashes.
+Text typed or pasted into the Input editor, or the contents of a file opened with Open... above the input. For JSON to YAML, one JSON value. For YAML to JSON, one YAML document or several documents separated by lines of three dashes.
 
 ## Options
 ### Direction

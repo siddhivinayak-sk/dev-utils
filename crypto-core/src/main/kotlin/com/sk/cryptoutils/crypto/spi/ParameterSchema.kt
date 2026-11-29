@@ -19,7 +19,8 @@ data class ParameterDefinition(
     val maximum: Long? = null,
     val allowedByteLengths: List<Int> = emptyList(),
     val securityStatus: SecurityStatus = SecurityStatus.SECURE,
-    val description: String = ""
+    val description: String = "",
+    val direction: OperationDirection? = null
 )
 
 data class ParameterSchema(val definitions: List<ParameterDefinition> = emptyList()) {

@@ -1,5 +1,6 @@
 package com.sk.devutils.ui.shell
 
+import com.formdev.flatlaf.FlatClientProperties
 import com.sk.devutils.app.UtilityExecutor
 import com.sk.devutils.persist.StoreTestDatabase
 import com.sk.devutils.ui.settings.ShortcutActions
@@ -12,12 +13,16 @@ import com.sk.devutils.util.spi.UtilityDescriptor
 import com.sk.devutils.util.spi.UtilityFinding
 import com.sk.devutils.util.spi.UtilityRequest
 import com.sk.devutils.util.spi.UtilityResult
+import java.awt.BorderLayout
+import java.awt.Container
 import javax.swing.JMenuItem
+import javax.swing.JPanel
 import javax.swing.JPopupMenu
 import javax.swing.SwingUtilities
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -118,6 +123,35 @@ class TabBarTest {
                     assertTrue(item(single, ShortcutActions.REOPEN_TAB).isEnabled)
                     item(single, ShortcutActions.REOPEN_TAB).doClick()
                     assertEquals(listOf("Alpha", "Beta"), titles(bar))
+                    bar.close()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `strip controls stay at the right edge and close all tabs at once`() {
+        StoreTestDatabase.withSession(StoreTestDatabase.newLocation()) { service ->
+            UtilityExecutor(workerCount = 1).use { executor ->
+                onEdt {
+                    val manager = TabManager(service, autoPersist = false)
+                    manager.open(NamedUtility("Alpha"))
+                    manager.open(NamedUtility("Beta"))
+                    manager.open(NamedUtility("Gamma"))
+                    val bar = TabBar(manager, { tab -> UtilityTabView(tab, executor) }, {}, { manager.close(it) })
+                    val trailing = assertIs<JPanel>(bar.tabbedPane.getClientProperty(FlatClientProperties.TABBED_PANE_TRAILING_COMPONENT))
+                    val layout = assertIs<BorderLayout>(trailing.layout)
+                    val east = assertIs<Container>(layout.getLayoutComponent(BorderLayout.EAST))
+                    assertEquals(listOf(bar.closeAllButton, bar.overflowButton), east.components.toList())
+                    assertFalse(trailing.isOpaque)
+                    assertEquals("Close all tabs", bar.closeAllButton.toolTipText)
+                    assertEquals("Close all tabs", bar.closeAllButton.accessibleContext.accessibleName)
+                    assertNotNull(bar.closeAllButton.icon)
+                    bar.closeAllButton.doClick()
+                    assertEquals(0, manager.size)
+                    assertEquals(0, bar.tabCount)
+                    manager.reopenLast()
+                    assertEquals(1, bar.tabCount)
                     bar.close()
                 }
             }

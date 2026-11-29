@@ -143,7 +143,7 @@ class McpToolAdapter(
         val requirement = descriptor.keyRequirement
         val node = child(arguments, "key")
         if (node == null) {
-            if (requirement.keyRequired) {
+            if (requirement.requiredFor(direction)) {
                 fail(tool, "key", "is required")
             }
             return null

@@ -12,7 +12,7 @@ Use it to turn a screenshot into a smaller JPEG, to produce a WebP for a web pag
 3. Set Quality for lossy formats, or turn on Resize and enter a Width or a Height.
 4. Press Run. The Auto-run toggle is off for this utility, so nothing converts until you press Run.
 5. Compare the original and the result in the Preview tab.
-6. Press Save Output to write the converted file.
+6. Press Save As... in the output panel to write the converted file.
 
 ## Inputs
 An image file in PNG, JPG, GIF, BMP, TIFF, or WebP format. The image panel replaces the text editor. It accepts a dropped file, a file chosen with Open Image, or an image pasted from the clipboard. After an image loads, the panel shows a thumbnail with its format, its dimensions in pixels, and its size. Replace and Clear change or remove the loaded image. If the file holds several frames, only the first frame is converted and a warning says so.
@@ -62,7 +62,7 @@ Keeps the width-to-height ratio. When both Width and Height are set, the image i
 | History | The earlier runs of this tab, each restorable. |
 
 ## Using the output
-Save Output in the toolbar writes the converted file. The suggested file name is the input file name without its extension, followed by the new extension, for example `photo.jpg` for `photo.png` converted to JPEG. When the image was pasted and has no file name, the suggestion is `image-convert-output` followed by the extension. Save As in the output panel does the same. Copy as Base64 and Copy as Data URI copy the bytes as text, and Show as Hex displays a hex dump. Send Output To passes the image to another utility, for example Image Compressor or Base64 Encoder/Decoder. Save the options as a Preset to reuse them.
+Save As... in the output panel writes the converted file. The suggested file name is the input file name without its extension, followed by the new extension, for example `photo.jpg` for `photo.png` converted to JPEG. When the image was pasted and has no file name, the suggestion is `image-convert-output` followed by the extension. Copy as Base64 and Copy as Data URI copy the bytes as text, and Show as Hex displays a hex dump. Send Output To passes the image to another utility, for example Image Compressor or Base64 Encoder/Decoder. Save the options as a Preset to reuse them.
 
 ## Examples
 ### Convert a PNG to JPEG

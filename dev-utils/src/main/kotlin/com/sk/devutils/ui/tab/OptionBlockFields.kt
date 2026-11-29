@@ -98,7 +98,7 @@ class SecretBlockField(
     init {
         isOpaque = false
         extraButtons = support.secretActions(this).map(::actionButton)
-        val buttons = JPanel(FlowLayout(FlowLayout.LEADING, BUTTON_GAP, 0)).apply {
+        val buttons = JPanel(WrapLayout(FlowLayout.LEADING, BUTTON_GAP, BUTTON_ROW_GAP)).apply {
             isOpaque = false
             add(editButton)
             add(loadButton)
@@ -194,5 +194,6 @@ class SecretBlockField(
     companion object {
         const val ACCESSIBLE_NAME = "SecretBlockField.accessibleName"
         private const val BUTTON_GAP = 4
+        private const val BUTTON_ROW_GAP = 2
     }
 }

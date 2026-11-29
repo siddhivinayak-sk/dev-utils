@@ -7,7 +7,7 @@ Computes several message digests, extendable-output values (such as SHAKE128 and
 Use it to compare digests of the same input, to produce a keyed HMAC for an API signature, or to check a hash value you were given. To verify a download against a published checksum, use File Checksum.
 
 ## How to use it
-1. Paste text into the Input editor, or open a file with Open Input.
+1. Paste text into the Input editor, or open a file with Open... above the input.
 2. In Algorithms, select one or more algorithms. SHA-256 is selected by default.
 3. To compute an HMAC, turn on HMAC, enter the HMAC key, and choose its HMAC key encoding.
 4. Choose the Representation.
@@ -15,7 +15,7 @@ Use it to compare digests of the same input, to produce a keyed HMAC for an API 
 6. Read one result per algorithm in the Output tab.
 
 ## Inputs
-Text typed into the Input editor, or the bytes of a file opened with Open Input.
+Text typed into the Input editor, or the bytes of a file opened with Open... above the input.
 
 ## Options
 ### Algorithms

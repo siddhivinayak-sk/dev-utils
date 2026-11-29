@@ -25,10 +25,13 @@ import java.security.interfaces.RSAPublicKey
 import java.util.Base64
 import org.bouncycastle.asn1.ASN1ObjectIdentifier
 import org.bouncycastle.asn1.ASN1Primitive
+import org.bouncycastle.asn1.DERNull
 import org.bouncycastle.asn1.edec.EdECObjectIdentifiers
 import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers
 import org.bouncycastle.asn1.pkcs.PrivateKeyInfo
+import org.bouncycastle.asn1.pkcs.RSAPrivateKey as Asn1RsaPrivateKey
 import org.bouncycastle.asn1.pkcs.RSAPublicKey as Asn1RsaPublicKey
+import org.bouncycastle.asn1.sec.ECPrivateKey as Asn1EcPrivateKey
 import org.bouncycastle.asn1.x509.AlgorithmIdentifier
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo
 import org.bouncycastle.asn1.x9.ECNamedCurveTable
@@ -72,6 +75,15 @@ class KeyLoader {
         val bytes = readBytes(source)
         val text = readText(source, bytes)
         val attempts = mutableListOf<FormatAttempt>()
+        unarmoredDer(text)?.let { der ->
+            try {
+                return loadDer(der, hints)
+            } catch (needed: InteractionNeeded) {
+                return KeyLoadResult(null, null, emptyList(), needed.interaction)
+            } catch (failure: Exception) {
+                attempts += FormatAttempt(KeyFormat.DER, failure.message ?: failure.javaClass.simpleName)
+            }
+        }
         for (format in detectOrder(bytes, text)) {
             try {
                 return dispatch(format, bytes, text, hints)
@@ -140,6 +152,17 @@ class KeyLoader {
             order.addAll(listOf(KeyFormat.DER, KeyFormat.PKCS12, KeyFormat.JKS))
         }
         return order
+    }
+
+    private fun unarmoredDer(text: String?): ByteArray? {
+        val trimmed = text?.trim() ?: return null
+        if (trimmed.isEmpty() || trimmed.contains("-----BEGIN") || trimmed.startsWith("{") || isHex(trimmed) || !isBase64(trimmed)) {
+            return null
+        }
+        val decoded = runCatching { Base64.getDecoder().decode(trimmed.filterNot { it.isWhitespace() }) }.getOrNull()
+            ?: return null
+        if (!startsWithDerSequence(decoded)) return null
+        return decoded.takeIf { runCatching { ASN1Primitive.fromByteArray(it) }.isSuccess }
     }
 
     private fun hasJksMagic(bytes: ByteArray): Boolean =
@@ -224,6 +247,22 @@ class KeyLoader {
             val info = SubjectPublicKeyInfo.getInstance(ASN1Primitive.fromByteArray(bytes))
             val pub = converter.getPublicKey(info)
             return publicKeyResult(KeyFormat.DER, pub)
+        }
+        runCatching {
+            val rsa = Asn1RsaPrivateKey.getInstance(ASN1Primitive.fromByteArray(bytes))
+            val info = PrivateKeyInfo(AlgorithmIdentifier(PKCSObjectIdentifiers.rsaEncryption, DERNull.INSTANCE), rsa)
+            return privateKeyResult(KeyFormat.DER, converter.getPrivateKey(info))
+        }
+        runCatching {
+            val ec = Asn1EcPrivateKey.getInstance(ASN1Primitive.fromByteArray(bytes))
+            val parameters = requireNotNull(ec.parametersObject) { "The EC private key does not name its curve" }
+            val info = PrivateKeyInfo(AlgorithmIdentifier(X9ObjectIdentifiers.id_ecPublicKey, parameters), ec)
+            return privateKeyResult(KeyFormat.DER, converter.getPrivateKey(info))
+        }
+        runCatching {
+            val rsa = Asn1RsaPublicKey.getInstance(ASN1Primitive.fromByteArray(bytes))
+            val info = SubjectPublicKeyInfo(AlgorithmIdentifier(PKCSObjectIdentifiers.rsaEncryption, DERNull.INSTANCE), rsa)
+            return publicKeyResult(KeyFormat.DER, converter.getPublicKey(info))
         }
         val encrypted = PKCS8EncryptedPrivateKeyInfo(bytes)
         val password = requirePassword(hints, KeyFormat.DER)

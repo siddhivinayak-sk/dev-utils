@@ -287,7 +287,7 @@ class PresetBar(
             includeInput = textInput && fields.inputText.isNotEmpty() && small,
             includeInputEnabled = acceptsText,
             note = if (unencrypted) Messages.text("preset.save.unencrypted") else null,
-            securityLink = if (unencrypted && security != null) {
+            securityLink = if (unencrypted) {
                 SaveSecurityLink({ security.unprotected }, security.openSettings)
             } else {
                 null

@@ -10,11 +10,11 @@ Use it for encodings that Base64 Encoder/Decoder does not cover, such as Base32,
 1. Choose the Algorithm: convert, chain, or auto-detect.
 2. For convert, set Encoding and Direction to Encode or Decode.
 3. For chain, write the Steps, for example `encode:BASE64, decode:HEX`.
-4. Paste the text into the Input editor, or open a file with Open Input.
+4. Paste the text into the Input editor, or open a file with Open... above the input.
 5. Press Run and read the result in the Output tab.
 
 ## Inputs
-Text typed or pasted into the Input editor, or the bytes of a file opened with Open Input. When encoding, the input is the data to encode. When decoding, the input is the encoded text. For auto-detect, the input is the string to identify.
+Text typed or pasted into the Input editor, or the bytes of a file opened with Open... above the input. When encoding, the input is the data to encode. When decoding, the input is the encoded text. For auto-detect, the input is the string to identify.
 
 ## Options
 ### Algorithm
@@ -28,8 +28,8 @@ Values: Encode, Decode. Default: Encode. Shown: when Algorithm is convert.
 Encode turns the input bytes into the encoded text. Decode turns encoded text back into bytes.
 
 ### Input encoding
-Values: Raw, Hex, Base64, Base64 URL-safe, Base32. Default: Raw. Shown: always.
-
+Values: Automatic, Raw, Hex, Base64, Base64 URL-safe, Base32. Default: Automatic. Shown: always.
+ Automatic uses the text as typed, like Raw.
 How the text in the Input editor becomes bytes before the operation. Keep Raw unless the input itself is Hex, Base64, or Base32 text that you want decoded first.
 
 ### Output encoding
@@ -58,7 +58,7 @@ The steps run from left to right, and each step reads the output of the one befo
 Output encoding values are Automatic, Raw, Hex, Base64, Base64 URL-safe, and Base32. This tool is about encodings, so it generates no IV, nonce, or salt and has no verify operation.
 
 ## Using the output
-Copy Output copies the result. Save Output writes it to a file. Use as Input moves the output into the Input editor, so you can switch Direction to Decode and get the original back. Send Output To passes the result to Hash (Crypto Core), Symmetric Encryption, or Magic Decoder. A pipeline chains several steps. Save the algorithm, encoding, and steps as a Preset.
+Copy Output copies the result. Save Output writes it to a file. Use as Input moves the output into the Input editor, so you can switch Direction to Decode and get the original back. Send Output To passes the result to Hash, Symmetric Encryption, or Magic Decoder. A pipeline chains several steps. Save the algorithm, encoding, and steps as a Preset.
 
 ## Examples
 ### Text to Base64
@@ -90,4 +90,4 @@ Decoding reports an error with the position of the first character that is not v
 - [Magic Decoder](devutils:open/magic-decoder)
 - [URL Encoder and Decoder](devutils:open/url)
 - [Number Base Converter](devutils:open/base-convert)
-- [Hash (Crypto Core)](devutils:open/crypto.hash)
+- [Hash](devutils:open/crypto.hash)

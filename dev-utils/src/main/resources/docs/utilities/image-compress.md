@@ -12,7 +12,7 @@ Use it to shrink images before you attach them to a page or an email, or to remo
 3. Turn on Strip metadata to remove EXIF, color profile, and text data.
 4. Press Run. The Auto-run toggle is off for this utility.
 5. Compare the original and the compressed image in the Preview tab and read the size change.
-6. Press Save Output to write the file.
+6. Press Save As... in the output panel to write the file.
 
 ## Inputs
 A PNG or JPEG image. The image panel replaces the text editor. It accepts a dropped file, a file chosen with Open Image, or an image pasted from the clipboard, and shows a thumbnail with the format, dimensions, and size. GIF, BMP, TIFF, and WebP images are not compressed by this utility. Convert them first with the Image Format Converter.
@@ -42,7 +42,7 @@ When the compressed file is larger than the original, the output is the original
 | History | The earlier runs of this tab, each restorable. |
 
 ## Using the output
-Save Output in the toolbar writes the compressed file with the extension of the input format. The suggested file name is the input file name without its extension followed by that extension, for example `photo.jpg` for `photo.jpg`. A pasted image with no file name is suggested as `image-compress-output` with the extension. Copy as Base64 and Copy as Data URI copy the bytes as text, and Show as Hex shows a hex dump. Send Output To passes the image to another utility. Save the options as a Preset to reuse them.
+Save As... in the output panel writes the compressed file with the extension of the input format. The suggested file name is the input file name without its extension followed by that extension, for example `photo.jpg` for `photo.jpg`. A pasted image with no file name is suggested as `image-compress-output` with the extension. Copy as Base64 and Copy as Data URI copy the bytes as text, and Show as Hex shows a hex dump. Send Output To passes the image to another utility. Save the options as a Preset to reuse them.
 
 ## Examples
 ### Compress a JPEG

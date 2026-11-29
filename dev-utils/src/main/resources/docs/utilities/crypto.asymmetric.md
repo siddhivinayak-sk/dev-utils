@@ -10,7 +10,7 @@ Use it to protect a short secret for a recipient who holds the private key, or t
 1. Choose the Algorithm. RSA-OAEP is a good default.
 2. Set Direction to Encrypt to use a public key, or Decrypt to use a private key.
 3. Load or paste the Key. Use Load from File..., or Generate... to create an RSA or EC key pair. Set Key password if the private key is encrypted.
-4. Type the text into the Input editor. When decrypting, set Input encoding to the encoding of the ciphertext, usually Base64.
+4. Type the text into the Input editor. When decrypting, Input encoding Automatic detects Base64 or Hex ciphertext.
 5. For RSA-OAEP, set OAEP hash and MGF1 hash to match the other side.
 6. Press Run and read the result in the Output tab.
 
@@ -29,8 +29,8 @@ Values: Encrypt, Decrypt. Default: Encrypt. Shown: always.
 Encrypt uses a public key. Decrypt uses the private key.
 
 ### Input encoding
-Values: Raw, Hex, Base64, Base64 URL-safe, Base32. Default: Raw. Shown: always.
-
+Values: Automatic, Raw, Hex, Base64, Base64 URL-safe, Base32. Default: Automatic. Shown: always.
+ Automatic uses Raw to encrypt and, to decrypt, detects Hex, Base64, or Base64 URL-safe ciphertext and falls back to Raw for binary input.
 How the text in the Input editor becomes bytes. Use Raw for plaintext and Base64 for ciphertext.
 
 ### Output encoding
@@ -94,7 +94,7 @@ How the OAEP label text is read.
 Output encoding values are Automatic, Raw, Hex, Base64, Base64 URL-safe, and Base32. OAEP, PKCS#1, and ECIES are randomized, so the same input gives a different ciphertext on every run. RSA-OAEP-HYBRID generates a random AES-256 key and a random 12-byte nonce for every encryption. Both are carried inside the output as the 4-byte length of the wrapped key, the wrapped key, the nonce, and the ciphertext with its tag, so there is nothing to enter when decrypting. Details do not list that nonce.
 
 ## Using the output
-Copy Output copies the result. Save Output writes it to a file. Use as Input moves the output into the Input editor. To decrypt, press Use as Input, set Direction to Decrypt, load the private key, and set Input encoding to Base64. Send Output To passes the result to another utility such as Base64 Encoder/Decoder, and a pipeline chains several steps. Save the algorithm and encodings as a Preset. A key saved in a Preset is encrypted when a Master Password is set.
+Copy Output copies the result. Save Output writes it to a file. Use as Input moves the output into the Input editor. To decrypt, press Use as Input, set Direction to Decrypt, and load the private key. A Key that holds both the private and the public key encrypts and decrypts, so one Preset can do both. Send Output To passes the result to another utility such as Base64 Encoder/Decoder, and a pipeline chains several steps. Save the algorithm and encodings as a Preset. A key saved in a Preset is encrypted when a Master Password is set.
 
 ## Examples
 ### Encrypt with RSA-OAEP

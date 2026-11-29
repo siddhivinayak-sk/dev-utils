@@ -5,6 +5,7 @@ import com.sk.cryptoutils.app.AppLogger
 import com.sk.devutils.i18n.Messages
 import com.sk.devutils.ui.settings.ShortcutActions
 import com.sk.devutils.ui.tab.UtilityTabView
+import java.awt.BorderLayout
 import java.awt.CardLayout
 import java.awt.Component
 import java.awt.Cursor
@@ -21,6 +22,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.function.BiConsumer
 import javax.swing.AbstractAction
 import javax.swing.BorderFactory
+import javax.swing.Box
 import javax.swing.DefaultListCellRenderer
 import javax.swing.Icon
 import javax.swing.JButton
@@ -48,6 +50,8 @@ class TabBar(
 
     val tabbedPane = JTabbedPane(JTabbedPane.TOP, JTabbedPane.SCROLL_TAB_LAYOUT)
     val overflowButton = JButton(ChevronIcon())
+    val closeAllButton = JButton(ActionIcons.icon(ActionIcons.CLOSE_ALL))
+    private val trailingControls = JPanel(BorderLayout())
 
     private val views = HashMap<Long, UtilityTabView>()
     private val activeViewListeners = CopyOnWriteArrayList<(UtilityTabView?) -> Unit>()
@@ -72,7 +76,7 @@ class TabBar(
             FlatClientProperties.TABBED_PANE_TABS_POPUP_POLICY,
             FlatClientProperties.TABBED_PANE_POLICY_NEVER
         )
-        tabbedPane.putClientProperty(FlatClientProperties.TABBED_PANE_TRAILING_COMPONENT, overflowButton)
+        tabbedPane.putClientProperty(FlatClientProperties.TABBED_PANE_TRAILING_COMPONENT, trailingControls)
         tabbedPane.accessibleContext.accessibleName = Messages.text("tabbar.accessible")
         tabbedPane.addChangeListener { selectionChanged() }
         tabbedPane.addPropertyChangeListener(UI_PROPERTY) { hookTabArea() }
@@ -155,14 +159,22 @@ class TabBar(
     }
 
     private fun configureOverflowButton() {
-        overflowButton.putClientProperty(
-            FlatClientProperties.BUTTON_TYPE,
-            FlatClientProperties.BUTTON_TYPE_TOOLBAR_BUTTON
-        )
-        overflowButton.toolTipText = Messages.text("tabbar.overflow.tooltip")
-        overflowButton.accessibleContext.accessibleName = Messages.text("tabbar.overflow.accessible")
-        overflowButton.isFocusable = false
+        configureStripButton(overflowButton, "tabbar.overflow.tooltip", "tabbar.overflow.accessible")
         overflowButton.addActionListener { showOverflowList() }
+        configureStripButton(closeAllButton, "tabbar.closeAll.tooltip", "tabbar.closeAll.accessible")
+        closeAllButton.addActionListener { if (!closed && tabManager.size > 0) tabManager.closeAll() }
+        val buttons = Box.createHorizontalBox()
+        buttons.add(closeAllButton)
+        buttons.add(overflowButton)
+        trailingControls.isOpaque = false
+        trailingControls.add(buttons, BorderLayout.EAST)
+    }
+
+    private fun configureStripButton(button: JButton, tooltipKey: String, accessibleKey: String) {
+        button.putClientProperty(FlatClientProperties.BUTTON_TYPE, FlatClientProperties.BUTTON_TYPE_TOOLBAR_BUTTON)
+        button.toolTipText = Messages.text(tooltipKey)
+        button.accessibleContext.accessibleName = Messages.text(accessibleKey)
+        button.isFocusable = false
     }
 
     private fun rebuild(tabs: List<UtilityTab>, activeIndex: Int) {

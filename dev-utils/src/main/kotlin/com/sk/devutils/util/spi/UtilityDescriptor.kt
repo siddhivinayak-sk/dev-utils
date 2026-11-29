@@ -19,7 +19,8 @@ data class UtilityDescriptor(
     val autoRunDefault: Boolean = false,
     val autoRunWhen: OptionCondition? = null,
     val reverse: ReverseRule? = null,
-    val listed: Boolean = true
+    val listed: Boolean = true,
+    val secondaryInputOptional: Boolean = false
 )
 
 data class InputCaptions(

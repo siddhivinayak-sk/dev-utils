@@ -98,7 +98,7 @@ internal object CryptoExamples {
                     options = mapOf(
                         "algorithm" to "AES/GCM",
                         "direction" to "FORWARD",
-                        "inputEncoding" to "RAW",
+                        "inputEncoding" to "AUTO",
                         "outputEncoding" to "BASE64",
                         "key" to ExampleSamples.AES_KEY_HEX,
                         "keyEncoding" to "HEX",
@@ -114,7 +114,7 @@ internal object CryptoExamples {
                     options = mapOf(
                         "algorithm" to "AES/CBC",
                         "direction" to "FORWARD",
-                        "inputEncoding" to "RAW",
+                        "inputEncoding" to "AUTO",
                         "outputEncoding" to "BASE64",
                         "key" to ExampleSamples.AES_KEY_HEX,
                         "keyEncoding" to "HEX",
@@ -131,7 +131,7 @@ internal object CryptoExamples {
                     options = mapOf(
                         "algorithm" to "RSA-OAEP",
                         "direction" to "FORWARD",
-                        "inputEncoding" to "RAW",
+                        "inputEncoding" to "AUTO",
                         "outputEncoding" to "BASE64",
                         "key" to ExampleSamples.RSA_PUBLIC_KEY,
                         "keyEncoding" to "AUTO",

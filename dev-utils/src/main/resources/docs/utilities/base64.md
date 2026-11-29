@@ -8,13 +8,13 @@ Use it to embed binary data in JSON, XML, HTML, or CSS, to read a Base64 value f
 
 ## How to use it
 1. Choose the Mode: Encode to produce Base64, Decode to read Base64.
-2. Paste the input into the Input editor or open a file with Open Input.
+2. Paste the input into the Input editor or open a file with Open... above the input.
 3. Pick the Variant that matches the system that will read the result.
 4. Press Run, or turn on Auto-run to convert while you type.
 5. Read the result in the Output tab.
 
 ## Inputs
-Text typed or pasted into the Input editor, or the bytes of a file opened with Open Input. When decoding, the input is Base64 text; whitespace and line breaks are ignored.
+Text typed or pasted into the Input editor, or the bytes of a file opened with Open... above the input. When decoding, the input is Base64 text; whitespace and line breaks are ignored.
 
 ## Options
 ### Mode

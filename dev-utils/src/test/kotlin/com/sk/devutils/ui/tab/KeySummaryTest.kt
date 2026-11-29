@@ -36,6 +36,16 @@ class KeySummaryTest {
     }
 
     @Test
+    fun keyPairsAndUnarmoredDerKeysAreNamed() {
+        val pair = pem("PRIVATE KEY", 1250) + "\n" + pem("PUBLIC KEY", 300)
+        assertEquals("PEM private and public key, " + ByteSizes.human(pair.length.toLong()), KeySummary.describe(pair))
+        val der = byteArrayOf(0x30, 0x81.toByte(), 0x04, 0x02, 0x01, 0x00, 0x05)
+        assertEquals("Base64 DER key without PEM header, 7 bytes", KeySummary.describe(Base64.getEncoder().encodeToString(der)))
+        val notDer = byteArrayOf(0x30, 0x81.toByte(), 0x09, 0x02, 0x01, 0x00, 0x05)
+        assertEquals("Base64, 7 bytes", KeySummary.describe(Base64.getEncoder().encodeToString(notDer)))
+    }
+
+    @Test
     fun summaryNeverContainsTheSecret() {
         val random = Random(7)
         repeat(50) {

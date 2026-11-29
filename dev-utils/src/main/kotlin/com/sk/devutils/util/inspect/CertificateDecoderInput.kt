@@ -33,6 +33,7 @@ internal object CertificateDecoderInputReader {
     private const val BYTE_MASK = 0xFF
     private const val BASE64_QUANTUM = 4
     private const val PADDING = '='
+    private const val MIN_BARE_LENGTH = 64
     private val BEGIN_LINE = Regex("-----BEGIN ([A-Z0-9 ]+)-----")
     private val CERTIFICATE_LABELS = setOf("CERTIFICATE", "X509 CERTIFICATE")
 
@@ -70,6 +71,7 @@ internal object CertificateDecoderInputReader {
         var cursor = 0
         while (true) {
             val begin = text.indexOf(BEGIN_MARKER, cursor)
+            blocks += bareBlocks(text, cursor, if (begin < 0) text.length else begin)
             if (begin < 0) break
             val match = BEGIN_LINE.matchAt(text, begin) ?: return invalid(text, begin, "invalid.armor")
             val label = match.groupValues[1]
@@ -112,7 +114,46 @@ internal object CertificateDecoderInputReader {
         }
     }
 
+    private fun bareBlocks(text: String, start: Int, end: Int): List<CertificateDecoderBlock> =
+        segments(text, start, end).mapNotNull { range ->
+            val compact = text.substring(range.first, range.last + 1).filterNot { it.isWhitespace() }
+            if (compact.length < MIN_BARE_LENGTH || !compact.all(::isStandardBase64)) return@mapNotNull null
+            val der = try {
+                Base64.getDecoder().decode(compact)
+            } catch (malformed: IllegalArgumentException) {
+                return@mapNotNull null
+            }
+            if (!looksLikeDer(der)) return@mapNotNull null
+            CertificateDecoderBlock(der, range.first, positionAt(text, range.first))
+        }
+
+    private fun segments(text: String, start: Int, end: Int): List<IntRange> {
+        val ranges = ArrayList<IntRange>()
+        var segmentStart = -1
+        var lastContent = -1
+        var index = start
+        while (index < end) {
+            val lineEnd = text.indexOf('\n', index).let { if (it < 0 || it >= end) end else it }
+            val line = text.substring(index, lineEnd)
+            if (line.isBlank()) {
+                if (segmentStart >= 0) ranges += segmentStart..lastContent
+                segmentStart = -1
+            } else {
+                if (segmentStart < 0) segmentStart = index + line.indexOfFirst { !it.isWhitespace() }
+                lastContent = index + line.indexOfLast { !it.isWhitespace() }
+            }
+            index = lineEnd + 1
+        }
+        if (segmentStart >= 0) ranges += segmentStart..lastContent
+        return ranges
+    }
+
     private fun readBase64(text: String): CertificateDecoderInput {
+        val parts = segments(text, 0, text.length)
+        if (parts.size > 1) {
+            val blocks = bareBlocks(text, 0, text.length)
+            if (blocks.size == parts.size) return CertificateDecoderInput.Blocks(CertificateDecoderFormat.BASE64, blocks, emptyList())
+        }
         val compact = StringBuilder(text.length)
         for ((index, character) in text.withIndex()) {
             if (character.isWhitespace()) continue

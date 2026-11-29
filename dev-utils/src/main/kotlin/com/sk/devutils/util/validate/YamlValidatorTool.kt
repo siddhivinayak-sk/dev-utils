@@ -28,7 +28,8 @@ class YamlValidatorTool : Utility {
         syntaxStyle = SyntaxStyle.YAML,
         isSecurityTool = false,
         autoRunDefault = true,
-        inputCaptions = InputCaptions.forUtility(ID)
+        inputCaptions = InputCaptions.forUtility(ID),
+        secondaryInputOptional = true
     )
 
     private class DocumentErrors(val index: Int, val errors: List<JsonFormatterSchemaError>)

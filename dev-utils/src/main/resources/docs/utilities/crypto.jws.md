@@ -29,8 +29,8 @@ Values: Sign, Verify. Default: Sign. Shown: always.
 Sign makes a JWS from the payload. Verify checks a JWS and returns its payload.
 
 ### Input encoding
-Values: Raw, Hex, Base64, Base64 URL-safe, Base32. Default: Raw. Shown: always.
-
+Values: Automatic, Raw, Hex, Base64, Base64 URL-safe, Base32. Default: Automatic. Shown: always.
+ Automatic uses the text as typed, like Raw.
 How the text in the Input editor becomes bytes. Keep Raw for a JSON payload or a compact token.
 
 ### Output encoding
@@ -104,7 +104,7 @@ On encodes the payload as Base64URL, which is the standard form. Off signs the p
 Output encoding values are Automatic, Raw, Hex, Base64, Base64 URL-safe, and Base32. JWS generates no IV, nonce, or salt. ECDSA signatures and PSS signatures use fresh randomness, so signing twice can give different tokens. HS algorithms and EdDSA are deterministic.
 
 ## Using the output
-Copy Output copies the token or the payload. Save Output writes it to a file. Use as Input moves the output into the Input editor. To verify, press Use as Input and set Direction to Verify. Send Output To passes the token to JOSE Decoder or JWT (Crypto Core), and a pipeline chains several steps. Save the algorithm and header options as a Preset. A key saved in a Preset is encrypted when a Master Password is set.
+Copy Output copies the token or the payload. Save Output writes it to a file. Use as Input moves the output into the Input editor. To verify, press Use as Input and set Direction to Verify. Send Output To passes the token to JOSE Decoder or JWT, and a pipeline chains several steps. Save the algorithm and header options as a Preset. A key saved in a Preset is encrypted when a Master Password is set.
 
 ## Examples
 ### Sign with HS256
@@ -126,7 +126,7 @@ A token that does not verify is a normal result. The tool shows the red Invalid 
 
 ## Related utilities
 - [JOSE Decoder](devutils:open/crypto.jose-decode)
-- [JWT (Crypto Core)](devutils:open/crypto.jwt)
+- [JWT](devutils:open/crypto.jwt)
 - [JWE](devutils:open/crypto.jwe)
 - [Digital Signatures](devutils:open/crypto.signature)
 - [Key Generator](devutils:open/crypto.keygen)

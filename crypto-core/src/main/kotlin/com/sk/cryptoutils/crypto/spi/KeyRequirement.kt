@@ -19,8 +19,15 @@ data class KeyRequirement(
     val keyRequired: Boolean,
     val allowedBitLengths: List<Int> = emptyList(),
     val allowedCurves: List<String> = emptyList(),
-    val minimumBitLength: Int? = null
+    val minimumBitLength: Int? = null,
+    val optionalWhenReverse: Boolean = false
 ) {
+    val alwaysRequired: Boolean
+        get() = keyRequired && !optionalWhenReverse
+
+    fun requiredFor(direction: OperationDirection): Boolean =
+        keyRequired && !(optionalWhenReverse && direction == OperationDirection.REVERSE)
+
     companion object {
         val NONE = KeyRequirement(KeyKind.NONE, false)
     }

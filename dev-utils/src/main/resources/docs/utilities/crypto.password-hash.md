@@ -28,8 +28,8 @@ Values: Hash, Verify. Default: Hash. Shown: always.
 Hash creates a new encoded hash with a fresh random salt. Verify checks the password against Expected value.
 
 ### Input encoding
-Values: Raw, Hex, Base64, Base64 URL-safe, Base32. Default: Raw. Shown: always.
-
+Values: Automatic, Raw, Hex, Base64, Base64 URL-safe, Base32. Default: Automatic. Shown: always.
+ Automatic uses the text as typed, like Raw.
 How the password text becomes bytes. Keep Raw to hash the password as typed.
 
 ### Output encoding
@@ -140,4 +140,4 @@ A password that does not match is a normal result. The tool shows the red Invali
 - [Key Derivation](devutils:open/crypto.kdf)
 - [Hash Identifier](devutils:open/hash-identifier)
 - [Password Generator](devutils:open/password)
-- [Hash (Crypto Core)](devutils:open/crypto.hash)
+- [Hash](devutils:open/crypto.hash)

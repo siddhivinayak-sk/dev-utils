@@ -29,8 +29,8 @@ Values: Encrypt, Decrypt. Default: Encrypt. Shown: always.
 Encrypt makes a JWE from the payload. Decrypt recovers the payload and the protected header.
 
 ### Input encoding
-Values: Raw, Hex, Base64, Base64 URL-safe, Base32. Default: Raw. Shown: always.
-
+Values: Automatic, Raw, Hex, Base64, Base64 URL-safe, Base32. Default: Automatic. Shown: always.
+ Automatic uses the text as typed, like Raw.
 How the text in the Input editor becomes bytes. Keep Raw for a JSON payload or a compact token.
 
 ### Output encoding
@@ -67,6 +67,11 @@ The algorithm that encrypts the payload.
 Values: COMPACT, JSON_GENERAL, JSON_FLATTENED. Default: COMPACT. Shown: always.
 
 The token format. Compact is the dotted string. The JSON forms are objects.
+
+### Use alg and enc from the token header
+Values: on or off. Default: off. Shown: when Direction is Decrypt.
+
+When on, Key management (alg) and Content encryption (enc) are read from the header of the token in the Input editor, so you do not have to match them by hand. Leave it off to accept only the algorithms you chose.
 
 ### Key id (kid)
 Values: text. Default: empty. Shown: always.
@@ -130,6 +135,6 @@ Key management (alg) and Content encryption (enc) must be on the lists above. Th
 ## Related utilities
 - [JOSE Decoder](devutils:open/crypto.jose-decode)
 - [JWS](devutils:open/crypto.jws)
-- [JWT (Crypto Core)](devutils:open/crypto.jwt)
+- [JWT](devutils:open/crypto.jwt)
 - [JWK](devutils:open/crypto.jwk)
 - [Key Generator](devutils:open/crypto.keygen)

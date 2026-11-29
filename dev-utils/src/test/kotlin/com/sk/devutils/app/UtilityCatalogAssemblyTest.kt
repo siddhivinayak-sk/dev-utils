@@ -120,10 +120,10 @@ class UtilityCatalogAssemblyTest {
         val names = registry.listed().map { it.descriptor.displayName }
         assertEquals(names.size, names.toSet().size, names.groupBy { it }.filterValues { it.size > 1 }.keys.toString())
         val expected = mapOf(
-            "crypto.hash" to "Hash (Crypto Core)",
+            "crypto.hash" to "Hash",
             "hash-generator" to "Hash Generator",
             "checksum" to "File Checksum",
-            "crypto.jwt" to "JWT (Crypto Core)",
+            "crypto.jwt" to "JWT",
             "jwt" to "JWT Builder and Decoder",
             "crypto.random" to "Random Bytes and Keys",
             "crypto.encoding" to "Binary Encodings"

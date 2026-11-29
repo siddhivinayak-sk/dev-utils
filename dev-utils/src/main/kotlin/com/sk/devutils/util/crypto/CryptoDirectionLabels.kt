@@ -15,7 +15,8 @@ object CryptoDirectionLabels {
         OperationCategory.MAC to "mac",
         OperationCategory.PASSWORD_HASH to "passwordHash",
         OperationCategory.KEY_ENCAPSULATION to "keyEncapsulation",
-        OperationCategory.ENCODING to "encoding"
+        OperationCategory.ENCODING to "encoding",
+        OperationCategory.JWT to "jwt"
     )
     fun keyPrefix(category: OperationCategory): String = "$KEY_PREFIX.${GROUPS[category] ?: DEFAULT_GROUP}"
     fun forCategory(category: OperationCategory, locale: Locale = Messages.activeLocale): Map<OperationDirection, String> =

@@ -126,11 +126,17 @@ class JweProvider(private val service: JweService = JweService()) : OperationPro
     }
 
     private fun decrypt(request: OperationRequest): OperationResult {
+        val input = String(request.input, StandardCharsets.UTF_8)
+        val (keyManagement, contentEncryption) = if (request.parameters.boolValue(DETECT_FROM_HEADER) == true) {
+            service.headerAlgorithms(input)
+        } else {
+            request.parameters.choiceValue(ALG)!! to request.parameters.choiceValue(ENC)!!
+        }
         val decryptRequest = JweDecryptRequest(
-            keyManagement = request.parameters.choiceValue(ALG)!!,
-            contentEncryption = request.parameters.choiceValue(ENC)!!,
+            keyManagement = keyManagement,
+            contentEncryption = contentEncryption,
             maxPbes2Count = JweService.MAX_PBES2_COUNT,
-            input = String(request.input, StandardCharsets.UTF_8)
+            input = input
         )
         val result = service.decrypt(request.keyMaterial!!, decryptRequest)
         return OperationResult(
@@ -193,6 +199,14 @@ class JweProvider(private val service: JweService = JweService()) : OperationPro
                 defaultValue = ParameterValue.Choice(JweSerialization.COMPACT.name),
                 choices = JweSerialization.entries.map { it.name }
             ),
+            ParameterDefinition(
+                DETECT_FROM_HEADER,
+                "Use alg and enc from the token header",
+                ParameterKind.BOOLEAN,
+                required = false,
+                defaultValue = ParameterValue.Bool(false),
+                direction = OperationDirection.REVERSE
+            ),
             ParameterDefinition(KID, "Key id (kid)", ParameterKind.TEXT, required = false),
             ParameterDefinition(TYP, "Type (typ)", ParameterKind.TEXT, required = false),
             ParameterDefinition(CTY, "Content type (cty)", ParameterKind.TEXT, required = false),
@@ -238,6 +252,7 @@ class JweProvider(private val service: JweService = JweService()) : OperationPro
         private const val HEADERS = "headers"
         private const val PBES2_SALT = "pbes2SaltLength"
         private const val PBES2_COUNT = "pbes2Count"
+        const val DETECT_FROM_HEADER = "detectFromHeader"
         private const val ZIP_NONE = "NONE"
         private const val DEFAULT_SALT_LENGTH = 16
         private const val DEFAULT_PBES2_COUNT = 10000

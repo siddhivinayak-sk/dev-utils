@@ -101,6 +101,12 @@ class JweService(private val converter: JwkConverter = JwkConverter()) {
         }
     }
 
+    fun headerAlgorithms(input: String): Pair<String, String> {
+        val trimmed = input.trim()
+        val header = if (trimmed.startsWith("{")) JWEObjectJSON.parse(trimmed).header else JWEObject.parse(trimmed).header
+        return header.algorithm.name to header.encryptionMethod.name
+    }
+
     fun decrypt(key: KeyMaterial, request: JweDecryptRequest): JweDecryptResult {
         val trimmed = request.input.trim()
         return if (trimmed.startsWith("{")) decryptJson(key, request, trimmed)

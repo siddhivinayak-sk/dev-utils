@@ -105,13 +105,12 @@ class TabRunController(
         when (outcome) {
             is OutcomeView.Success -> applySuccess(outcome, input, auto)
             is OutcomeView.Failure -> applyFailure(outcome, auto)
-            is OutcomeView.ConfirmLargeInput -> if (auto) {
-                Unit
-            } else if (confirmed(outcome)) {
-                notifyFinished()
-                run(input, confirmLargeInput = true)
-                return
-            } else {
+            is OutcomeView.ConfirmLargeInput -> if (!auto) {
+                if (confirmed(outcome)) {
+                    notifyFinished()
+                    run(input, confirmLargeInput = true)
+                    return
+                }
                 notifyStatus(ApplicationStatus.READY)
             }
             OutcomeView.Cancelled -> if (!auto) notifyStatus(ApplicationStatus.READY)

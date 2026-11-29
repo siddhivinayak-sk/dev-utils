@@ -10,7 +10,7 @@ Use it to encrypt a short secret or a file with a key you control, to decrypt da
 1. Choose the Algorithm. AES/GCM is a good default.
 2. Set Direction to Encrypt or Decrypt.
 3. Enter the Key, or choose Generate... on the Key field to create one of the right size. Set Key encoding to match how the key is written.
-4. Type the text into the Input editor, or open a file with Open Input. When decrypting, set Input encoding to the encoding the ciphertext was written in, usually Base64.
+4. Type the text into the Input editor, or open a file with Open... above the input. When decrypting, Input encoding Automatic detects Base64 or Hex ciphertext.
 5. Leave IV or nonce empty to have a random one generated, or enter your own.
 6. Press Run. Read the result in the Output tab, and the IV and layout in Details.
 
@@ -29,8 +29,8 @@ Values: Encrypt, Decrypt. Default: Encrypt. Shown: always.
 Encrypt turns plaintext into ciphertext. Decrypt reverses it.
 
 ### Input encoding
-Values: Raw, Hex, Base64, Base64 URL-safe, Base32. Default: Raw. Shown: always.
-
+Values: Automatic, Raw, Hex, Base64, Base64 URL-safe, Base32. Default: Automatic. Shown: always.
+ Automatic uses Raw to encrypt and, to decrypt, detects Hex, Base64, or Base64 URL-safe ciphertext and falls back to Raw for binary input.
 How the text in the Input editor becomes bytes. Use Raw for plaintext. Use Base64 or Hex for ciphertext that was written in that encoding.
 
 ### Output encoding
@@ -119,7 +119,7 @@ How the IV or nonce, Additional authenticated data, and Password salt text are r
 Output encoding values are Automatic, Raw, Hex, Base64, Base64 URL-safe, and Base32. When IV or nonce is empty, the tool generates it, lists it in Details as the Initialization vector (IV), marks it as Generated automatically, and states how it is carried in the Output layout, for example "IV || ciphertext || tag" for prepend, or "ciphertext || tag; the IV is shown in Details and not included in the output" for separate. Decrypting with prepend reads the IV from the start of the input, so you do not enter it.
 
 ## Using the output
-Copy Output copies the result. Save Output writes it to a file. Use as Input moves the output into the Input editor. To decrypt, press Use as Input, set Direction to Decrypt, and set Input encoding to the encoding you used for the output. Send Output To passes the result to another utility such as Base64 Encoder/Decoder, and a pipeline chains several steps. Save the algorithm, encodings, and key as a Preset. The key is stored only in the Preset, encrypted when a Master Password is set.
+Copy Output copies the result. Save Output writes it to a file. Use as Input moves the output into the Input editor. To decrypt, press Use as Input and set Direction to Decrypt. Input encoding Automatic reads the Base64 or Hex output, so one Preset can both encrypt and decrypt. Send Output To passes the result to another utility such as Base64 Encoder/Decoder, and a pipeline chains several steps. Save the algorithm, encodings, and key as a Preset. The key is stored only in the Preset, encrypted when a Master Password is set.
 
 ## Examples
 ### Encrypt with AES-GCM

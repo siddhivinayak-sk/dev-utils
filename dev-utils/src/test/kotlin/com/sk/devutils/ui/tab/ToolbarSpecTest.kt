@@ -51,10 +51,7 @@ class ToolbarSpecTest {
 
     @Test
     fun specFollowsTheDesignOrder() {
-        assertEquals(
-            listOf("run", "cancel", "openInput", "saveOutput", "copyOutput", "useAsInput", "help"),
-            ToolbarSpec.buttonIds
-        )
+        assertEquals(listOf("run", "cancel", "useAsInput", "help"), ToolbarSpec.buttonIds)
         val autoRun = ToolbarSpec.entries.first { it.kind == ToolbarKind.TOGGLE }
         assertEquals("autoRun", autoRun.id)
         assertFalse(autoRun.reserved)
@@ -65,12 +62,12 @@ class ToolbarSpecTest {
 
     @Test
     fun tooltipsCarryTheShortcutWhenOneExists() {
-        val open = ToolbarSpec.entries.first { it.id == ToolbarSpec.OPEN_INPUT }
+        val useAsInput = ToolbarSpec.entries.first { it.id == ToolbarSpec.USE_AS_INPUT }
         val cancel = ToolbarSpec.entries.first { it.id == ToolbarSpec.CANCEL }
-        assertEquals("Open Input (Ctrl+O)", ToolbarSpec.tooltip(open, scheme))
+        assertEquals("Use as Input (Ctrl+Shift+U)", ToolbarSpec.tooltip(useAsInput, scheme))
         assertEquals("Cancel", ToolbarSpec.tooltip(cancel, scheme))
         val mac = KeyboardShortcutScheme(ShortcutPlatform.MAC)
-        assertEquals("Open Input (Cmd+O)", ToolbarSpec.tooltip(open, mac))
+        assertEquals("Use as Input (Cmd+Shift+U)", ToolbarSpec.tooltip(useAsInput, mac))
     }
 
     @Test
@@ -82,7 +79,7 @@ class ToolbarSpecTest {
                 val expected = ToolbarSpec.entries
                     .filter { (it.kind == ToolbarKind.BUTTON || it.kind == ToolbarKind.TOGGLE) && !it.reserved }
                     .map { it.id }
-                assertEquals(listOf("run", "cancel", "autoRun", "openInput", "saveOutput", "copyOutput", "useAsInput", "help"), expected)
+                assertEquals(listOf("run", "cancel", "autoRun", "useAsInput", "help"), expected)
                 assertEquals(expected, buttonIds(first.toolBar))
                 assertEquals(expected, buttonIds(second.toolBar))
                 val buttons = buttons(first.toolBar)
@@ -92,7 +89,7 @@ class ToolbarSpecTest {
                     assertNotNull(button.icon, button.name)
                 }
                 val tooltips = buttons.associate { it.name to it.toolTipText }
-                assertTrue(tooltips.getValue("openInput").endsWith("(Ctrl+O)") || tooltips.getValue("openInput").endsWith("(Cmd+O)"))
+                assertTrue(tooltips.getValue("useAsInput").endsWith("+Shift+U)"))
                 assertTrue(tooltips.getValue("run").contains("("))
                 assertNull(buttons.firstOrNull { it.text.contains("File") })
                 first.close()

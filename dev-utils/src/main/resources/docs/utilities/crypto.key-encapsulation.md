@@ -10,7 +10,7 @@ Use it to try post-quantum key establishment, to test an ML-KEM implementation, 
 1. Choose the Algorithm, for example ML-KEM-768.
 2. To encapsulate, set Direction to Encapsulate. Paste the recipient's ML-KEM public key into Key, or use Generate... to create an ML-KEM-768 key pair and Copy Private Key to keep the private half.
 3. Press Run. The Output tab shows the encapsulation, and Details show the shared secret.
-4. To decapsulate, set Direction to Decapsulate. Load the private key into Key, paste the encapsulation into the Input editor, and set Input encoding to Base64.
+4. To decapsulate, set Direction to Decapsulate. Load the private key into Key, and paste the encapsulation into the Input editor. Input encoding Automatic detects its Base64 or Hex encoding.
 5. Press Run. The Output tab shows the recovered shared secret.
 
 ## Inputs
@@ -28,8 +28,8 @@ Values: Encapsulate, Decapsulate. Default: Encapsulate. Shown: always.
 Encapsulate needs a public key and makes a new secret and encapsulation. Decapsulate needs the private key and an encapsulation.
 
 ### Input encoding
-Values: Raw, Hex, Base64, Base64 URL-safe, Base32. Default: Raw. Shown: always.
-
+Values: Automatic, Raw, Hex, Base64, Base64 URL-safe, Base32. Default: Automatic. Shown: always.
+ Automatic uses Raw to encapsulate and, to decapsulate, detects a Hex, Base64, or Base64 URL-safe encapsulation and falls back to Raw for binary input.
 How the Input editor text becomes bytes. When decapsulating, choose the encoding of the pasted encapsulation, usually Base64. Encapsulating does not use the input.
 
 ### Output encoding
@@ -63,7 +63,7 @@ The password of an encrypted private key. Leave it empty for an unencrypted key.
 Output encoding values are Automatic, Raw, Hex, Base64, Base64 URL-safe, and Base32. Key Encapsulation takes no IV, nonce, or salt from you. The randomness is inside the ML-KEM operation, so every encapsulation differs. Only the encapsulation is safe to send. The shared secret must stay private.
 
 ## Using the output
-Copy Output copies the encapsulation or the secret. Save Output writes it to a file. Use as Input moves the output into the Input editor, so you can switch Direction to Decapsulate and set Input encoding to Base64. Send Output To passes the secret to Key Derivation or to Symmetric Encryption. A pipeline chains several steps. Save the algorithm and encodings as a Preset. A key saved in a Preset is encrypted when a Master Password is set.
+Copy Output copies the encapsulation or the secret. Save Output writes it to a file. Use as Input moves the output into the Input editor, so you can switch Direction to Decapsulate. Input encoding Automatic detects the Base64 encapsulation. Send Output To passes the secret to Key Derivation or to Symmetric Encryption. A pipeline chains several steps. Save the algorithm and encodings as a Preset. A key saved in a Preset is encrypted when a Master Password is set.
 
 ## Examples
 ### Encapsulate with ML-KEM-768

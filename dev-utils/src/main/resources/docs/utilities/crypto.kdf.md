@@ -24,8 +24,8 @@ Values: HKDF-SHA256 (default), HKDF-SHA384, HKDF-SHA512, PBKDF2-HMAC-SHA1, PBKDF
 Selects the function. PBKDF2 with SHA-1 is legacy.
 
 ### Input encoding
-Values: Raw, Hex, Base64, Base64 URL-safe, Base32. Default: Raw. Shown: always.
-
+Values: Automatic, Raw, Hex, Base64, Base64 URL-safe, Base32. Default: Automatic. Shown: always.
+ Automatic uses the text as typed, like Raw.
 How the text in the Input editor becomes bytes. Keep Raw for a typed password.
 
 ### Output encoding

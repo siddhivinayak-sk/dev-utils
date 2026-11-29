@@ -63,6 +63,9 @@ class KeyGeneratorPanel(
     val fieldText: String?
         get() = generated?.fieldText(half)
 
+    val pairText: String?
+        get() = generated?.pairText
+
     init {
         border = BorderFactory.createEmptyBorder(GAP, GAP, GAP, GAP)
         publicArea.isEditable = false
@@ -189,6 +192,11 @@ class KeyGeneratorDialog(parent: Component, context: KeyFieldContext) :
         accessibleContext.accessibleName = Messages.text("option.key.generator.use")
         addActionListener { accept() }
     }
+    val usePairButton = JButton(Messages.text("option.key.generator.usePair")).apply {
+        toolTipText = Messages.text("option.key.generator.usePair.tooltip")
+        accessibleContext.accessibleName = Messages.text("option.key.generator.usePair")
+        addActionListener { acceptPair() }
+    }
     private val cancelAction = object : AbstractAction(Messages.text("option.key.generator.cancel")) {
         override fun actionPerformed(event: ActionEvent?) = dispose()
     }
@@ -198,9 +206,11 @@ class KeyGeneratorDialog(parent: Component, context: KeyFieldContext) :
             accessibleContext.accessibleName = Messages.text("option.key.generator.cancel")
         }
         val buttons = JPanel(FlowLayout(FlowLayout.TRAILING)).apply {
+            add(usePairButton)
             add(useButton)
             add(cancelButton)
         }
+        usePairButton.isVisible = context.keyTypes.any { !it.symmetric }
         rootPane.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), CANCEL_KEY)
         rootPane.actionMap.put(CANCEL_KEY, cancelAction)
         rootPane.defaultButton = panel.generateButton
@@ -209,13 +219,22 @@ class KeyGeneratorDialog(parent: Component, context: KeyFieldContext) :
         contentPane.add(panel, BorderLayout.CENTER)
         contentPane.add(buttons, BorderLayout.SOUTH)
         useButton.isEnabled = false
-        panel.stateListener = { useButton.isEnabled = panel.fieldText != null }
+        usePairButton.isEnabled = false
+        panel.stateListener = {
+            useButton.isEnabled = panel.fieldText != null
+            usePairButton.isEnabled = panel.pairText != null
+        }
         pack()
         DialogSupport.prepare(this, DialogSupport.windowOf(parent), panel.generateButton)
     }
 
     private fun accept() {
         result = panel.fieldText ?: return
+        dispose()
+    }
+
+    private fun acceptPair() {
+        result = panel.pairText ?: return
         dispose()
     }
 

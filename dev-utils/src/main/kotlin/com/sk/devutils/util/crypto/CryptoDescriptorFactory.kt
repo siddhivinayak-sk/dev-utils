@@ -76,7 +76,7 @@ internal object CryptoDescriptorFactory {
             )
         }
         if (tool.inputKind != InputKind.NONE) {
-            options += encodingChoice(CryptoOptionKeys.INPUT_ENCODING, "Input encoding", CryptoTextEncoding.RAW)
+            options += encodingChoice(CryptoOptionKeys.INPUT_ENCODING, "Input encoding", CryptoTextEncoding.AUTO)
         }
         options += encodingChoice(CryptoOptionKeys.OUTPUT_ENCODING, "Output encoding", CryptoTextEncoding.AUTO)
         options += keyOptions(algorithms)
@@ -90,7 +90,8 @@ internal object CryptoDescriptorFactory {
         }
         val parameters = mergedParameters(algorithms)
         parameters.mapTo(options) { definition ->
-            parameterOption(definition, algorithmCondition(algorithms) { definesParameter(it, definition.name) })
+            val algorithmCondition = algorithmCondition(algorithms) { definesParameter(it, definition.name) }
+            parameterOption(definition, withDirection(algorithmCondition, definition.direction))
         }
         val bytesParameters = algorithms
             .flatMap { algorithm -> algorithm.parameterSchema.definitions.filter { it.kind == ParameterKind.BYTES } }
@@ -106,6 +107,11 @@ internal object CryptoDescriptorFactory {
         }
         return options
     }
+    private fun withDirection(condition: OptionCondition?, direction: OperationDirection?): OptionCondition? {
+        val directionCondition = direction?.let { OptionCondition.Equals(CryptoOptionKeys.DIRECTION, it.name) } ?: return condition
+        return if (condition == null) directionCondition else OptionCondition.All(condition, directionCondition)
+    }
+
     private fun bytesCondition(algorithms: List<AlgorithmDescriptor>, names: List<String>): OptionCondition? {
         val conditions = names.map { name -> algorithmCondition(algorithms) { definesParameter(it, name, ParameterKind.BYTES) } }
         if (conditions.any { it == null }) {
@@ -125,7 +131,7 @@ internal object CryptoDescriptorFactory {
                 CryptoOptionKeys.KEY,
                 "Key",
                 "",
-                keyed.all { it.keyRequirement.keyRequired },
+                keyed.all { it.keyRequirement.alwaysRequired },
                 secret = true,
                 rows = KEY_ROWS,
                 fileLoad = FileLoad.KEY,
@@ -214,7 +220,7 @@ internal object CryptoDescriptorFactory {
         if (!fitsIntRange) {
             return UtilityOption.TextField(key, label, fallback?.toString().orEmpty(), false, visibleWhen = visibleWhen)
         }
-        return UtilityOption.IntRange(key, label, minimum!!.toInt(), maximum!!.toInt(), fallback!!.toInt(), visibleWhen)
+        return UtilityOption.IntRange(key, label, minimum.toInt(), maximum.toInt(), fallback.toInt(), visibleWhen)
     }
     private fun defaultText(fallback: ParameterValue?): String = when (fallback) {
         is ParameterValue.Text -> fallback.value

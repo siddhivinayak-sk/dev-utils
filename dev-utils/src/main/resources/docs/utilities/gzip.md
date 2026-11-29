@@ -9,12 +9,12 @@ Use it to check how well a payload compresses, to produce a compressed value tha
 ## How to use it
 1. Choose the Direction: Compress or Decompress.
 2. Choose the Algorithm that matches the data: gzip, zlib, or Raw deflate.
-3. Paste the input into the Input editor or open a file with Open Input.
+3. Paste the input into the Input editor or open a file with Open... above the input.
 4. When compressing, set the Compression level. When decompressing, set the Compressed input encoding.
 5. Press Run and read the result in the Output tab. Auto-run is off by default for this utility.
 
 ## Inputs
-Text typed or pasted into the Input editor, or the bytes of a file opened with Open Input, such as a `.gz` file. When compressing, the input is the data to compress. When decompressing, the input is the compressed data written as Base64 text, hexadecimal text, or raw bytes.
+Text typed or pasted into the Input editor, or the bytes of a file opened with Open... above the input, such as a `.gz` file. When compressing, the input is the data to compress. When decompressing, the input is the compressed data written as Base64 text, hexadecimal text, or raw bytes.
 
 ## Options
 ### Direction

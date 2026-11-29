@@ -10,7 +10,7 @@ Use it to sign an API request or webhook body with a shared secret, to check a M
 1. Choose the Algorithm.
 2. Set Direction to Generate to compute a MAC, or Verify to check one.
 3. Enter the Key, or use Load from File... or Generate... on the Key field. Set Key encoding to match how the key is written.
-4. Type the message into the Input editor, or open a file with Open Input.
+4. Type the message into the Input editor, or open a file with Open... above the input.
 5. To verify, paste the MAC into Expected value and set Expected value encoding.
 6. Press Run. Read the MAC in the Output tab, or the Valid or Invalid banner above the output when verifying.
 
@@ -31,8 +31,8 @@ Values: Generate, Verify. Default: Generate. Shown: always.
 Generate computes the MAC of the input and writes it to the output. Verify recomputes the MAC and compares it with Expected value.
 
 ### Input encoding
-Values: Raw, Hex, Base64, Base64 URL-safe, Base32. Default: Raw. Shown: always.
-
+Values: Automatic, Raw, Hex, Base64, Base64 URL-safe, Base32. Default: Automatic. Shown: always.
+ Automatic uses the text as typed, like Raw.
 How the text in the Input editor becomes message bytes. Raw uses the text as typed.
 
 ### Output encoding
@@ -112,7 +112,7 @@ Result: the green Valid banner. Change one character of the message or the Expec
 A MAC that does not match is a normal result. The tool shows the red Invalid banner with the reason "The computed MAC does not match the expected value", the output stays empty, and no error notice appears. Errors appear only when the run cannot happen, for example a missing Key, a key of the wrong length, a missing Nonce for AES-GMAC, or text that is not valid in the chosen encoding. Compare MACs in constant time and do not reveal how many bytes matched.
 
 ## Related utilities
-- [Hash (Crypto Core)](devutils:open/crypto.hash)
+- [Hash](devutils:open/crypto.hash)
 - [Hash Generator](devutils:open/hash-generator)
 - [Key Generator](devutils:open/crypto.keygen)
 - [Random Bytes and Keys](devutils:open/crypto.random)

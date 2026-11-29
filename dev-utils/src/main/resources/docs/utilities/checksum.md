@@ -7,7 +7,7 @@ Computes CRC-32, CRC-32C, MD5, SHA-1, SHA-224, SHA-256, SHA-384, and SHA-512 che
 Use it to verify a downloaded file against a published checksum, or to get one or more checksums of a file or text. For several digests, extendable-output functions, or HMACs, use Hash Generator instead.
 
 ## How to use it
-1. Open the file with Open Input, or paste text into the Input editor.
+1. Open the file with Open... above the input, or paste text into the Input editor.
 2. Select the algorithms to compute. SHA-256 is selected by default.
 3. Choose the Representation that matches the published value.
 4. To verify a download, paste the published value into Expected checksum.
@@ -15,7 +15,7 @@ Use it to verify a downloaded file against a published checksum, or to get one o
 6. Read the checksums and the MATCH or MISMATCH line in the Output tab.
 
 ## Inputs
-Text typed into the Input editor, or the bytes of a file opened with Open Input. Text is hashed as the bytes of the editor's character set.
+Text typed into the Input editor, or the bytes of a file opened with Open... above the input. Text is hashed as the bytes of the editor's character set.
 
 ## Options
 ### CRC-32

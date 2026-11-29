@@ -44,7 +44,7 @@ internal class CryptoRequestMapper(
         val algorithm = resolveAlgorithm(options, findings) ?: return CryptoMapping.Invalid(findings)
         val direction = resolveDirection(algorithm, options, findings)
         val outputEncoding = encodingOption(options, CryptoOptionKeys.OUTPUT_ENCODING, CryptoTextEncoding.AUTO, findings)
-        val input = resolveInput(request, findings)
+        val input = resolveInput(request, direction, findings)
         val additionalData = tool.additionalDataEncoding?.let {
             optionalBytes(request, CryptoOptionKeys.ADDITIONAL_DATA, CryptoOptionKeys.ADDITIONAL_DATA_ENCODING, it, findings)
         }
@@ -52,7 +52,7 @@ internal class CryptoRequestMapper(
             optionalBytes(request, CryptoOptionKeys.EXPECTED_VALUE, CryptoOptionKeys.EXPECTED_ENCODING, it, findings)
         }
         val parameters = resolveParameters(algorithm, request, findings)
-        val keyMaterial = resolveKey(algorithm, request, findings)
+        val keyMaterial = resolveKey(algorithm, direction, request, findings)
         if (findings.isNotEmpty() || input == null || outputEncoding == null) {
             return CryptoMapping.Invalid(findings)
         }
@@ -127,12 +127,21 @@ internal class CryptoRequestMapper(
         }
         return encoding
     }
-    private fun resolveInput(request: UtilityRequest, findings: MutableList<UtilityFinding>): ByteArray? {
+    private fun resolveInput(
+        request: UtilityRequest,
+        direction: OperationDirection,
+        findings: MutableList<UtilityFinding>
+    ): ByteArray? {
         if (tool.inputKind == InputKind.NONE) {
             return EMPTY_BYTES
         }
-        val encoding = encodingOption(request.options, CryptoOptionKeys.INPUT_ENCODING, CryptoTextEncoding.RAW, findings)
+        val requested = encodingOption(request.options, CryptoOptionKeys.INPUT_ENCODING, CryptoTextEncoding.AUTO, findings)
             ?: return null
+        val encoding = if (requested == CryptoTextEncoding.AUTO) {
+            CryptoInputDetection.detect(tool, direction, request.input, request.charset)
+        } else {
+            requested
+        }
         if (encoding == CryptoTextEncoding.RAW) {
             return request.input
         }
@@ -245,13 +254,14 @@ internal class CryptoRequestMapper(
     }
     private fun resolveKey(
         algorithm: AlgorithmDescriptor,
+        direction: OperationDirection,
         request: UtilityRequest,
         findings: MutableList<UtilityFinding>
     ): KeyMaterial? {
         val requirement = algorithm.keyRequirement
         val text = request.options[CryptoOptionKeys.KEY]?.takeIf { it.isNotBlank() }
         if (text == null) {
-            if (requirement.keyRequired) {
+            if (requirement.requiredFor(direction)) {
                 findings += finding(CryptoOptionKeys.KEY, "A key is required for ${algorithm.displayName}")
             }
             return null

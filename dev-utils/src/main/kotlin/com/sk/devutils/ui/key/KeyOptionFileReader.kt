@@ -84,7 +84,7 @@ class KeyOptionFileReader(
                     kind == InteractionKind.PASSWORD && password == null ->
                         password = prompts.password(name, false) ?: return OptionFileContent.Cancelled
                     password != null -> {
-                        password?.fill(Char.MIN_VALUE)
+                        password.fill(Char.MIN_VALUE)
                         password = prompts.password(name, true) ?: return OptionFileContent.Cancelled
                     }
                     else -> return OptionFileContent.Rejected(Messages.text("option.key.file.notKey", name))

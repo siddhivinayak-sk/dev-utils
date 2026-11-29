@@ -10,7 +10,7 @@ Use it to look inside a token you received, to see which algorithm and key id it
 1. Paste the token into the Input editor.
 2. Press Run.
 3. Read the type, header, payload, claims, and segments in the Output tab.
-4. To check the signature or decrypt the token, open JWS, JWE, or JWT (Crypto Core) with the proper key.
+4. To check the signature or decrypt the token, open JWS, JWE, or JWT with the proper key.
 
 ## Inputs
 A JOSE token as text: three dot-separated parts for a JWS or JWT, five for a JWE, or a JSON serialization. Decoding needs no key, so there are no key fields.
@@ -22,8 +22,8 @@ Values: jose-decode. Default: jose-decode. Shown: always.
 JOSE Decoder has one operation, so the list has a single entry.
 
 ### Input encoding
-Values: Raw, Hex, Base64, Base64 URL-safe, Base32. Default: Raw. Shown: always.
-
+Values: Automatic, Raw, Hex, Base64, Base64 URL-safe, Base32. Default: Automatic. Shown: always.
+ Automatic uses the text as typed, like Raw.
 How the text in the Input editor becomes bytes. Keep Raw for a token.
 
 ### Output encoding
@@ -53,11 +53,11 @@ Output: a report that starts with `Type: JWS (Compact)` and `Algorithm (alg): HS
 [Try this example](devutils:example/decode-token)
 
 ## Limits and errors
-A token that is not well formed, for example one with the wrong number of parts or a segment that is not valid Base64URL or JSON, is reported with the name of the segment and the reason. An empty input is rejected. JOSE Decoder has no verify operation, so it never shows the Valid or Invalid banner. Use JWS, JWE, or JWT (Crypto Core) with the key to confirm authenticity.
+A token that is not well formed, for example one with the wrong number of parts or a segment that is not valid Base64URL or JSON, is reported with the name of the segment and the reason. An empty input is rejected. JOSE Decoder has no verify operation, so it never shows the Valid or Invalid banner. Use JWS, JWE, or JWT with the key to confirm authenticity.
 
 ## Related utilities
 - [JWS](devutils:open/crypto.jws)
 - [JWE](devutils:open/crypto.jwe)
-- [JWT (Crypto Core)](devutils:open/crypto.jwt)
+- [JWT](devutils:open/crypto.jwt)
 - [JWT Security Inspector](devutils:open/jwt-inspector)
 - [JSON Formatter and Validator](devutils:open/json-format)

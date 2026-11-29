@@ -1,13 +1,13 @@
-# JWT (Crypto Core)
+# JWT
 
 ## What it does
-Builds, signs, encrypts, and validates JSON Web Tokens (JWT) with the full Crypto Core algorithm and key set. A token can be signed, encrypted, signed then encrypted (nested), or unsecured. It writes registered claims such as `iss`, `sub`, `aud`, `jti`, `exp`, `nbf`, and `iat`, and when validating it checks the signature, the times, the issuer, and the audience.
+Builds, signs, encrypts, and validates JSON Web Tokens (JWT) with every supported algorithm and key type. A token can be signed, encrypted, signed then encrypted (nested), or unsecured. It writes registered claims such as `iss`, `sub`, `aud`, `jti`, `exp`, `nbf`, and `iat`, and when validating it checks the signature, the times, the issuer, and the audience.
 
 ## When to use it
 Use it for advanced claim validation and for algorithms or key types that the JWT Builder and Decoder does not cover, for example encrypted and nested tokens, or to find out which check of a token fails.
 
 ## How to use it
-1. Set Direction to Forward to build a token, or Reverse to validate one.
+1. Set Direction to Create to build a token, or to Decode and validate to read one.
 2. Choose Token mode, and then Sign algorithm, or Key management (alg) and Content encryption (enc), to match the mode.
 3. Enter the Key. Use Load from File... or Generate... on the Key field. Set Key encoding if the key is raw bytes.
 4. To build, fill in the claim options such as Issuer (iss) and Expiry mode (exp). To validate, paste the token into the Input editor and set Expected issuer and Expected audience.
@@ -23,13 +23,13 @@ Values: jwt. Default: jwt. Shown: always.
 JWT has one operation, so the list has a single entry.
 
 ### Direction
-Values: Forward, Reverse. Default: Forward. Shown: always.
+Values: Create, Decode and validate. Default: Create. Shown: always.
 
-Forward builds a token from the options. Reverse validates the token in the Input editor.
+Create builds a token from the options. Decode and validate reads the token in the Input editor, verifies it with the Key, and checks its claims. Without a Key, a signed token is only decoded: the claims are shown, and the Invalid banner says that the signature was not verified.
 
 ### Input encoding
-Values: Raw, Hex, Base64, Base64 URL-safe, Base32. Default: Raw. Shown: always.
-
+Values: Automatic, Raw, Hex, Base64, Base64 URL-safe, Base32. Default: Automatic. Shown: always.
+ Automatic uses the text as typed, like Raw.
 How the text in the Input editor becomes bytes. Keep Raw for a token.
 
 ### Output encoding
@@ -40,7 +40,7 @@ How the result bytes are written. Automatic writes the token or the claims as te
 ### Key
 Values: text, shown as a masked summary with Edit..., Load from File..., Generate..., Paste, and Clear buttons. Default: empty. Shown: always.
 
-The signing, encryption, or validation key. It is not needed for the UNSECURED mode. Load from File... reads PEM, DER, JWK, PKCS#12, and JKS files. Text files are used as they are. Binary files are converted to PEM, and you are asked for the store password or the entry when needed. Generate... opens the Key Generator with every key type, because the algorithm is chosen in other options. Pick a type that fits the Sign algorithm or Key management (alg). It fills the field with the private or secret key.
+The signing, encryption, or validation key. It is not needed for the UNSECURED mode, and it is optional when you only want to decode a signed token. Load from File... reads PEM, DER, JWK, PKCS#12, and JKS files. Text files are used as they are. Binary files are converted to PEM, and you are asked for the store password or the entry when needed. Generate... opens the Key Generator with every key type, because the algorithm is chosen in other options. Pick a type that fits the Sign algorithm or Key management (alg). It fills the field with the private or secret key.
 
 ### Key encoding
 Values: Automatic, Raw, Hex, Base64, Base64 URL-safe, Base32. Default: Automatic. Shown: always.
@@ -132,18 +132,23 @@ Values: a JSON object. Default: empty. Shown: always.
 
 Extra claims to add when building. The text must be valid JSON.
 
+### Use mode and algorithms from the token header
+Values: on or off. Default: off. Shown: when Direction is Decode and validate.
+
+When on, Token mode, Sign algorithm, Key management (alg), and Content encryption (enc) are read from the token header instead of the options. A token whose header says alg none is still reported as not verified unless Token mode is UNSECURED. Leave it off to accept only the algorithms you chose.
+
 ### Expected issuer
-Values: text. Default: empty. Shown: always. Used when Direction is Reverse.
+Values: text. Default: empty. Shown: always. Used when Direction is Decode and validate.
 
 The issuer that a validated token must have. Leave it empty to skip the check.
 
 ### Expected audience
-Values: text. Default: empty. Shown: always. Used when Direction is Reverse.
+Values: text. Default: empty. Shown: always. Used when Direction is Decode and validate.
 
 The audience that a validated token must have. Leave it empty to skip the check.
 
 ### Clock skew (seconds)
-Values: a whole number from 0 to 600. Default: 0. Shown: always. Used when Direction is Reverse.
+Values: a whole number from 0 to 600. Default: 0. Shown: always. Used when Direction is Decode and validate.
 
 The tolerance for clock differences when checking `exp` and `nbf`.
 
@@ -158,7 +163,7 @@ The tolerance for clock differences when checking `exp` and `nbf`.
 Output encoding values are Automatic, Raw, Hex, Base64, Base64 URL-safe, and Base32. JWT has no IV, nonce, or salt option. The ENCRYPTED and NESTED modes generate a random content key and IV, and the PBES2 algorithms generate a random salt. They travel inside the token and are not listed in Details. The UNSECURED mode adds a warning.
 
 ## Using the output
-Copy Output copies the token or the claims. Save Output writes it to a file. Use as Input moves the token into the Input editor. To validate it, press Use as Input and set Direction to Reverse. Send Output To passes the token to JOSE Decoder or JWT Builder and Decoder, and a pipeline chains several steps. Save the mode and claim options as a Preset. A key saved in a Preset is encrypted when a Master Password is set.
+Copy Output copies the token or the claims. Save Output writes it to a file. Use as Input moves the token into the Input editor. To validate it, press Use as Input and set Direction to Decode and validate. Send Output To passes the token to JOSE Decoder or JWT Builder and Decoder, and a pipeline chains several steps. Save the mode and claim options as a Preset. A key saved in a Preset is encrypted when a Master Password is set.
 
 ## Examples
 ### Build a signed token
@@ -169,7 +174,7 @@ Output: a compact token of three Base64URL parts separated by dots, starting wit
 [Try this example](devutils:example/signed-hs256)
 
 ## Limits and errors
-A token that fails validation is a normal result. The tool shows the red Invalid banner with the reason of each failed check, for example an expired token, a wrong issuer, or "The token could not be verified with the key", and no error notice appears. Errors appear only when the run cannot happen: a missing Key, an algorithm that is not on the lists, Custom claims (JSON) that are not valid JSON, a Clock skew outside 0 to 600, or an empty token when validating. Always validate the expiry, issuer, and audience, and pin the algorithms you accept, so a token cannot pass under none or a swapped scheme.
+A token that fails validation is a normal result. The tool shows the red Invalid banner with the reason of each failed check, for example an expired token, a wrong issuer, or "The token could not be verified with the key", and no error notice appears. Errors appear only when the run cannot happen: a missing Key when building or decrypting, an algorithm that is not on the lists, Custom claims (JSON) that are not valid JSON, a Clock skew outside 0 to 600, or an empty token when validating. Always validate the expiry, issuer, and audience, and pin the algorithms you accept, so a token cannot pass under none or a swapped scheme.
 
 ## Related utilities
 - [JWT Builder and Decoder](devutils:open/jwt)

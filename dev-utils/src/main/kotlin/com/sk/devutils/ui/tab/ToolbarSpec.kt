@@ -30,9 +30,6 @@ object ToolbarSpec {
     const val RUN = "run"
     const val CANCEL = "cancel"
     const val AUTO_RUN = "autoRun"
-    const val OPEN_INPUT = "openInput"
-    const val SAVE_OUTPUT = "saveOutput"
-    const val COPY_OUTPUT = "copyOutput"
     const val USE_AS_INPUT = "useAsInput"
     const val PRESETS = "presets"
     const val INFO = "info"
@@ -47,9 +44,6 @@ object ToolbarSpec {
         ToolbarEntry(SEPARATOR_PREFIX + "run", ToolbarKind.SEPARATOR),
         ToolbarEntry(AUTO_RUN, ToolbarKind.TOGGLE, ActionIcons.AUTO_RUN, "toolbar.autoRun"),
         ToolbarEntry(SEPARATOR_PREFIX + "autoRun", ToolbarKind.SEPARATOR),
-        ToolbarEntry(OPEN_INPUT, ToolbarKind.BUTTON, ActionIcons.OPEN, "toolbar.openInput", ShortcutActions.LOAD_FILE),
-        ToolbarEntry(SAVE_OUTPUT, ToolbarKind.BUTTON, ActionIcons.SAVE, "toolbar.saveOutput", ShortcutActions.SAVE_FILE),
-        ToolbarEntry(COPY_OUTPUT, ToolbarKind.BUTTON, ActionIcons.COPY, "toolbar.copyOutput", ShortcutActions.COPY_OUTPUT),
         ToolbarEntry(USE_AS_INPUT, ToolbarKind.BUTTON, ActionIcons.SWAP, "toolbar.useAsInput", ShortcutActions.USE_OUTPUT),
         ToolbarEntry(SEPARATOR_PREFIX + "io", ToolbarKind.SEPARATOR),
         ToolbarEntry(PRESETS, ToolbarKind.CUSTOM, labelKey = "toolbar.presets"),

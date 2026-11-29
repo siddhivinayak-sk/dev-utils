@@ -362,7 +362,7 @@ DEV_UTILS_DATA_DIR="$(mktemp -d)" java --enable-native-access=ALL-UNNAMED -jar d
 
 Without `--enable-native-access=ALL-UNNAMED` the JAR still runs, but the JDK prints native-access warnings when DuckDB and webp-imageio load their libraries. The packaged launchers pass this option already (`jpackageJavaOptions` in `gradle.properties`).
 
-On an Intel Mac, the IDE run and the shaded JAR cannot open the configuration store: they use the default DuckDB JAR, which has no macOS x64 library. Dev Utils then shows an error notice and runs the other utilities, and `--smoke-test` exits with code 5. The `macos-x64` packages and `appImage` use the DuckDB `macos_amd64` JAR and are not affected.
+The default DuckDB JAR has no macOS x64 library. When Gradle runs on an Intel Mac, `crypto-core` adds the DuckDB `macos_amd64` JAR to the runtime class path, so the tests, the IDE run, and a shaded JAR built on that Mac open the configuration store. A shaded JAR built on another platform and started on an Intel Mac cannot open the store: Dev Utils then shows an error notice and runs the other utilities, and `--smoke-test` exits with code 5. The `macos-x64` packages and `appImage` use the DuckDB `macos_amd64` JAR and are not affected.
 
 `./gradlew :dev-utils:shadedJarLaunchTest` starts the shaded JAR with `--version` and `--smoke-test` in a child JVM as an automated check.
 

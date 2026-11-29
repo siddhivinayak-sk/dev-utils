@@ -7,7 +7,6 @@ import java.awt.FlowLayout
 import java.nio.charset.Charset
 import javax.swing.DefaultListCellRenderer
 import javax.swing.JComboBox
-import javax.swing.JLabel
 import javax.swing.JList
 import javax.swing.JPanel
 
@@ -16,7 +15,6 @@ class LineEndingCharsetBar(
     private val onCharset: (Charset) -> Boolean
 ) : JPanel(FlowLayout(FlowLayout.RIGHT, GAP, 0)) {
 
-    private val detectedLabel = JLabel()
     private val lineEndingBox = JComboBox(LineEnding.entries.toTypedArray())
     private val charsetBox = JComboBox(EditorCharsets.selectable.toTypedArray())
     private var updating = false
@@ -24,18 +22,15 @@ class LineEndingCharsetBar(
 
     init {
         isOpaque = false
-        lineEndingBox.renderer = labelRenderer { value -> lineEndingLabel(value as? LineEnding) }
-        charsetBox.renderer = labelRenderer { value -> (value as? Charset)?.name().orEmpty() }
+        lineEndingBox.renderer = labelRenderer { value, list -> lineEndingLabel(value as? LineEnding, list) }
+        charsetBox.renderer = labelRenderer { value, _ -> (value as? Charset)?.name().orEmpty() }
         lineEndingBox.toolTipText = Messages.text("editor.lineEnding.label")
         charsetBox.toolTipText = Messages.text("editor.charset.label")
         lineEndingBox.addActionListener { lineEndingSelected() }
         charsetBox.addActionListener { charsetSelected() }
         lineEndingBox.accessibleContext.accessibleName = Messages.text("editor.lineEnding.accessible")
         charsetBox.accessibleContext.accessibleName = Messages.text("editor.charset.accessible")
-        add(detectedLabel)
-        add(JLabel(Messages.text("editor.lineEnding.label")).apply { labelFor = lineEndingBox })
         add(lineEndingBox)
-        add(JLabel(Messages.text("editor.charset.label")).apply { labelFor = charsetBox })
         add(charsetBox)
     }
 
@@ -45,6 +40,9 @@ class LineEndingCharsetBar(
     val selectedCharset: Charset
         get() = shownCharset
 
+    var detectedText: String = ""
+        private set
+
     fun display(lineEnding: LineEnding, detectedLineEnding: LineEnding, charset: Charset, detectedCharset: Charset) {
         updating = true
         try {
@@ -52,7 +50,13 @@ class LineEndingCharsetBar(
             if ((0 until charsetBox.itemCount).none { charsetBox.getItemAt(it) == charset }) charsetBox.addItem(charset)
             charsetBox.selectedItem = charset
             shownCharset = charset
-            detectedLabel.text = Messages.text("editor.detected", detectedLineEnding.name, detectedCharset.name())
+            detectedText = Messages.text("editor.detected", detectedLineEnding.name, detectedCharset.name())
+            lineEndingBox.toolTipText = Messages.text(
+                "editor.lineEnding.tooltip",
+                lineEndingLabel(lineEnding, list = true),
+                lineEndingLabel(detectedLineEnding, list = true)
+            )
+            charsetBox.toolTipText = Messages.text("editor.charset.tooltip", charset.name(), detectedCharset.name())
         } finally {
             updating = false
         }
@@ -79,17 +83,20 @@ class LineEndingCharsetBar(
         }
     }
 
-    private fun lineEndingLabel(value: LineEnding?): String =
-        value?.let { Messages.text("editor.lineEnding." + it.name.lowercase()) }.orEmpty()
+    private fun lineEndingLabel(value: LineEnding?, list: Boolean): String = when {
+        value == null -> ""
+        list -> Messages.text("editor.lineEnding." + value.name.lowercase())
+        else -> value.name
+    }
 
-    private fun labelRenderer(label: (Any?) -> String): DefaultListCellRenderer = object : DefaultListCellRenderer() {
+    private fun labelRenderer(label: (Any?, Boolean) -> String): DefaultListCellRenderer = object : DefaultListCellRenderer() {
         override fun getListCellRendererComponent(
             list: JList<*>?,
             value: Any?,
             index: Int,
             isSelected: Boolean,
             cellHasFocus: Boolean
-        ): Component = super.getListCellRendererComponent(list, label(value), index, isSelected, cellHasFocus)
+        ): Component = super.getListCellRendererComponent(list, label(value, index >= 0), index, isSelected, cellHasFocus)
     }
 
     private companion object {

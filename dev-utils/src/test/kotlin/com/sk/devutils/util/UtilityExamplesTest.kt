@@ -112,7 +112,7 @@ class UtilityExamplesTest {
                         onEdt {
                             val result = running.currentResult
                             if (result == null) failures += "$where produced no result: ${running.infoText}"
-                            if (result?.verdict?.valid == false) failures += "$where verdict is invalid: ${result.verdict?.reason}"
+                            if (result?.verdict?.valid == false) failures += "$where verdict is invalid: ${result.verdict.reason}"
                         }
                     } catch (failure: Throwable) {
                         failures += "$where: ${failure.message}"

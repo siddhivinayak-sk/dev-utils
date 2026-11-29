@@ -77,7 +77,8 @@ class JsonFormatterTool : Utility {
         syntaxStyle = SyntaxStyle.JSON,
         isSecurityTool = false,
         autoRunDefault = true,
-        inputCaptions = InputCaptions.forUtility(ID)
+        inputCaptions = InputCaptions.forUtility(ID),
+        secondaryInputOptional = true
     )
 
     private val mapper: JsonMapper = JsonMapper.builder()
