@@ -497,10 +497,6 @@ It holds `runtime/` (the Java runtime notices, one directory per module), `third
 
 ---
 
-The OS support, Gatekeeper, SmartScreen, Smart App Control, and Windows on Arm statements summarize the linked Oracle, DuckDB, Apple, Microsoft, and GitHub pages. Content was rephrased for compliance with licensing restrictions.
-
----
-
 ## Support This Project
 
 If you find this project useful, consider supporting my open-source work by [buying me a coffee](https://buymeacoffee.com/siddhivinayak.sk). Your support is greatly appreciated! ☕
