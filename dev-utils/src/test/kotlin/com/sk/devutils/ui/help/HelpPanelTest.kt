@@ -12,10 +12,14 @@ import java.net.URI
 import javax.swing.JButton
 import javax.swing.JComponent
 import javax.swing.SwingUtilities
+import javax.swing.text.html.CSS
+import javax.swing.text.html.HTMLEditorKit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class HelpPanelTest {
@@ -233,6 +237,17 @@ class HelpPanelTest {
         } finally {
             engine.close()
         }
+    }
+
+    @Test
+    fun renderingAPageLeavesTheSharedHtmlStyleSheetUntouched() = onEdt {
+        val shared = HTMLEditorKit().styleSheet
+        val panel = panel()
+        panel.show("base64")
+        panel.show("url")
+        assertSame(shared, HTMLEditorKit().styleSheet)
+        assertNull(shared.getRule("body").getAttribute(CSS.Attribute.BACKGROUND_COLOR))
+        assertTrue(panel.html.contains("Encodes URLs."))
     }
 
     @Test

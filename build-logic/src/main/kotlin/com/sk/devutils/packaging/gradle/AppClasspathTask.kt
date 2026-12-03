@@ -23,9 +23,11 @@ import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputDirectory
 import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.Internal
+import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
@@ -89,6 +91,12 @@ abstract class AppClasspathTask : PackagingTask(), UsesSigning {
     @get:Input
     abstract val webpImageioCoordinates: ListProperty<String>
 
+    /** Directory with the splash images (`splash.png`, `splash@2x.png`) copied next to the JARs; skipped when unset. */
+    @get:InputDirectory
+    @get:Optional
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val splashImageDirectory: DirectoryProperty
+
     /** The jpackage `--input` directory; convention `build/jpackage-input`. */
     @get:OutputDirectory
     abstract val outputDirectory: DirectoryProperty
@@ -116,6 +124,7 @@ abstract class AppClasspathTask : PackagingTask(), UsesSigning {
             from(applicationJar)
             from(dependencyJars)
             from(platformJars)
+            splashImageDirectory.orNull?.let { from(it) }
             into(outputDirectory)
         }
         if (platform.os == OsFamily.MACOS && signing.mac != null) {
@@ -160,7 +169,7 @@ abstract class AppClasspathTask : PackagingTask(), UsesSigning {
         const val DUCKDB_VERSION_PROPERTY = "duckdbVersion"
 
         /** Registers [TASK_NAME] in [project]; call once the `java` plugin is applied. */
-        fun register(project: Project): TaskProvider<AppClasspathTask> =
+        fun register(project: Project, splashImage: TaskProvider<GenerateSplashImageTask>): TaskProvider<AppClasspathTask> =
             PackagingPlugin.registerPackagingTask(project, TASK_NAME, AppClasspathTask::class.java) {
                 description = "Copies the plain JAR and runtimeClasspath into build/$OUTPUT_DIRECTORY, " +
                     "substituting the DuckDB Platform_Native_Jar of the host platform."
@@ -175,6 +184,7 @@ abstract class AppClasspathTask : PackagingTask(), UsesSigning {
                 webpImageioCoordinates.convention(runtimeClasspath.coordinatesWhere { it.isWebpImageio() })
                 duckdbVersion.convention(project.providers.gradleProperty(DUCKDB_VERSION_PROPERTY))
                 duckdbPlatformJar.from(duckdbPlatformJarFiles(project))
+                splashImageDirectory.convention(splashImage.flatMap { it.outputDirectory })
                 outputDirectory.convention(project.layout.buildDirectory.dir(OUTPUT_DIRECTORY))
             }
 

@@ -88,6 +88,20 @@ class AppClasspathTaskTest {
     }
 
     @Test
+    fun `copies the splash images next to the jars`(@TempDir dir: File) {
+        val splash = dir.resolve("splash").apply { mkdirs() }
+        splash.resolve("splash.png").writeText("png")
+        splash.resolve("splash@2x.png").writeText("png2x")
+        val task = configuredTask(dir).apply { splashImageDirectory.set(splash) }
+
+        task.run()
+
+        val output = task.outputDirectory.get().asFile
+        assertEquals("png", output.resolve("splash.png").readText())
+        assertEquals("png2x", output.resolve("splash@2x.png").readText())
+    }
+
+    @Test
     fun `fails naming duckdb, its version, and the target when the platform jar is missing`(@TempDir dir: File) {
         val message = executionFailure(configuredTask(dir, duckdbJar = false))
         listOf("org.duckdb:duckdb_jdbc", "2.0.1.0", "windows-x64", "windows_amd64").forEach { assertTrue(it in message, message) }

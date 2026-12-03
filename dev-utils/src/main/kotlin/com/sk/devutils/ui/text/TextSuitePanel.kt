@@ -3,6 +3,7 @@ package com.sk.devutils.ui.text
 import com.sk.devutils.i18n.Messages
 import com.sk.devutils.ui.diff.DiffViewer
 import com.sk.devutils.ui.shell.DialogSupport
+import com.sk.devutils.ui.tab.WrapLayout
 import com.sk.devutils.util.inspect.RegexCancelledException
 import com.sk.devutils.util.inspect.RegexGuard
 import com.sk.devutils.util.inspect.RegexTimeoutException
@@ -192,7 +193,7 @@ class TextSuitePanel(
         west.add(JScrollPane(list), BorderLayout.CENTER)
         west.add(conflictLabel, BorderLayout.SOUTH)
         west.preferredSize = Dimension(MENU_WIDTH, 0)
-        val buttons = JPanel(FlowLayout(FlowLayout.LEFT))
+        val buttons = JPanel(WrapLayout(FlowLayout.LEFT))
         buttons.add(runButton)
         buttons.add(replaceButton)
         buttons.add(undoButton)
@@ -200,7 +201,7 @@ class TextSuitePanel(
         buttons.add(favoriteButton)
         buttons.add(previewCheck)
         buttons.add(confirmWholeCheck)
-        val status = JPanel(FlowLayout(FlowLayout.LEFT))
+        val status = JPanel(WrapLayout(FlowLayout.LEFT))
         status.add(scopeLabel)
         status.add(lineEndingLabel)
         status.add(summaryLabel)
@@ -220,11 +221,15 @@ class TextSuitePanel(
         results.add(JScrollPane(matchList), BorderLayout.CENTER)
         results.preferredSize = Dimension(0, RESULTS_HEIGHT)
         center.add(results, BorderLayout.SOUTH)
-        add(JSplitPane(JSplitPane.HORIZONTAL_SPLIT, west, center), BorderLayout.CENTER)
+        center.minimumSize = Dimension(MIN_CENTER_WIDTH, 0)
+        val split = JSplitPane(JSplitPane.HORIZONTAL_SPLIT, west, center)
+        split.dividerLocation = MENU_WIDTH
+        split.isContinuousLayout = true
+        add(split, BorderLayout.CENTER)
     }
 
     private fun findPanel(): JComponent {
-        val panel = JPanel(FlowLayout(FlowLayout.LEFT))
+        val panel = JPanel(WrapLayout(FlowLayout.LEFT))
         panel.border = BorderFactory.createTitledBorder(Messages.text("textsuite.findReplace"))
         findField.accessibleContext.accessibleName = Messages.text("textsuite.find")
         replaceField.accessibleContext.accessibleName = Messages.text("textsuite.replaceWith")
@@ -651,6 +656,7 @@ class TextSuitePanel(
         private const val FIND_COLUMNS = 14
         private const val PARAM_COLUMNS = 16
         private const val MENU_WIDTH = 300
+        private const val MIN_CENTER_WIDTH = 320
         private const val RESULTS_HEIGHT = 110
         private const val TEXT_SPLIT = 0.5
         private const val PREVIEW_WIDTH = 800

@@ -13,6 +13,9 @@ object VersionInfo {
 
     val applicationVersion: String = resolve("version", FALLBACK_VERSION)
     val buildTimestamp: String = resolve("buildTimestamp", UNKNOWN_VALUE)
+    val author: String = resolve("author", UNKNOWN_VALUE)
+    val repositoryUrl: String = resolve("repositoryUrl", UNKNOWN_VALUE)
+    val issuesUrl: String = resolve("issuesUrl", UNKNOWN_VALUE)
     val kotlinVersion: String = resolve("kotlinVersion", UNKNOWN_VALUE)
     val bouncyCastleVersion: String = resolve("bouncyCastleVersion", UNKNOWN_VALUE)
     val nimbusJoseVersion: String = resolve("nimbusJoseVersion", UNKNOWN_VALUE)

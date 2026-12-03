@@ -8,7 +8,6 @@ import com.sk.devutils.util.http.HttpField
 import com.sk.devutils.util.http.HttpStatusText
 import com.sk.devutils.util.http.PrivateAddressGuard
 import com.sk.devutils.util.http.ProxySetting
-import com.sk.devutils.util.http.TlsCertificate
 import com.sk.devutils.util.http.TlsDetails
 import java.io.BufferedInputStream
 import java.io.EOFException
@@ -23,7 +22,6 @@ import java.net.Socket
 import java.net.URI
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
-import java.security.cert.X509Certificate
 import java.time.Instant
 import java.util.ArrayDeque
 import java.util.Base64
@@ -180,9 +178,16 @@ class CaptureProxyServer(
             if (!config.interceptionConfirmed) {
                 throw CaptureProxyException("HTTPS interception decrypts traffic and needs confirmation")
             }
-            if (ca?.exists() != true) throw CaptureProxyException("HTTPS interception needs an interception CA")
+            if (!authorityExists()) throw CaptureProxyException("HTTPS interception needs an interception CA")
         }
     }
+
+    private fun authorityExists(): Boolean =
+        try {
+            ca?.exists() == true
+        } catch (e: InterceptionCaException) {
+            throw CaptureProxyException(e.message.orEmpty())
+        }
 
     private fun displayHost(server: ServerSocket): String {
         val address = server.inetAddress
@@ -367,9 +372,10 @@ class CaptureProxyServer(
             socket
         } catch (e: IOException) {
             rejected += host
-            record(
-                connectExchange(peer, started, "connect://${hostForUrl(host)}:$port", 0, 0, begin, CLIENT_REJECTED)
-            )
+            recordIntercept(peer, host, port, started, begin, CLIENT_REJECTED)
+            return
+        } catch (e: InterceptionCaException) {
+            recordIntercept(peer, host, port, started, begin, e.message.orEmpty())
             return
         }
         val input = BufferedInputStream(ssl.inputStream)
@@ -381,6 +387,10 @@ class CaptureProxyServer(
             return
         }
         relay(inner, head, parts[0], "https", host, port, parts[1])
+    }
+
+    private fun recordIntercept(peer: Peer, host: String, port: Int, started: Instant, begin: Long, failure: String) {
+        record(connectExchange(peer, started, "connect://${hostForUrl(host)}:$port", 0, 0, begin, failure))
     }
 
     private fun relay(peer: Peer, head: MessageHead, method: String, scheme: String, host: String, port: Int, path: String) {
@@ -536,24 +546,7 @@ class CaptureProxyServer(
         }
     }
 
-    private fun tlsDetails(ssl: SSLSocket): TlsDetails {
-        val session = ssl.session
-        val certificates = runCatching { session.peerCertificates.filterIsInstance<X509Certificate>() }.getOrDefault(emptyList())
-        return TlsDetails(
-            protocol = session.protocol,
-            cipherSuite = session.cipherSuite,
-            alpn = ssl.applicationProtocol?.takeIf { it.isNotEmpty() },
-            certificates = certificates.map {
-                TlsCertificate(
-                    it.subjectX500Principal.name,
-                    it.issuerX500Principal.name,
-                    it.notBefore.toInstant().toString(),
-                    it.notAfter.toInstant().toString(),
-                    it.serialNumber.toString(HEX_RADIX)
-                )
-            }
-        )
-    }
+    private fun tlsDetails(ssl: SSLSocket): TlsDetails = TlsDetails.of(ssl.session, ssl.applicationProtocol)
 
     private fun pipeWebSocket(peer: Peer, upstream: Upstream, exchangeId: Long) {
         peer.socket.soTimeout = 0
@@ -656,7 +649,6 @@ class CaptureProxyServer(
         private const val LOOP_DETECTED = 508
         private const val COPY_BUFFER = 16 * 1024
         private const val MAX_FRAMES = 10_000
-        private const val HEX_RADIX = 16
         private const val NANOS_PER_MILLI = 1_000_000L
         private val INFORMATIONAL = 100..199
         private val HTTP_OK_RANGE = 200..299

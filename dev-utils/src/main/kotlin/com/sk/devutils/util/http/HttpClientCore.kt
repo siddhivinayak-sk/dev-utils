@@ -79,8 +79,9 @@ class HttpClientCore(
                 closeQuietly(response.body())
                 throw HttpCoreException(HttpCoreException.Kind.IO, e.message ?: e.javaClass.simpleName, e)
             }
+            val tls = tlsOf(response)
             val bytes = copyBody(response, sink, remainingForBody)
-            return CoreResponse(status, response.headers().map(), current.uri, hops.toList(), bytes)
+            return CoreResponse(status, response.headers().map(), current.uri, hops.toList(), bytes, tls)
         }
     }
 
@@ -155,6 +156,12 @@ class HttpClientCore(
             Thread.currentThread().interrupt()
             throw HttpCoreException(HttpCoreException.Kind.IO, "The request was interrupted", e)
         }
+    }
+
+    private fun tlsOf(response: HttpResponse<*>): TlsDetails? {
+        val session = response.sslSession().orElse(null) ?: return null
+        val alpn = if (response.version() == HttpClient.Version.HTTP_2) "h2" else "http/1.1"
+        return TlsDetails.of(session, alpn)
     }
 
     private fun redirectTarget(from: URI, location: String): URI {

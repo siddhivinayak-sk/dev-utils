@@ -169,11 +169,9 @@ class PdfOrganizerToolTest {
     }
 
     @Test
-    fun optimizeReportsSizesAndLinearizeIsRefused() {
+    fun optimizeReportsSizes() {
         val result = run(sample(2), "optimize")
         assertTrue(result.details.containsKey("sizeBefore") && result.details.containsKey("sizeAfter"))
-        val findings = tool.validate(request(sample(1), null, PdfOrganizerTool.ACTION to "linearize"))
-        assertTrue(findings.single().reason.contains("Linearization"))
     }
 
     @Test

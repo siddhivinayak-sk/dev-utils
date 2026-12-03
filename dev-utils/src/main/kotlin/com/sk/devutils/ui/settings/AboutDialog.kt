@@ -4,7 +4,9 @@ import com.sk.devutils.i18n.Messages
 import com.sk.devutils.ui.shell.AppIcons
 import com.sk.devutils.ui.shell.DialogSupport
 import java.awt.BorderLayout
+import java.awt.Color
 import java.awt.Component
+import java.awt.Cursor
 import java.awt.Dialog
 import java.awt.Dimension
 import java.awt.FlowLayout
@@ -15,6 +17,7 @@ import java.awt.Insets
 import java.awt.Window
 import java.awt.event.ActionEvent
 import java.awt.event.KeyEvent
+import java.awt.font.TextAttribute
 import javax.swing.AbstractAction
 import javax.swing.BorderFactory
 import javax.swing.JButton
@@ -28,6 +31,7 @@ import javax.swing.KeyStroke
 import javax.swing.ListSelectionModel
 import javax.swing.SwingConstants
 import javax.swing.SwingUtilities
+import javax.swing.UIManager
 import javax.swing.WindowConstants
 import javax.swing.table.AbstractTableModel
 
@@ -99,21 +103,64 @@ class AboutDialog(owner: Window?, info: AboutInfo = AboutInfoFactory.create()) :
             insets = Insets(0, 0, SECTION_GAP, 0)
         }
         panel.add(title, constraints)
-        val details = listOf(
-            "about.version" to info.versionLabel,
-            "about.buildDate" to (info.buildDate ?: Messages.text("about.buildDate.unknown")),
-            "about.javaRuntime" to info.javaRuntime,
-            "about.operatingSystem" to info.operatingSystem
+        val rows = listOf(
+            "about.version" to textValue("about.version", info.versionLabel),
+            "about.buildDate" to textValue(
+                "about.buildDate",
+                info.buildDate ?: Messages.text("about.buildDate.unknown")
+            ),
+            "about.javaRuntime" to textValue("about.javaRuntime", info.javaRuntime),
+            "about.operatingSystem" to textValue("about.operatingSystem", info.operatingSystem),
+            "about.createdBy" to textValue("about.createdBy", info.author ?: Messages.text("about.metadata.unknown")),
+            "about.repository" to linkValue("about.repository", info.repositoryUrl),
+            "about.issues" to linkValue("about.issues", info.issuesUrl)
         )
-        details.forEachIndexed { index, (key, value) ->
+        rows.forEachIndexed { index, (key, value) ->
             val label = JLabel(Messages.text(key))
-            val valueLabel = JLabel(value)
-            label.labelFor = valueLabel
-            valueLabel.accessibleContext.accessibleName = Messages.text(key) + " " + value
+            label.labelFor = value
             panel.add(label, cell(0, index + 1, 0.0))
-            panel.add(valueLabel, cell(1, index + 1, 1.0))
+            panel.add(value, cell(1, index + 1, 1.0))
         }
         return panel
+    }
+
+    private fun textValue(key: String, value: String): JComponent {
+        val valueLabel = JLabel(value)
+        valueLabel.accessibleContext.accessibleName = Messages.text(key) + " " + value
+        return valueLabel
+    }
+
+    private fun linkValue(key: String, url: String?): JComponent {
+        if (AboutLinks.toUri(url) == null) return textValue(key, Messages.text("about.metadata.unknown"))
+        val address = url.orEmpty().trim()
+        val panel = JPanel(FlowLayout(FlowLayout.LEADING, LABEL_GAP, 0))
+        panel.add(linkButton(key, address))
+        panel.add(copyButton(key, address))
+        return panel
+    }
+
+    private fun linkButton(key: String, address: String): JButton {
+        val button = JButton(address)
+        button.isBorderPainted = false
+        button.isContentAreaFilled = false
+        button.margin = Insets(0, 0, 0, 0)
+        button.horizontalAlignment = SwingConstants.LEADING
+        button.cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
+        button.foreground = UIManager.getColor(LINK_COLOR_KEY) ?: Color.BLUE
+        button.font = button.font.deriveFont(mapOf(TextAttribute.UNDERLINE to TextAttribute.UNDERLINE_ON))
+        button.toolTipText = Messages.text("about.link.open.accessible", address)
+        button.accessibleContext.accessibleName =
+            Messages.text(key) + " " + Messages.text("about.link.open.accessible", address)
+        button.addActionListener { AboutLinks.openOrCopy(address) }
+        return button
+    }
+
+    private fun copyButton(key: String, address: String): JButton {
+        val button = JButton(Messages.text("about.link.copy"))
+        button.accessibleContext.accessibleName =
+            Messages.text("about.link.copy.accessible", Messages.text(key).trimEnd(':', ' '))
+        button.addActionListener { AboutLinks.copy(address) }
+        return button
     }
 
     private fun librariesPanel(info: AboutInfo): JComponent {
@@ -160,6 +207,7 @@ class AboutDialog(owner: Window?, info: AboutInfo = AboutInfoFactory.create()) :
         }
 
     companion object {
+        private const val LINK_COLOR_KEY = "Component.linkColor"
         private const val PADDING = 16
         private const val SECTION_GAP = 12
         private const val ROW_GAP = 6

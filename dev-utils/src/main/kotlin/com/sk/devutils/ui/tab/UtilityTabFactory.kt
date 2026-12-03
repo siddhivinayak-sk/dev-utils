@@ -37,7 +37,8 @@ class UtilityTabFactory(
     private val dismissedNotices: DismissedNoticeStore? = null,
     private val presets: PresetSupport? = null,
     private val shortcuts: KeyboardShortcutScheme = KeyboardShortcutScheme(),
-    private val help: HelpSupport? = null
+    private val help: HelpSupport? = null,
+    private val panels: UtilityPanelFactory = UtilityPanelFactory.NONE
 ) {
     fun create(tab: UtilityTab): UtilityTabView =
         UtilityTabView(
@@ -51,6 +52,7 @@ class UtilityTabFactory(
             dismissedNotices = dismissedNotices,
             presets = presets,
             shortcuts = shortcuts,
-            help = help
+            help = help,
+            panels = panels
         )
 }

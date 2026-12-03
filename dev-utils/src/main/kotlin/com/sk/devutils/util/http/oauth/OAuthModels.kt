@@ -6,7 +6,7 @@ import java.time.Instant
 
 enum class OAuthClientAuth { CLIENT_SECRET_BASIC, CLIENT_SECRET_POST, NONE }
 
-enum class OAuthGrant { CLIENT_CREDENTIALS, AUTHORIZATION_CODE_PKCE, PASSWORD, REFRESH_TOKEN, IMPLICIT }
+enum class OAuthGrant { CLIENT_CREDENTIALS, AUTHORIZATION_CODE_PKCE, PASSWORD, REFRESH_TOKEN, IMPLICIT, DEVICE_CODE }
 
 data class OAuthClientConfig(
     val tokenUrl: String,
@@ -21,7 +21,8 @@ data class OAuthClientConfig(
     val authorizationParams: Map<String, String> = emptyMap(),
     val revocationUrl: String? = null,
     val introspectionUrl: String? = null,
-    val redirectPort: Int = 0
+    val redirectPort: Int = 0,
+    val deviceAuthorizationUrl: String? = null
 ) {
     override fun toString(): String = "OAuthClientConfig(tokenUrl=$tokenUrl, clientId=$clientId, clientAuth=$clientAuth)"
 }
@@ -31,8 +32,23 @@ data class OAuthEndpoints(
     val tokenUrl: String?,
     val revocationUrl: String?,
     val introspectionUrl: String?,
-    val jwksUri: String?
+    val jwksUri: String?,
+    val deviceAuthorizationUrl: String? = null
 )
+
+data class DeviceAuthorization(
+    val deviceCode: String,
+    val userCode: String,
+    val verificationUri: String,
+    val verificationUriComplete: String?,
+    val expiresInSeconds: Long,
+    val intervalSeconds: Long
+) {
+    val browserUri: String get() = verificationUriComplete ?: verificationUri
+
+    override fun toString(): String =
+        "DeviceAuthorization(userCode=$userCode, verificationUri=$verificationUri, expiresInSeconds=$expiresInSeconds, intervalSeconds=$intervalSeconds)"
+}
 
 data class OAuthTokenSet(
     val accessToken: String,

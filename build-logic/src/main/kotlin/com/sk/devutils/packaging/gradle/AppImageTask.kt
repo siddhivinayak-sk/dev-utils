@@ -3,6 +3,7 @@ package com.sk.devutils.packaging.gradle
 import com.sk.devutils.packaging.model.InstallerFormat
 import com.sk.devutils.packaging.model.LegalNotices
 import com.sk.devutils.packaging.model.OsFamily
+import com.sk.devutils.packaging.model.SplashImage
 import com.sk.devutils.packaging.model.TargetPlatform
 import com.sk.devutils.packaging.model.VersionMapper
 import org.gradle.api.GradleException
@@ -18,6 +19,7 @@ import org.gradle.api.tasks.InputDirectory
 import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.Nested
+import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
@@ -88,6 +90,11 @@ abstract class AppImageTask : PackagingTask(), UsesPackageMetadata, UsesSigning 
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val libraryList: RegularFileProperty
 
+    /** File name of the splash image inside [appInputDirectory]; the Launcher shows it through `-splash`. Convention: [SplashImage.FILE_NAME]. */
+    @get:Input
+    @get:Optional
+    abstract val splashImageName: Property<String>
+
     /** Name of the Windows console launcher; convention: [CONSOLE_LAUNCHER_NAME]. */
     @get:Input
     abstract val consoleLauncherName: Property<String>
@@ -122,6 +129,10 @@ abstract class AppImageTask : PackagingTask(), UsesPackageMetadata, UsesSigning 
         if (jars.none { it.name == mainJar }) {
             throw GradleException("The main JAR '$mainJar' is missing from $inputDirectory; run prepareAppClasspath first.")
         }
+        val splashImage = splashImageName.orNull
+        if (splashImage != null && !inputDirectory.resolve(splashImage).isFile) {
+            throw GradleException("The splash image '$splashImage' is missing from $inputDirectory; run prepareAppClasspath first.")
+        }
         val legal = work.resolve(APP_CONTENT_DIRECTORY).resolve(LegalNotices.DIRECTORY)
         val noticeJars = stageLegalNotices(runtimeImage.get().asFile, libraryList.get().asFile, jars, legal)
 
@@ -137,6 +148,7 @@ abstract class AppImageTask : PackagingTask(), UsesPackageMetadata, UsesSigning 
             mainClass = mainClass.get(),
             runtimeImage = runtimeImage.get().asFile,
             javaOptions = metadata.javaOptions.get(),
+            splashImage = splashImage,
             icon = icon.get().asFile,
             vendor = metadata.vendor.get(),
             copyright = metadata.copyright.get(),
@@ -197,6 +209,8 @@ abstract class AppImageTask : PackagingTask(), UsesPackageMetadata, UsesSigning 
         val destination: File,
         /** macOS jpackage signing options; `null` builds an unsigned App_Image. */
         val macSigning: SigningCommands.MacJpackageSigning? = null,
+        /** Splash image file name inside [inputDirectory]; `null` adds no `-splash` option. */
+        val splashImage: String? = null,
     )
 
     companion object {
@@ -225,6 +239,7 @@ abstract class AppImageTask : PackagingTask(), UsesPackageMetadata, UsesSigning 
             add("--main-class"); add(spec.mainClass)
             add("--runtime-image"); add(spec.runtimeImage.absolutePath)
             spec.javaOptions.forEach { add("--java-options"); add(it) }
+            spec.splashImage?.let { add("--java-options"); add(SplashImage.javaOption(it)) }
             add("--icon"); add(spec.icon.absolutePath)
             add("--vendor"); add(spec.vendor)
             add("--copyright"); add(spec.copyright)
@@ -330,6 +345,7 @@ abstract class AppImageTask : PackagingTask(), UsesPackageMetadata, UsesSigning 
                     },
                 )
                 libraryList.convention(project.layout.projectDirectory.file(LIBRARY_LIST_RESOURCE))
+                splashImageName.convention(SplashImage.FILE_NAME)
                 consoleLauncherName.convention(CONSOLE_LAUNCHER_NAME)
                 outputDirectory.convention(project.layout.buildDirectory.dir(OUTPUT_DIRECTORY))
             }

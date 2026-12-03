@@ -28,8 +28,8 @@ import javax.swing.UIManager
 import javax.swing.event.DocumentEvent
 import javax.swing.event.DocumentListener
 import javax.swing.event.HyperlinkEvent
+import javax.swing.text.html.HTMLDocument
 import javax.swing.text.html.HTMLEditorKit
-import javax.swing.text.html.StyleSheet
 
 class HelpPanel(
     private val catalog: HelpCatalog,
@@ -227,12 +227,9 @@ class HelpPanel(
 
     private fun render(location: Location) {
         val page = catalog.page(location.pageId)
-        val kit = HTMLEditorKit()
-        val sheet = StyleSheet()
-        sheet.addStyleSheet(kit.styleSheet)
-        styleRules().forEach(sheet::addRule)
-        kit.styleSheet = sheet
-        content.editorKit = kit
+        content.editorKit = HTMLEditorKit()
+        val styles = (content.document as HTMLDocument).styleSheet
+        styleRules().forEach(styles::addRule)
         content.accessibleContext.accessibleName = Messages.text("help.content.accessible")
         content.text = HelpRenderer.html(page.markdown)
         content.caretPosition = 0

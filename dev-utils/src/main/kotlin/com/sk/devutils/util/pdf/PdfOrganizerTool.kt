@@ -26,7 +26,10 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
-class PdfOrganizerTool(private val limits: PdfDocumentLimits = PdfDocumentLimits.DEFAULT) : Utility {
+class PdfOrganizerTool(
+    private val limits: PdfDocumentLimits = PdfDocumentLimits.DEFAULT,
+    private val qpdf: QpdfEngineProvider = QpdfProvider()
+) : Utility {
 
     override val descriptor: UtilityDescriptor = UtilityDescriptor(
         id = ID,
@@ -110,6 +113,10 @@ class PdfOrganizerTool(private val limits: PdfDocumentLimits = PdfDocumentLimits
                 rows = 3, visibleWhen = OptionCondition.Equals(ACTION, ACTION_MERGE)
             ),
             UtilityOption.TextField(FILE_NAME, "File name used for output and {file}", "document", required = false),
+            UtilityOption.TextField(
+                QPDF_PATH, "qpdf executable path (optional; searched automatically when empty)", "", required = false,
+                visibleWhen = OptionCondition.Equals(ACTION, ACTION_LINEARIZE)
+            ),
             PdfPasswordOption.option("Password"),
             UtilityOption.TextField(TARGET, "Output file path (optional)", "", required = false),
             UtilityOption.Toggle(OVERWRITE, "Overwrite an existing output file", false)
@@ -124,9 +131,6 @@ class PdfOrganizerTool(private val limits: PdfDocumentLimits = PdfDocumentLimits
 
     override fun validate(request: UtilityRequest): List<UtilityFinding> {
         val action = request.options[ACTION] ?: ACTION_MERGE
-        if (action == ACTION_LINEARIZE) {
-            return listOf(UtilityFinding(ACTION, "Linearization is not supported in this release", ACTIONS, null))
-        }
         if (action !in ACTIONS) return listOf(UtilityFinding(ACTION, "Unknown action '$action'", ACTIONS, null))
         if (request.input.isEmpty()) return listOf(UtilityFinding(null, "No PDF input given", emptyList(), null))
         return try {
@@ -285,6 +289,7 @@ class PdfOrganizerTool(private val limits: PdfDocumentLimits = PdfDocumentLimits
             ACTION_OPTIMIZE, ACTION_COMPRESS -> return { optimize(document, request.input.size) }
             ACTION_FLATTEN -> return { flatten(document) }
             ACTION_ATTACH -> planAttach(request, document)
+            ACTION_LINEARIZE -> planLinearize(request, document)
             else -> return { detach(document, options[ATTACHMENT_NAME].orEmpty()) }
         }
     }
@@ -375,6 +380,34 @@ class PdfOrganizerTool(private val limits: PdfDocumentLimits = PdfDocumentLimits
             PdfOrganizerOps.writeEmbeddedFiles(document, existing)
             pdf(save(document), mapOf("attached" to files.joinToString(",") { it.first }))
         }
+    }
+
+    private fun planLinearize(request: UtilityRequest, document: PDDocument): () -> UtilityResult {
+        val password = PdfPasswordOption.passwordFrom(request).takeIf { document.isEncrypted }.orEmpty()
+        if (password.any { it == '\n' || it == '\r' }) {
+            throw OptionProblem(PdfPasswordOption.KEY, "The password cannot contain line breaks when linearizing")
+        }
+        val engine = qpdfEngine(request)
+        val signed = runCatching { document.signatureDictionaries.isNotEmpty() }.getOrDefault(false)
+        return { linearize(request, engine, password, signed) }
+    }
+
+    private fun qpdfEngine(request: UtilityRequest): QpdfEngine =
+        when (val resolution = qpdf.resolve(request.options[QPDF_PATH].orEmpty().trim().ifEmpty { null })) {
+            is QpdfResolution.Found -> resolution.engine
+            is QpdfResolution.Missing -> throw OptionProblem(QPDF_PATH, "${resolution.reason}. ${resolution.remediation}")
+        }
+
+    private fun linearize(request: UtilityRequest, engine: QpdfEngine, password: String, signed: Boolean): UtilityResult {
+        val result = PdfLinearizer.linearize(engine, request.input, password, limits.timeoutMillis) { request.cancellation.cancelled }
+        val details = mapOf(
+            "sizeBefore" to request.input.size.toString(),
+            "sizeAfter" to result.bytes.size.toString(),
+            "linearized" to result.linearized.toString(),
+            "engine" to result.engineVersion
+        )
+        val warnings = result.warnings + if (signed) listOf(SIGNED_WARNING) else emptyList()
+        return pdf(result.bytes, details, warnings)
     }
 
     private fun detach(document: PDDocument, spec: String): UtilityResult {
@@ -748,6 +781,7 @@ class PdfOrganizerTool(private val limits: PdfDocumentLimits = PdfDocumentLimits
         const val FILE_NAME = "fileName"
         const val TARGET = "target"
         const val OVERWRITE = "overwrite"
+        const val QPDF_PATH = "qpdfPath"
 
         const val ACTION_MERGE = "merge"
         const val ACTION_SPLIT_RANGES = "split-ranges"
@@ -787,6 +821,7 @@ class PdfOrganizerTool(private val limits: PdfDocumentLimits = PdfDocumentLimits
         private const val WATERMARK_ANGLE = 45.0
         private const val WATERMARK_GRAY = 0.6f
         private const val DEFAULT_NUMBER_TEMPLATE = "{page} / {pages}"
+        private const val SIGNED_WARNING = "The document is signed; linearization rewrites the file and invalidates its signatures"
         private val LABEL_STYLES = listOf("D", "r", "R", "a", "A")
         private val METADATA_KEYS = listOf("title", "author", "subject", "keywords", "creator", "producer")
 
@@ -795,7 +830,7 @@ class PdfOrganizerTool(private val limits: PdfDocumentLimits = PdfDocumentLimits
             ACTION_REORDER, ACTION_DELETE, ACTION_EXTRACT, ACTION_INSERT_BLANK, ACTION_CROP, ACTION_N_UP,
             ACTION_STAMP, ACTION_WATERMARK, ACTION_HEADER_FOOTER, ACTION_PAGE_NUMBERS, ACTION_BOOKMARKS,
             ACTION_LABELS, ACTION_METADATA, ACTION_REMOVE_METADATA, ACTION_OPTIMIZE, ACTION_COMPRESS,
-            ACTION_FLATTEN, ACTION_ATTACH, ACTION_DETACH
+            ACTION_FLATTEN, ACTION_ATTACH, ACTION_DETACH, ACTION_LINEARIZE
         )
     }
 }

@@ -20,6 +20,7 @@ val twelveMonkeysVersion = providers.gradleProperty("twelveMonkeysVersion").get(
 val pdfboxVersion = providers.gradleProperty("pdfboxVersion").get()
 val openhtmltopdfVersion = providers.gradleProperty("openhtmltopdfVersion").get()
 val verapdfVersion = providers.gradleProperty("verapdfVersion").get()
+val brotliDecVersion = providers.gradleProperty("brotliDecVersion").get()
 val junitVersion = providers.gradleProperty("junitVersion").get()
 val kotestVersion = providers.gradleProperty("kotestVersion").get()
 val jacocoVersion = providers.gradleProperty("jacocoVersion").get()
@@ -51,6 +52,7 @@ dependencies {
     implementation("io.github.openhtmltopdf:openhtmltopdf-pdfbox:$openhtmltopdfVersion")
     implementation("io.github.openhtmltopdf:openhtmltopdf-rtl-support:$openhtmltopdfVersion")
     implementation("org.verapdf:validation-model:$verapdfVersion")
+    implementation("org.brotli:dec:$brotliDecVersion")
     testImplementation(kotlin("test"))
     testImplementation("org.junit.jupiter:junit-jupiter:$junitVersion")
     testImplementation("io.kotest:kotest-property:$kotestVersion")
@@ -67,6 +69,12 @@ jacoco {
 }
 tasks.test {
     useJUnitPlatform()
+    providers.gradleProperty("liveTests").orNull?.let { systemProperty("devutils.liveTests", it) }
+    providers.gradleProperty("uiTests").orNull?.let { enabled ->
+        systemProperty("devutils.uiTests", enabled)
+        systemProperty("devutils.uiOutput", rootProject.layout.buildDirectory.dir("verification/ui").get().asFile.absolutePath)
+        systemProperty("java.awt.headless", "false")
+    }
     finalizedBy(tasks.jacocoTestReport)
 }
 tasks.jacocoTestReport {
@@ -94,10 +102,14 @@ tasks.shadowJar {
     filesNotMatching("META-INF/services/**") {
         duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     }
+    from(tasks.named("generateSplashImage")) {
+        into("splash")
+    }
     manifest {
         attributes(
             mapOf(
                 "Main-Class" to mainClassName,
+                "SplashScreen-Image" to "splash/splash.png",
                 "Implementation-Title" to project.name,
                 "Implementation-Version" to appVersion
             )
@@ -134,7 +146,7 @@ tasks.register<Test>("shadedJarLaunchTest") {
 val newLibraryPrefixes = listOf(
     "org.apache.pdfbox:", "io.github.openhtmltopdf:", "org.verapdf:", "net.sf.saxon:", "org.mozilla:rhino",
     "com.sun.xml.bind:", "javax.xml.bind:", "javax.activation:", "org.xmlresolver:", "com.github.jai-imageio:",
-    "com.github.jbig2dec:", "org.jbig2", "org.apache.commons:commons-logging"
+    "com.github.jbig2dec:", "org.jbig2", "org.apache.commons:commons-logging", "org.brotli:"
 )
 val runtimeArtifactEntries: Provider<List<String>> = configurations.named("runtimeClasspath").flatMap { configuration ->
     configuration.incoming.artifacts.resolvedArtifacts.map { artifacts ->

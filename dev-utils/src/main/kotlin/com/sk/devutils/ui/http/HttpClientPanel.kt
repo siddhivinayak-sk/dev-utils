@@ -2,6 +2,7 @@ package com.sk.devutils.ui.http
 
 import com.sk.devutils.i18n.Messages
 import com.sk.devutils.ui.shell.DialogSupport
+import com.sk.devutils.ui.tab.WrapLayout
 import com.sk.devutils.util.http.CodeLanguage
 import com.sk.devutils.util.http.CollectionFiles
 import com.sk.devutils.util.http.CollectionItem
@@ -115,6 +116,10 @@ class HttpClientPanel(
             traffic.refresh()
         }
         authSecret.echoChar = DEFAULT_ECHO
+        HttpUi.choiceLabels(bodyTypeBox, "body")
+        HttpUi.choiceLabels(authTypeBox, "auth")
+        HttpUi.choiceLabels(viewBox, "view")
+        HttpUi.choiceLabels(versionBox, "version")
         cancelButton.isEnabled = false
         progress.isVisible = false
         tabs.addTab(Messages.text("http.tab.request"), requestPanel())
@@ -235,7 +240,7 @@ class HttpClientPanel(
         }
 
     private fun requestPanel(): JPanel {
-        val line = JPanel(FlowLayout(FlowLayout.LEFT))
+        val line = JPanel(WrapLayout(FlowLayout.LEFT))
         methodBox.isEditable = true
         methodBox.accessibleContext.accessibleName = Messages.text("http.request.method")
         urlField.accessibleContext.accessibleName = "URL"
@@ -244,7 +249,7 @@ class HttpClientPanel(
         line.add(sendButton)
         line.add(cancelButton)
         line.add(progress)
-        val env = JPanel(FlowLayout(FlowLayout.LEFT))
+        val env = JPanel(WrapLayout(FlowLayout.LEFT))
         env.add(JLabel(Messages.text("http.env")))
         env.add(envBox)
         env.add(button("http.env.edit") { editEnvironment() })
@@ -253,20 +258,20 @@ class HttpClientPanel(
         env.add(timeoutSpinner)
         env.add(versionBox)
         env.add(followBox)
-        val auth = JPanel(FlowLayout(FlowLayout.LEFT))
+        val auth = JPanel(WrapLayout(FlowLayout.LEFT))
         auth.add(JLabel(Messages.text("http.request.auth")))
         auth.add(authTypeBox)
         auth.add(authUser)
         auth.add(authSecret)
         auth.add(revealBox)
-        val tools = JPanel(FlowLayout(FlowLayout.LEFT))
+        val tools = JPanel(WrapLayout(FlowLayout.LEFT))
         tools.add(button("http.tools.curl") { importCurl() })
         tools.add(button("http.tools.code") { showCode() })
         tools.add(button("http.tools.save") { saveToCollection() })
         tools.add(button("http.tools.importFile") { importFile() })
         tools.add(button("http.tools.exportPostman") { exportPostman() })
         tools.add(button("http.tools.exportCollection") { exportCollection() })
-        val bodyHead = JPanel(FlowLayout(FlowLayout.LEFT))
+        val bodyHead = JPanel(WrapLayout(FlowLayout.LEFT))
         bodyHead.add(JLabel(Messages.text("http.request.body")))
         bodyHead.add(bodyTypeBox)
         bodyHead.add(contentTypeField)
@@ -291,7 +296,7 @@ class HttpClientPanel(
     }
 
     private fun responsePanel(): JPanel {
-        val head = JPanel(FlowLayout(FlowLayout.LEFT))
+        val head = JPanel(WrapLayout(FlowLayout.LEFT))
         head.add(JLabel(Messages.text("http.response.view")))
         head.add(viewBox)
         val bodyPanel = JPanel(BorderLayout())
@@ -411,7 +416,7 @@ class HttpClientPanel(
     }
 
     private fun tlsText(result: HttpResult): String =
-        if (result.finalUri.scheme.equals("https", true)) {
+        result.tls?.describe() ?: if (result.finalUri.scheme.equals("https", true)) {
             Messages.text("http.tls.https", result.finalUri.host, result.finalUri.port.takeIf { it > 0 } ?: HTTPS_PORT)
         } else {
             Messages.text("http.tls.none")
@@ -540,7 +545,7 @@ class HttpClientPanel(
         language.addActionListener { render() }
         shell.addActionListener { render() }
         render()
-        val head = JPanel(FlowLayout(FlowLayout.LEFT))
+        val head = JPanel(WrapLayout(FlowLayout.LEFT))
         head.add(language)
         head.add(shell)
         head.add(JButton(Messages.text("http.copy")).also { b ->

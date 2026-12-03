@@ -9,6 +9,8 @@ interface OAuthTokenVault {
     fun delete(key: String)
 }
 
+class VaultUnavailableException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
+
 class OAuthTokenStore(
     private val clock: Clock = Clock.systemUTC(),
     private val vault: OAuthTokenVault? = null

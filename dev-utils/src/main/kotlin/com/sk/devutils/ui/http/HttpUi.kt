@@ -11,8 +11,11 @@ import java.awt.Font
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
+import javax.swing.DefaultListCellRenderer
+import javax.swing.JComboBox
 import javax.swing.JComponent
 import javax.swing.JFileChooser
+import javax.swing.JList
 import javax.swing.JOptionPane
 import javax.swing.JScrollPane
 import javax.swing.JTextArea
@@ -26,6 +29,21 @@ class FlagToken : CancellationToken {
 }
 
 internal object HttpUi {
+
+    fun <T : Enum<T>> choiceLabels(box: JComboBox<T>, group: String) {
+        box.renderer = object : DefaultListCellRenderer() {
+            override fun getListCellRendererComponent(
+                list: JList<*>?,
+                value: Any?,
+                index: Int,
+                isSelected: Boolean,
+                cellHasFocus: Boolean
+            ): Component {
+                val text = (value as? Enum<*>)?.let { Messages.textOrNull("http.choice.$group.${it.name.lowercase()}") ?: it.name }
+                return super.getListCellRendererComponent(list, text.orEmpty(), index, isSelected, cellHasFocus)
+            }
+        }
+    }
 
     fun onEdt(block: () -> Unit) {
         if (SwingUtilities.isEventDispatchThread()) block() else SwingUtilities.invokeLater(block)

@@ -85,6 +85,31 @@ class AppImageTaskTest {
     }
 
     @Test
+    fun `splash image adds one splash java option resolved from the app directory`() {
+        val arguments = AppImageTask.jpackageArguments(spec(OsFamily.LINUX).copy(splashImage = "splash.png"))
+
+        val withoutSplash = commonArguments()
+        val index = withoutSplash.indexOf("-Xmx1g") + 1
+        val expected = withoutSplash.take(index) + listOf("--java-options", "-splash:\$APPDIR/splash.png") + withoutSplash.drop(index)
+        assertEquals(expected, arguments)
+    }
+
+    @Test
+    fun `splash option is part of every platform and absent without a splash image`() {
+        OsFamily.entries.forEach { os ->
+            val withSplash = AppImageTask.jpackageArguments(spec(os).copy(splashImage = "splash.png"))
+            val withoutSplash = AppImageTask.jpackageArguments(spec(os))
+            assertEquals(1, withSplash.count { it.startsWith("-splash:") }, os.name)
+            assertEquals(0, withoutSplash.count { it.startsWith("-splash:") }, os.name)
+        }
+    }
+
+    @Test
+    fun `splash image name defaults to the generated splash file`(@TempDir projectDir: File) {
+        assertEquals("splash.png", project(projectDir).appImageTask().splashImageName.get())
+    }
+
+    @Test
     fun `app image version is numeric on every host`() {
         val mapped = VersionMapper.map("1.2.3-rc.1") as VersionMapper.Outcome.Mapped
         OsFamily.entries.forEach { assertEquals("1.2.3", AppImageTask.appImageVersion(mapped, it), it.name) }

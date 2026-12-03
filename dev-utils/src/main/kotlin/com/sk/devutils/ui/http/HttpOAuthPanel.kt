@@ -4,6 +4,7 @@ import com.sk.devutils.i18n.Messages
 import com.sk.devutils.ui.shell.DialogSupport
 import com.sk.devutils.util.http.HttpClientCore
 import com.sk.devutils.util.http.HttpClientSettings
+import com.sk.devutils.util.http.oauth.DeviceAuthorization
 import com.sk.devutils.util.http.oauth.OAuthClientAuth
 import com.sk.devutils.util.http.oauth.OAuthClientConfig
 import com.sk.devutils.util.http.oauth.OAuthException
@@ -14,9 +15,12 @@ import com.sk.devutils.util.http.oauth.PkceGenerator
 import com.sk.devutils.util.http.oauth.TokenInspector
 import java.awt.BorderLayout
 import java.awt.FlowLayout
+import java.awt.Font
 import java.awt.GridBagConstraints
 import java.awt.GridBagLayout
 import java.awt.Insets
+import java.awt.Toolkit
+import java.awt.datatransfer.StringSelection
 import java.net.URI
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -28,6 +32,7 @@ import javax.swing.JComponent
 import javax.swing.JLabel
 import javax.swing.JPanel
 import javax.swing.JPasswordField
+import javax.swing.JProgressBar
 import javax.swing.JTextField
 
 class HttpOAuthPanel(private val useToken: (String) -> Unit) : JPanel(BorderLayout()) {
@@ -37,6 +42,7 @@ class HttpOAuthPanel(private val useToken: (String) -> Unit) : JPanel(BorderLayo
     private val issuerField = JTextField(30)
     private val tokenUrl = JTextField(30)
     private val authUrl = JTextField(30)
+    private val deviceAuthUrl = JTextField(30)
     private val revokeUrl = JTextField(30)
     private val introspectUrl = JTextField(30)
     private val clientId = JTextField(20)
@@ -49,6 +55,13 @@ class HttpOAuthPanel(private val useToken: (String) -> Unit) : JPanel(BorderLayo
     private val status = JLabel(" ")
     private var tokens: OAuthTokenSet? = null
     private val inspector = TokenInspector()
+    private val devicePanel = JPanel(FlowLayout(FlowLayout.LEFT))
+    private val deviceCodeLabel = JLabel(" ")
+    private val deviceUriLabel = JLabel(" ")
+    private var deviceAuthorization: DeviceAuthorization? = null
+
+    @Volatile
+    private var deviceCancellation: FlagToken? = null
 
     init {
         val form = JPanel(GridBagLayout())
@@ -67,6 +80,7 @@ class HttpOAuthPanel(private val useToken: (String) -> Unit) : JPanel(BorderLayo
         add(Messages.text("http.oauth.issuer"), issuerField)
         add(Messages.text("http.oauth.authUrl"), authUrl)
         add(Messages.text("http.oauth.tokenUrl"), tokenUrl)
+        add(Messages.text("http.oauth.deviceUrl"), deviceAuthUrl)
         add(Messages.text("http.oauth.revokeUrl"), revokeUrl)
         add(Messages.text("http.oauth.introspectUrl"), introspectUrl)
         add(Messages.text("http.oauth.clientId"), clientId)
@@ -84,12 +98,34 @@ class HttpOAuthPanel(private val useToken: (String) -> Unit) : JPanel(BorderLayo
         buttons.add(button("http.oauth.useBearer") { tokens?.let { useToken(it.accessToken) } })
         buttons.add(revealBox)
         buttons.add(status)
+        val actions = JPanel(BorderLayout())
+        actions.add(buttons, BorderLayout.NORTH)
+        actions.add(buildDevicePanel(), BorderLayout.SOUTH)
         val north = JPanel(BorderLayout())
         north.add(form, BorderLayout.CENTER)
-        north.add(buttons, BorderLayout.SOUTH)
+        north.add(actions, BorderLayout.SOUTH)
         add(north, BorderLayout.NORTH)
         add(HttpUi.scroll(output), BorderLayout.CENTER)
         revealBox.addActionListener { renderTokens() }
+        HttpUi.choiceLabels(grantBox, "grant")
+        HttpUi.choiceLabels(authBox, "clientauth")
+    }
+
+    private fun buildDevicePanel(): JPanel {
+        deviceCodeLabel.font = deviceCodeLabel.font.deriveFont(Font.BOLD, deviceCodeLabel.font.size * CODE_FONT_SCALE)
+        deviceCodeLabel.accessibleContext.accessibleName = Messages.text("http.oauth.deviceCode")
+        deviceUriLabel.accessibleContext.accessibleName = Messages.text("http.oauth.deviceUri")
+        val progress = JProgressBar().apply { isIndeterminate = true }
+        devicePanel.add(JLabel(Messages.text("http.oauth.deviceCode")))
+        devicePanel.add(deviceCodeLabel)
+        devicePanel.add(JLabel(Messages.text("http.oauth.deviceUri")))
+        devicePanel.add(deviceUriLabel)
+        devicePanel.add(button("http.oauth.deviceCopy") { copyDeviceCode() })
+        devicePanel.add(button("http.oauth.deviceOpen") { openVerification() })
+        devicePanel.add(progress)
+        devicePanel.add(button("http.cancel") { deviceCancellation?.flag = true })
+        devicePanel.isVisible = false
+        return devicePanel
     }
 
     private fun button(key: String, action: () -> Unit): JButton {
@@ -106,7 +142,8 @@ class HttpOAuthPanel(private val useToken: (String) -> Unit) : JPanel(BorderLayo
         clientAuth = authBox.selectedItem as OAuthClientAuth,
         scope = scope.text.trim(),
         revocationUrl = revokeUrl.text.trim().ifEmpty { null },
-        introspectionUrl = introspectUrl.text.trim().ifEmpty { null }
+        introspectionUrl = introspectUrl.text.trim().ifEmpty { null },
+        deviceAuthorizationUrl = deviceAuthUrl.text.trim().ifEmpty { null }
     )
 
     private fun runner() = OAuthFlowRunner(HttpClientCore(HttpClientSettings()), hook = HttpUi.hook(this))
@@ -132,6 +169,7 @@ class HttpOAuthPanel(private val useToken: (String) -> Unit) : JPanel(BorderLayo
             HttpUi.onEdt {
                 endpoints.authorizationUrl?.let { authUrl.text = it }
                 endpoints.tokenUrl?.let { tokenUrl.text = it }
+                endpoints.deviceAuthorizationUrl?.let { deviceAuthUrl.text = it }
                 endpoints.revocationUrl?.let { revokeUrl.text = it }
                 endpoints.introspectionUrl?.let { introspectUrl.text = it }
             }
@@ -161,7 +199,43 @@ class HttpOAuthPanel(private val useToken: (String) -> Unit) : JPanel(BorderLayo
                     result.nonceCheck?.let { check -> HttpUi.onEdt { status.text = Messages.text("http.oauth.nonce", check.name) } }
                 }
                 OAuthGrant.IMPLICIT -> implicit(oauth, config)
+                OAuthGrant.DEVICE_CODE -> deviceCode(oauth, config)
             }
+        }
+    }
+
+    private fun deviceCode(oauth: OAuthFlowRunner, config: OAuthClientConfig) {
+        val cancellation = FlagToken()
+        deviceCancellation = cancellation
+        try {
+            setTokens(oauth.deviceCode(config, ::showDeviceAuthorization, cancellation))
+        } finally {
+            deviceCancellation = null
+            HttpUi.onEdt { devicePanel.isVisible = false }
+        }
+    }
+
+    private fun showDeviceAuthorization(authorization: DeviceAuthorization) {
+        HttpUi.onEdt {
+            deviceAuthorization = authorization
+            deviceCodeLabel.text = authorization.userCode
+            deviceUriLabel.text = authorization.verificationUri
+            devicePanel.isVisible = true
+            status.text = Messages.text("http.oauth.deviceWaiting")
+        }
+    }
+
+    private fun copyDeviceCode() {
+        val code = deviceAuthorization?.userCode ?: return
+        Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(code), null)
+    }
+
+    private fun openVerification() {
+        val uri = deviceAuthorization?.browserUri ?: return
+        try {
+            openBrowser(uri)
+        } catch (e: Exception) {
+            status.text = HttpUi.failureText(e)
         }
     }
 
@@ -243,5 +317,9 @@ class HttpOAuthPanel(private val useToken: (String) -> Unit) : JPanel(BorderLayo
             }
         }
         output.caretPosition = 0
+    }
+
+    private companion object {
+        const val CODE_FONT_SCALE = 1.5f
     }
 }

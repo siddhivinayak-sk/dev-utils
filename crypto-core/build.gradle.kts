@@ -60,6 +60,9 @@ tasks.jacocoTestReport {
 
 val versionResourceTokens: Map<String, String> = linkedMapOf(
     "appVersion" to appVersion,
+    "appAuthor" to providers.gradleProperty("appAuthor").get(),
+    "appRepositoryUrl" to providers.gradleProperty("appRepositoryUrl").get(),
+    "appIssuesUrl" to providers.gradleProperty("appIssuesUrl").get(),
     "kotlinVersion" to providers.gradleProperty("kotlinVersion").get(),
     "bouncyCastleVersion" to bouncyCastleVersion,
     "nimbusJoseVersion" to nimbusJoseVersion,

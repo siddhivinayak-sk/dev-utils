@@ -116,8 +116,7 @@ class HttpTrafficPanel(
             if (tls == null) {
                 appendLine(Messages.text("http.tls.none"))
             } else {
-                appendLine("${tls.protocol} ${tls.cipherSuite} ${tls.alpn.orEmpty()}")
-                tls.certificates.forEach { appendLine("${it.subject} <- ${it.issuer} (${it.notBefore} - ${it.notAfter})") }
+                appendLine(tls.describe())
             }
             appendLine()
             appendLine(Messages.text("http.traffic.compression", detail.compression.compressed, detail.compression.encodings.joinToString(","),

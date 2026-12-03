@@ -1,5 +1,6 @@
 package com.sk.devutils.ui.notes
 
+import com.formdev.flatlaf.FlatClientProperties
 import com.sk.cryptoutils.app.AppLogger
 import com.sk.cryptoutils.persist.store.Note
 import com.sk.cryptoutils.persist.store.NoteFilter
@@ -148,6 +149,7 @@ class NotesPanel(
         left.add(JScrollPane(list), BorderLayout.CENTER)
         left.add(row(newButton, duplicateButton, deleteButton, restoreButton, purgeButton), BorderLayout.SOUTH)
         searchField.accessibleContext.accessibleName = Messages.text("notes.search")
+        searchField.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, Messages.text("notes.search"))
         val header = JPanel()
         header.layout = BoxLayout(header, BoxLayout.Y_AXIS)
         header.add(titleField)

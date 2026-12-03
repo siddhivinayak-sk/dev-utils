@@ -275,6 +275,8 @@ object OptionFormBuilder {
     private const val TEXT_COLUMNS = 22
     private const val EDITOR_PROPERTY = "editor"
     private const val HELP_ICON_GAP = 4
+    private const val MAX_LABEL_WIDTH = 240
+    private const val MIN_LABEL_WIDTH = 80
     const val REVEAL_STYLE = "showRevealButton: true"
 
     const val FILTER_THRESHOLD = 30
@@ -314,7 +316,17 @@ object OptionFormBuilder {
         return form
     }
 
+    private fun wrapLongLabel(label: JLabel) {
+        val text = label.text
+        if (label.preferredSize.width <= MAX_LABEL_WIDTH) return
+        val escaped = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        label.text = "<html><body style='width:${MAX_LABEL_WIDTH}pt'>$escaped</body></html>"
+        label.minimumSize = Dimension(MIN_LABEL_WIDTH, label.preferredSize.height)
+        if (label.toolTipText == null) label.toolTipText = text
+    }
+
     private fun labelCell(label: JLabel, helpIcon: JLabel?): JComponent {
+        wrapLongLabel(label)
         if (helpIcon == null) return label
         return Box.createHorizontalBox().apply {
             add(label)

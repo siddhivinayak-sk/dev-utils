@@ -1,6 +1,7 @@
 package com.sk.devutils.util.http.capture
 
 import com.sk.devutils.util.http.oauth.OAuthTokenVault
+import com.sk.devutils.util.http.oauth.VaultUnavailableException
 import org.bouncycastle.asn1.x500.X500Name
 import org.bouncycastle.asn1.x500.X500NameBuilder
 import org.bouncycastle.asn1.x500.style.BCStyle
@@ -59,7 +60,7 @@ class InterceptionCa(
 
     private val certificateFile: Path get() = directory.resolve(CERTIFICATE_FILE)
 
-    fun exists(): Boolean = Files.isRegularFile(certificateFile) && vault.read(KEY_NAME) != null
+    fun exists(): Boolean = Files.isRegularFile(certificateFile) && readKey() != null
 
     @Synchronized
     fun generate(confirmed: Boolean): X509Certificate {
@@ -71,7 +72,6 @@ class InterceptionCa(
     @Synchronized
     fun regenerate(confirmed: Boolean): X509Certificate {
         if (!confirmed) throw InterceptionCaException("Regenerating the interception CA requires confirmation")
-        removeFiles()
         return create()
     }
 
@@ -159,15 +159,32 @@ class InterceptionCa(
         builder.addExtension(Extension.subjectKeyIdentifier, false, utils.createSubjectKeyIdentifier(pair.public))
         val signer = JcaContentSignerBuilder(CA_SIGNATURE).build(pair.private)
         val certificate = JcaX509CertificateConverter().getCertificate(builder.build(signer))
-        Files.createDirectories(directory)
-        val temp = Files.createTempFile(directory, "ca", ".tmp")
-        Files.writeString(temp, pem(certificate), StandardCharsets.US_ASCII)
-        vault.write(KEY_NAME, Base64.getEncoder().encodeToString(pair.private.encoded))
-        Files.move(temp, certificateFile, StandardCopyOption.REPLACE_EXISTING)
+        store(certificate, pair.private)
         cachedKey = pair.private
         leafContexts.clear()
         return certificate
     }
+
+    private fun store(certificate: X509Certificate, key: PrivateKey) {
+        Files.createDirectories(directory)
+        val temp = Files.createTempFile(directory, "ca", ".tmp")
+        try {
+            Files.writeString(temp, pem(certificate), StandardCharsets.US_ASCII)
+            vaultCall { vault.write(KEY_NAME, Base64.getEncoder().encodeToString(key.encoded)) }
+            Files.move(temp, certificateFile, StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            Files.deleteIfExists(temp)
+        }
+    }
+
+    private fun readKey(): String? = vaultCall { vault.read(KEY_NAME) }
+
+    private fun <T> vaultCall(block: () -> T): T =
+        try {
+            block()
+        } catch (failure: VaultUnavailableException) {
+            throw InterceptionCaException(failure.message.orEmpty())
+        }
 
     private fun subject(now: java.time.Instant): X500Name {
         val date = LocalDate.ofInstant(now, ZoneOffset.UTC)
@@ -179,15 +196,15 @@ class InterceptionCa(
 
     private fun privateKey(): PrivateKey {
         cachedKey?.let { return it }
-        val sealed = vault.read(KEY_NAME) ?: throw InterceptionCaException("No interception CA exists")
+        val sealed = readKey() ?: throw InterceptionCaException("No interception CA exists")
         val key = KeyFactory.getInstance("RSA").generatePrivate(PKCS8EncodedKeySpec(Base64.getDecoder().decode(sealed)))
         cachedKey = key
         return key
     }
 
     private fun removeFiles() {
+        vaultCall { vault.delete(KEY_NAME) }
         Files.deleteIfExists(certificateFile)
-        vault.delete(KEY_NAME)
         cachedKey = null
         leafContexts.clear()
     }
@@ -223,6 +240,7 @@ class InterceptionCa(
             Linux (Fedora/RHEL): copy it to /etc/pki/ca-trust/source/anchors/ and run update-ca-trust.
             Firefox: Settings, Privacy and Security, Certificates, View Certificates, Authorities, Import, and enable "Trust this CA to identify websites".
             Java: keytool -importcert -alias devutils-interception -file <exported file> -keystore <JAVA_HOME>/lib/security/cacerts -storepass changeit
+            curl on Windows (Schannel): certificates from this CA carry no revocation information, so curl may stop with "revocation status is unknown". Add --ssl-revoke-best-effort next to --cacert <exported file>.
         """.trimIndent()
 
         fun removalInstructions(): String = """

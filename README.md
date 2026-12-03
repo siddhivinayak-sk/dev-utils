@@ -205,6 +205,10 @@ The portable archive adds no menu entry. You can move the extracted folder anywh
 | macOS | `/Applications/Dev Utils.app/Contents/MacOS/Dev Utils` | `Dev Utils.app/Contents/MacOS/Dev Utils` |
 | Linux | `/opt/dev-utils/bin/Dev Utils` | `bin/Dev Utils` |
 
+### Startup splash screen
+
+A splash screen with the application name and version appears as soon as you start the launcher and closes right before the main window opens, so you do not need to click again while the application loads. It is the JVM native splash (`-splash:$APPDIR/splash.png` in the launcher configuration, plus `splash@2x.png` for high-DPI displays), which paints before the application classes load. The shaded JAR shows the same image through the `SplashScreen-Image` manifest entry when started with `java -jar`. The splash is also closed when start-up fails, and `--version`, `--smoke-test`, and a missing display never depend on it. `./gradlew :dev-utils:generateSplashImage` renders the images into `dev-utils/build/generated/splash`.
+
 ## Opening unsigned downloads
 
 Dev Utils releases are unsigned until code signing is set up (see [Signing](#optional-code-signing-and-notarization)). Verify the [checksum](#verify-the-download) first, then use the steps below.
@@ -497,7 +501,7 @@ Every package contains the license notices of the bundled Java runtime and of ea
 | macOS | `Dev Utils.app/Contents/legal/` |
 | Linux | `lib/legal/` (installed: `/opt/dev-utils/lib/legal/`) |
 
-It holds `runtime/` (the Java runtime notices, one directory per module), `third-party-licenses.properties` (the library list that the About dialog shows), and `third-party/<library>/` (the `LICENSE` and `NOTICE` files of each library JAR). The About dialog lists the third-party libraries and shows the Dev Utils version and the Java runtime version.
+It holds `runtime/` (the Java runtime notices, one directory per module), `third-party-licenses.properties` (the library list that the About dialog shows), and `third-party/<library>/` (the `LICENSE` and `NOTICE` files of each library JAR). The About dialog lists the third-party libraries and shows the Dev Utils version and the Java runtime version. It also names the author and links to the [source repository](https://github.com/siddhivinayak-sk/dev-utils) and to its [issue tracker](https://github.com/siddhivinayak-sk/dev-utils/issues), so you can report a problem. Each link opens in your default browser, and a **Copy** button copies the address when no browser can be opened.
 
 ---
 

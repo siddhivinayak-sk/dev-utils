@@ -45,6 +45,7 @@ class DevUtilsBootstrapDegradationTest {
             assertIs<UnavailableConfigurationStore>(context.configurationStore)
             assertFalse(context.configurationStoreAvailable)
             assertSame(failure, context.configurationStoreFailure)
+            assertNull(context.interceptionCa)
             assertFalse(context.readOnly)
             assertFalse(context.mcpController.enabled)
             assertFalse(Files.exists(location.databaseFile))

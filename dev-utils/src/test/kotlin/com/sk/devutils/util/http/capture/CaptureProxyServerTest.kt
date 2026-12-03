@@ -279,6 +279,7 @@ class CaptureProxyServerTest {
         assertNull(ca.certificate())
         assertTrue(vault.values.isEmpty())
         assertContains(InterceptionCa.trustInstructions(), "does not change the trust settings")
+        assertContains(InterceptionCa.trustInstructions(), "--ssl-revoke-best-effort")
     }
 
     private companion object {

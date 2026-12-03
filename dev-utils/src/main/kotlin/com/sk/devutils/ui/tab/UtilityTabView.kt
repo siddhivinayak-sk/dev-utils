@@ -102,10 +102,12 @@ class UtilityTabView(
     presets: PresetSupport? = null,
     private val shortcuts: KeyboardShortcutScheme = KeyboardShortcutScheme(),
     help: HelpSupport? = null,
-    private val clock: java.time.Clock = java.time.Clock.systemDefaultZone()
+    private val clock: java.time.Clock = java.time.Clock.systemDefaultZone(),
+    panels: UtilityPanelFactory = UtilityPanelFactory.NONE
 ) : JPanel(BorderLayout()), AutoCloseable {
 
     private val descriptor = tab.utility.descriptor
+    private val dedicatedPanel: JComponent? = panels.create(descriptor.id)
     private val helpSupport: HelpSupport = help ?: HelpSupport(HelpCatalog(UtilityRegistry(listOf(tab.utility))))
     private val bodyHost = JPanel(BorderLayout())
     private var bodyComponent: JComponent? = null
@@ -218,7 +220,7 @@ class UtilityTabView(
 
     val autoRun: Boolean get() = tab.autoRun
 
-    val acceptsInput: Boolean get() = inputKind != InputKind.NONE
+    val acceptsInput: Boolean get() = inputKind != InputKind.NONE && dedicatedPanel == null
 
     val running: Boolean
         get() = controller.running
@@ -283,7 +285,7 @@ class UtilityTabView(
     }
 
     private fun startRun(auto: Boolean): Boolean {
-        if (closed) return false
+        if (closed || dedicatedPanel != null) return false
         if (controller.running) {
             if (!auto && autoRunController.inFlight) {
                 manualRunPending = true
@@ -318,7 +320,7 @@ class UtilityTabView(
     }
 
     private fun loadExample(example: UtilityExample): Boolean {
-        if (closed) return false
+        if (closed || dedicatedPanel != null) return false
         if (acceptsInput) loadExampleInput(example)
         optionForm.setValues(example.options)
         tab.options = optionForm.state.values
@@ -385,6 +387,7 @@ class UtilityTabView(
         statusBar.setActiveTab(tab.title, inputLength, outputLength)
         statusBar.setPreset(presetBar?.appliedPreset?.key, presetBar?.modified == true)
         statusBar.setLastRun(lastRun)
+        if (dedicatedPanel != null) statusBar.clearEditorContext()
     }
 
     private fun recordLastRun(status: ApplicationStatus) {
@@ -400,6 +403,7 @@ class UtilityTabView(
     override fun close() {
         if (closed) return
         closed = true
+        (dedicatedPanel as? AutoCloseable)?.close()
         presetBar?.close()
         contentListeners.clear()
         validationTimer.stop()
@@ -441,15 +445,19 @@ class UtilityTabView(
 
     private fun buildHeader(): JComponent {
         infoLabel.accessibleContext.accessibleName = Messages.text("toolbar.info")
-        val actions = mapOf(
-            ToolbarSpec.RUN to runAction,
-            ToolbarSpec.CANCEL to cancelAction,
-            ToolbarSpec.AUTO_RUN to autoRunAction,
-            ToolbarSpec.USE_AS_INPUT to useOutputAction,
-            ToolbarSpec.HELP to helpAction
-        )
+        val actions = if (dedicatedPanel != null) {
+            mapOf(ToolbarSpec.HELP to helpAction)
+        } else {
+            mapOf(
+                ToolbarSpec.RUN to runAction,
+                ToolbarSpec.CANCEL to cancelAction,
+                ToolbarSpec.AUTO_RUN to autoRunAction,
+                ToolbarSpec.USE_AS_INPUT to useOutputAction,
+                ToolbarSpec.HELP to helpAction
+            )
+        }
         val components = HashMap<String, JComponent>()
-        presetBar?.let { components[ToolbarSpec.PRESETS] = it }
+        if (dedicatedPanel == null) presetBar?.let { components[ToolbarSpec.PRESETS] = it }
         components[ToolbarSpec.INFO] = infoLabel
         ToolbarSpec.build(toolBar, actions, components, shortcuts, descriptor.displayName)
         val top = JPanel(BorderLayout())
@@ -488,6 +496,7 @@ class UtilityTabView(
     }
 
     private fun buildBody(): JComponent {
+        dedicatedPanel?.let { return it }
         outputTabs.addTab(Messages.text("tab.output"), outputArea)
         outputTabs.addTab(Messages.text("tab.history"), historyPanel)
         outputTabs.addChangeListener { resultTabSelected() }

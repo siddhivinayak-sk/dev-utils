@@ -81,6 +81,17 @@ CREATE TABLE IF NOT EXISTS utility_preset_secret (
   PRIMARY KEY (configuration_id, secret_role)
 );
 
+CREATE TABLE IF NOT EXISTS http_vault_secret (
+  configuration_id UUID NOT NULL,
+  secret_role VARCHAR NOT NULL,
+  protection VARCHAR NOT NULL,
+  secret_format VARCHAR NOT NULL,
+  secret_bytes BLOB NOT NULL,
+  kdf_salt BLOB,
+  cipher_nonce BLOB,
+  PRIMARY KEY (configuration_id, secret_role)
+);
+
 CREATE TABLE IF NOT EXISTS session_recent_utility (
   ordinal INTEGER PRIMARY KEY,
   utility_id VARCHAR NOT NULL

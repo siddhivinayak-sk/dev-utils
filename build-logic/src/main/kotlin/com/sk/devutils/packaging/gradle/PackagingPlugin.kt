@@ -71,13 +71,14 @@ class PackagingPlugin : Plugin<Project> {
         }
         val jlinkRuntime = JlinkRuntimeTask.register(project)
         val iconSet = GenerateIconSetTask.register(project, extension)
+        val splashImage = GenerateSplashImageTask.register(project, extension)
         RenderPlaceholderIconTask.register(project)
         // Release-job tasks: no Host_Platform or toolchain checks, so they run on any runner (Requirements 12.5, 12.7).
         CheckReleaseTagTask.register(project, extension)
         CombineChecksumsTask.register(project, extension)
         // The class-path task needs `runtimeClasspath` and the `jar` task, so it waits for the `java` plugin.
         project.pluginManager.withPlugin("java") {
-            val appClasspath = AppClasspathTask.register(project)
+            val appClasspath = AppClasspathTask.register(project, splashImage)
             SuggestModulesTask.register(project, appClasspath, extension)
             val appImage = AppImageTask.register(project, appClasspath, jlinkRuntime, extension)
             VerifyPackageTask.register(project, appImage, jlinkRuntime, extension)

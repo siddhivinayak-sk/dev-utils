@@ -1,6 +1,7 @@
 package com.sk.devutils.util.http.oauth
 
 import com.fasterxml.jackson.databind.JsonNode
+import com.sk.cryptoutils.crypto.spi.CancellationToken
 import com.sk.devutils.util.http.CoreRequest
 import com.sk.devutils.util.http.HttpClientCore
 import com.sk.devutils.util.http.HttpCoreException
@@ -20,7 +21,8 @@ class OAuthFlowRunner(
     private val clock: Clock = Clock.systemUTC(),
     private val hook: HttpSafetyHook = HttpSafetyHook.DENY,
     private val random: SecureRandom = SecureRandom(),
-    private val inspector: TokenInspector = TokenInspector(clock)
+    private val inspector: TokenInspector = TokenInspector(clock),
+    private val sleeper: (Duration, CancellationToken) -> Unit = ::sleepUnlessCancelled
 ) {
     fun discover(issuer: String): OAuthEndpoints {
         val uri = URI.create(issuer.trim().trimEnd('/') + DISCOVERY_PATH)
@@ -38,7 +40,8 @@ class OAuthFlowRunner(
             tokenUrl = node.text("token_endpoint"),
             revocationUrl = node.text("revocation_endpoint"),
             introspectionUrl = node.text("introspection_endpoint"),
-            jwksUri = node.text("jwks_uri")
+            jwksUri = node.text("jwks_uri"),
+            deviceAuthorizationUrl = node.text("device_authorization_endpoint")
         )
     }
 
@@ -124,6 +127,16 @@ class OAuthFlowRunner(
         return OAuthAuthorizationResult(tokens, inspector.checkNonce(tokens.idToken, sentNonce))
     }
 
+    fun deviceCode(
+        config: OAuthClientConfig,
+        onAuthorization: (DeviceAuthorization) -> Unit,
+        cancellation: CancellationToken = CancellationToken.NEVER
+    ): OAuthTokenSet {
+        val authorization = requestDeviceAuthorization(config)
+        onAuthorization(authorization)
+        return pollDeviceToken(config, authorization, cancellation)
+    }
+
     fun revoke(config: OAuthClientConfig, token: String, hint: String = "access_token") {
         val url = config.revocationUrl ?: throw OAuthException(null, "missing_revocation_url")
         val response = post(config, url, linkedMapOf("token" to token, "token_type_hint" to hint))
@@ -137,12 +150,81 @@ class OAuthFlowRunner(
         return String(response.body, Charsets.UTF_8)
     }
 
-    private fun requestToken(config: OAuthClientConfig, form: LinkedHashMap<String, String>): OAuthTokenSet {
+    private sealed interface DevicePoll {
+        data class Granted(val tokens: OAuthTokenSet) : DevicePoll
+        data object Pending : DevicePoll
+        data object SlowDown : DevicePoll
+    }
+
+    private fun requestDeviceAuthorization(config: OAuthClientConfig): DeviceAuthorization {
+        val url = config.deviceAuthorizationUrl ?: throw OAuthException(null, "missing_device_authorization_url")
+        val form = linkedMapOf("client_id" to config.clientId).withScope(config)
         config.audience?.let { form["audience"] = it }
         config.resource?.let { form["resource"] = it }
-        form.putAll(config.tokenParams)
-        val response = post(config, config.tokenUrl, form)
+        val response = post(config, url, form)
         if (response.status !in HTTP_OK_RANGE) throw failure(response.status, response.body)
+        val node = readJson(response.body) ?: throw OAuthException(response.status, "invalid_device_response")
+        return parseDeviceAuthorization(response.status, node)
+    }
+
+    private fun parseDeviceAuthorization(status: Int, node: JsonNode): DeviceAuthorization {
+        fun missing(name: String) = OAuthException(status, "invalid_device_response", "$name is missing")
+        return DeviceAuthorization(
+            deviceCode = node.text("device_code") ?: throw missing("device_code"),
+            userCode = node.text("user_code") ?: throw missing("user_code"),
+            verificationUri = node.text("verification_uri") ?: node.text("verification_url") ?: throw missing("verification_uri"),
+            verificationUriComplete = node.text("verification_uri_complete"),
+            expiresInSeconds = node.positiveLong("expires_in") ?: DEFAULT_DEVICE_EXPIRY_SECONDS,
+            intervalSeconds = node.positiveLong("interval") ?: DEFAULT_DEVICE_INTERVAL_SECONDS
+        )
+    }
+
+    private fun pollDeviceToken(
+        config: OAuthClientConfig,
+        authorization: DeviceAuthorization,
+        cancellation: CancellationToken
+    ): OAuthTokenSet {
+        var interval = authorization.intervalSeconds
+        var waited = 0L
+        while (true) {
+            sleeper(Duration.ofSeconds(interval), cancellation)
+            if (cancellation.cancelled) throw OAuthException(null, "cancelled")
+            waited += interval
+            if (waited >= authorization.expiresInSeconds) {
+                throw OAuthException(null, "expired_token", DEVICE_EXPIRED_DESCRIPTION)
+            }
+            when (val poll = pollDeviceOnce(config, authorization)) {
+                is DevicePoll.Granted -> return poll.tokens
+                DevicePoll.Pending -> Unit
+                DevicePoll.SlowDown -> interval += SLOW_DOWN_STEP_SECONDS
+            }
+        }
+    }
+
+    private fun pollDeviceOnce(config: OAuthClientConfig, authorization: DeviceAuthorization): DevicePoll {
+        val form = linkedMapOf("grant_type" to DEVICE_GRANT_TYPE, "device_code" to authorization.deviceCode)
+        val response = post(config, config.tokenUrl, form.withTokenExtras(config))
+        if (response.status in HTTP_OK_RANGE) return DevicePoll.Granted(parseTokens(config, response))
+        val error = failure(response.status, response.body)
+        return when (error.error) {
+            "authorization_pending" -> DevicePoll.Pending
+            "slow_down" -> DevicePoll.SlowDown
+            "expired_token" -> throw error.withDescription(DEVICE_EXPIRED_DESCRIPTION)
+            "access_denied" -> throw error.withDescription(DEVICE_DENIED_DESCRIPTION)
+            else -> throw error
+        }
+    }
+
+    private fun OAuthException.withDescription(fallback: String) =
+        OAuthException(httpStatus, error, errorDescription ?: fallback)
+
+    private fun requestToken(config: OAuthClientConfig, form: LinkedHashMap<String, String>): OAuthTokenSet {
+        val response = post(config, config.tokenUrl, form.withTokenExtras(config))
+        if (response.status !in HTTP_OK_RANGE) throw failure(response.status, response.body)
+        return parseTokens(config, response)
+    }
+
+    private fun parseTokens(config: OAuthClientConfig, response: Reply): OAuthTokenSet {
         val node = readJson(response.body) ?: throw OAuthException(response.status, "invalid_token_response")
         val access = node.text("access_token") ?: throw OAuthException(response.status, "invalid_token_response", "access_token is missing")
         val now = clock.instant()
@@ -204,6 +286,16 @@ class OAuthFlowRunner(
 
     private fun JsonNode.text(name: String): String? = get(name)?.takeIf { it.isTextual }?.asText()
 
+    private fun JsonNode.positiveLong(name: String): Long? =
+        get(name)?.takeIf { it.canConvertToLong() }?.asLong()?.takeIf { it > 0 }
+
+    private fun LinkedHashMap<String, String>.withTokenExtras(config: OAuthClientConfig): LinkedHashMap<String, String> {
+        config.audience?.let { this["audience"] = it }
+        config.resource?.let { this["resource"] = it }
+        putAll(config.tokenParams)
+        return this
+    }
+
     private fun LinkedHashMap<String, String>.withScope(config: OAuthClientConfig): LinkedHashMap<String, String> {
         if (config.scope.isNotBlank()) this["scope"] = config.scope
         return this
@@ -218,6 +310,28 @@ class OAuthFlowRunner(
 
     private companion object {
         const val DISCOVERY_PATH = "/.well-known/openid-configuration"
+        const val DEVICE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:device_code"
+        const val DEFAULT_DEVICE_INTERVAL_SECONDS = 5L
+        const val DEFAULT_DEVICE_EXPIRY_SECONDS = 600L
+        const val SLOW_DOWN_STEP_SECONDS = 5L
+        const val DEVICE_EXPIRED_DESCRIPTION = "The device code expired before the authorization finished"
+        const val DEVICE_DENIED_DESCRIPTION = "The user denied the authorization"
         val HTTP_OK_RANGE = 200..299
+    }
+}
+
+private val CANCEL_CHECK_SLICE: Duration = Duration.ofMillis(200)
+
+internal fun sleepUnlessCancelled(duration: Duration, cancellation: CancellationToken) {
+    var remaining = duration
+    try {
+        while (!remaining.isZero && !remaining.isNegative && !cancellation.cancelled) {
+            val slice = minOf(remaining, CANCEL_CHECK_SLICE)
+            Thread.sleep(slice.toMillis())
+            remaining = remaining.minus(slice)
+        }
+    } catch (e: InterruptedException) {
+        Thread.currentThread().interrupt()
+        throw OAuthException(null, "cancelled", cause = e)
     }
 }

@@ -58,6 +58,32 @@ class AboutInfoTest {
         assertEquals("unknown", AboutInfoFactory.operatingSystem(null, null, null))
     }
 
+    @Test
+    fun authorAndRepositoryComeFromTheBuildGeneratedVersionProperties() {
+        val bundled = Properties()
+        val stream = assertNotNull(VersionInfo::class.java.getResourceAsStream("/version.properties"))
+        stream.use { bundled.load(it) }
+
+        val info = AboutInfoFactory.create()
+
+        assertEquals(bundled.getProperty("author").trim(), info.author)
+        assertEquals(bundled.getProperty("repositoryUrl").trim(), info.repositoryUrl)
+        assertEquals(bundled.getProperty("issuesUrl").trim(), info.issuesUrl)
+        assertNotNull(info.author)
+        assertNotNull(AboutLinks.toUri(info.repositoryUrl))
+        assertEquals("${info.repositoryUrl}/issues", info.issuesUrl)
+    }
+
+    @Test
+    fun unrecordedAuthorAndLinksDefaultToNull() {
+        assertNull(AboutInfoFactory.recordedValue(null))
+        assertNull(AboutInfoFactory.recordedValue(" "))
+        assertNull(AboutInfoFactory.recordedValue("unknown"))
+        assertNull(AboutInfoFactory.recordedValue("\${appAuthor}"))
+        assertEquals("Sandeep Kumar", AboutInfoFactory.recordedValue(" Sandeep Kumar "))
+        assertNull(AboutInfo("v1", null, "25", "os", emptyList()).author)
+    }
+
     /** The App_Version token the build writes into `version.properties` from `appVersion` in `gradle.properties`. */
     private fun bundledAppVersion(): String {
         val properties = Properties()

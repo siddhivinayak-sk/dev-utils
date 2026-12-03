@@ -74,7 +74,8 @@ data class CoreResponse(
     val headers: Map<String, List<String>>,
     val finalUri: URI,
     val redirects: List<RedirectHop>,
-    val bytesRead: Long
+    val bytesRead: Long,
+    val tls: TlsDetails? = null
 )
 
 class BufferedResponse(val response: CoreResponse, val body: ByteArray)

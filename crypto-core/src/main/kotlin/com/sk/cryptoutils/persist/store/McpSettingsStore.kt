@@ -31,8 +31,18 @@ class McpSettingsStore(private val connection: Connection) {
     }
 
     fun saveToolStates(states: Map<String, Boolean>) {
-        for ((name, enabled) in states) {
-            saveToolState(name, enabled)
+        val previousAutoCommit = connection.autoCommit
+        connection.autoCommit = false
+        try {
+            for ((name, enabled) in states) {
+                saveToolState(name, enabled)
+            }
+            connection.commit()
+        } catch (failure: Exception) {
+            connection.rollback()
+            throw failure
+        } finally {
+            connection.autoCommit = previousAutoCommit
         }
     }
 

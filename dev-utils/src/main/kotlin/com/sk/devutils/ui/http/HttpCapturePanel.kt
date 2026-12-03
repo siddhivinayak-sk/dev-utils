@@ -1,6 +1,7 @@
 package com.sk.devutils.ui.http
 
 import com.sk.devutils.i18n.Messages
+import com.sk.devutils.ui.tab.WrapLayout
 import com.sk.devutils.util.http.HttpClientSession
 import com.sk.devutils.util.http.capture.BypassList
 import com.sk.devutils.util.http.capture.CaExportFormat
@@ -44,6 +45,8 @@ class HttpCapturePanel(
     private val refreshTimer = Timer(REFRESH_MS) { onTraffic() }
 
     init {
+        notes.lineWrap = true
+        notes.wrapStyleWord = true
         bypassArea.accessibleContext.accessibleName = Messages.text("http.capture.bypass")
         val warning = JLabel("<html>" + Messages.text("http.capture.warning") + "</html>")
         val legal = JLabel("<html>" + Messages.text("http.capture.legal") + "</html>")
@@ -68,14 +71,19 @@ class HttpCapturePanel(
         stopButton.isEnabled = false
         startButton.addActionListener { start() }
         stopButton.addActionListener { stop() }
-        notes.text = InterceptionCa.trustInstructions()
+        showNotes(InterceptionCa.trustInstructions())
         refreshTimer.isRepeats = true
     }
 
     val running: Boolean get() = server?.isRunning == true
 
+    private fun showNotes(text: String) {
+        notes.text = text
+        notes.caretPosition = 0
+    }
+
     private fun row(vararg components: java.awt.Component): JPanel {
-        val panel = JPanel(FlowLayout(FlowLayout.LEFT))
+        val panel = JPanel(WrapLayout(FlowLayout.LEFT))
         components.forEach { panel.add(it) }
         return panel
     }
@@ -156,8 +164,10 @@ class HttpCapturePanel(
     private fun deleteCa() {
         val authority = ca ?: return noCa()
         if (!HttpUi.confirmBlocking(this, Messages.text("http.capture.ca.deleteConfirm"), Messages.text("http.warning.title"))) return
-        runCa { authority.delete(true) }
-        notes.text = InterceptionCa.removalInstructions()
+        runCa {
+            authority.delete(true)
+            showNotes(InterceptionCa.removalInstructions())
+        }
     }
 
     private fun exportCa() {
@@ -165,7 +175,7 @@ class HttpCapturePanel(
         val path = HttpUi.chooseSave(this, "devutils-interception-ca.pem") ?: return
         runCa {
             authority.exportCertificate(path, CaExportFormat.PEM)
-            notes.text = InterceptionCa.trustInstructions()
+            showNotes(InterceptionCa.trustInstructions())
         }
     }
 

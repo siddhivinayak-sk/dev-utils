@@ -2,6 +2,7 @@ package com.sk.devutils.ui.shell
 
 import com.formdev.flatlaf.FlatClientProperties
 import com.sk.cryptoutils.app.AppLogger
+import com.sk.cryptoutils.persist.store.NotesRepository
 import com.sk.devutils.app.MasterPasswordControl
 import com.sk.devutils.app.McpControlState
 import com.sk.devutils.app.McpControlStatus
@@ -58,6 +59,8 @@ import com.sk.devutils.ui.tab.UtilityTabFactory
 import com.sk.devutils.ui.tab.UtilityTabSettings
 import com.sk.devutils.ui.tab.UtilityTabView
 import com.sk.devutils.util.UtilityRegistry
+import com.sk.devutils.util.http.HttpClientSession
+import com.sk.devutils.util.http.capture.InterceptionCa
 import com.sk.devutils.util.spi.Utility
 import java.awt.BorderLayout
 import java.awt.Component
@@ -115,7 +118,10 @@ data class ShellServices(
     val unlockPrompts: UnlockPrompts = SwingUnlockPrompts(),
     val logDirectory: Path? = null,
     val recentUtilities: RecentUtilitiesStore =
-        RecentUtilitiesStore(sessionService, resolve = { id -> registry.replacementFor(id) ?: id })
+        RecentUtilitiesStore(sessionService, resolve = { id -> registry.replacementFor(id) ?: id }),
+    val notesRepository: NotesRepository? = null,
+    val httpSession: HttpClientSession? = null,
+    val interceptionCa: InterceptionCa? = null
 )
 
 class ShellWindow(
@@ -143,6 +149,8 @@ class ShellWindow(
         HelpActions(openUtility = ::openUtilityById, loadExample = ::loadExampleIn)
     )
 
+    private val forwarder = OutputForwarder(tabManager)
+
     private val tabFactory = UtilityTabFactory(
         executor = services.executor,
         statusBar = statusBar,
@@ -154,7 +162,15 @@ class ShellWindow(
         presets = services.presetService?.let { service ->
             PresetSupport(service, ::retitleTab, services.presetPrompts, presetSecurity)
         },
-        help = helpSupport
+        help = helpSupport,
+        panels = ShellPanels(
+            registry,
+            forwarder,
+            services.sessionService,
+            services.notesRepository,
+            services.httpSession,
+            services.interceptionCa
+        )
     )
 
     val catalogPanel = UtilityCatalogPanel(registry, services.favoritesStore, ::openUtility)
@@ -177,7 +193,6 @@ class ShellWindow(
 
     private val splitPane = JSplitPane(JSplitPane.HORIZONTAL_SPLIT, catalogPanel, tabBar)
     private val catalogToggle = JToggleButton()
-    private val forwarder = OutputForwarder(tabManager)
     private val shellActions = LinkedHashMap<String, ShellAction>()
     private val recentMenu = JMenu(MenuBarBuilder.labelFor(ShellActionIds.OPEN_RECENT, scheme))
     private val sendOutputMenu = SendOutputMenu.menu(registry, forwarder) {

@@ -41,7 +41,8 @@ class HttpResult(
     val elapsedMillis: Long,
     val attempts: Int,
     val evaluation: ResponseEvaluation,
-    val warnings: List<RequestWarning>
+    val warnings: List<RequestWarning>,
+    val tls: TlsDetails? = null
 ) {
     val reason: String get() = HttpStatusText.reason(status)
     val rawSize: Int get() = rawBody.size
@@ -222,7 +223,8 @@ class HttpRequestExecutor(
             elapsedMillis = (System.nanoTime() - started) / NANOS_PER_MILLI,
             attempts = attempt,
             evaluation = evaluation,
-            warnings = resolved.warnings()
+            warnings = resolved.warnings(),
+            tls = response.tls
         )
     }
 
@@ -293,7 +295,7 @@ class HttpRequestExecutor(
             if (download) {
                 headers["Accept-Encoding"] = "identity"
             } else if (resolved.options.decompressResponse) {
-                headers["Accept-Encoding"] = "gzip, deflate"
+                headers["Accept-Encoding"] = "gzip, deflate, br"
             }
         }
         applyAuthHeaders(auth, headers)

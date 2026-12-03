@@ -64,6 +64,19 @@ class McpSettingsStoreTest {
         }
     }
 
+    @Test
+    fun savingManyToolStatesCommitsOnceAndKeepsAutoCommit() {
+        withConnection { connection ->
+            val store = McpSettingsStore(connection)
+            val states = (1..TOOL_COUNT).associate { "tool_$it" to (it % 2 == 0) }
+            store.saveToolStates(states)
+            assertTrue(connection.autoCommit)
+            assertEquals(states, store.load().toolStates)
+            store.saveToolStates(states.mapValues { !it.value })
+            assertEquals(states.mapValues { !it.value }, store.load().toolStates)
+        }
+    }
+
     private fun withConnection(block: (Connection) -> Unit) {
         val location = StorageDirectory.locationIn(tempDirectory())
         val bootstrap = DatabaseBootstrap(appVersion = "test")
@@ -72,4 +85,8 @@ class McpSettingsStoreTest {
 
     private fun tempDirectory(): Path =
         createTempDirectory("crypto-utils-mcp-store").resolve("store")
+
+    private companion object {
+        const val TOOL_COUNT = 73
+    }
 }

@@ -6,8 +6,10 @@ import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
+import java.security.cert.X509Certificate
 import java.time.Instant
 import java.util.Locale
+import javax.net.ssl.SSLSession
 
 enum class ExchangeSource { HTTP_CLIENT, CAPTURE }
 
@@ -24,7 +26,34 @@ data class TlsDetails(
     val cipherSuite: String,
     val alpn: String? = null,
     val certificates: List<TlsCertificate> = emptyList()
-)
+) {
+    fun describe(): String = buildString {
+        appendLine("$protocol $cipherSuite ${alpn.orEmpty()}".trimEnd())
+        certificates.forEach { appendLine("${it.subject} <- ${it.issuer} (${it.notBefore} - ${it.notAfter})") }
+    }.trimEnd()
+
+    companion object {
+        private const val HEX_RADIX = 16
+
+        fun of(session: SSLSession, alpn: String?): TlsDetails {
+            val peers = runCatching { session.peerCertificates.filterIsInstance<X509Certificate>() }.getOrDefault(emptyList())
+            return TlsDetails(
+                protocol = session.protocol,
+                cipherSuite = session.cipherSuite,
+                alpn = alpn?.takeIf { it.isNotEmpty() },
+                certificates = peers.map {
+                    TlsCertificate(
+                        it.subjectX500Principal.name,
+                        it.issuerX500Principal.name,
+                        it.notBefore.toInstant().toString(),
+                        it.notAfter.toInstant().toString(),
+                        it.serialNumber.toString(HEX_RADIX)
+                    )
+                }
+            )
+        }
+    }
+}
 
 data class ExchangeTiming(
     val dnsMillis: Long? = null,
@@ -243,7 +272,7 @@ object ExchangeFactory {
             responseBody = CappedBody.of(result.body),
             durationMillis = result.elapsedMillis,
             hop = result.redirects.size,
-            tls = tls,
+            tls = tls ?: result.tls,
             timing = timing,
             encodedSize = result.rawSize.toLong(),
             decodedSize = result.decodedSize.toLong(),

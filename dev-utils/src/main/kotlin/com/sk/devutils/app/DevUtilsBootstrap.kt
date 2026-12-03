@@ -16,6 +16,7 @@ import com.sk.cryptoutils.persist.store.OpenOutcome
 import com.sk.cryptoutils.persist.store.StorageDirectory
 import com.sk.cryptoutils.persist.store.UnavailableConfigurationStore
 import com.sk.devutils.i18n.Messages
+import com.sk.devutils.persist.DbSecretVault
 import com.sk.devutils.persist.DismissedNoticeStore
 import com.sk.devutils.persist.FavoritesStore
 import com.sk.devutils.persist.PresetStore
@@ -30,6 +31,7 @@ import com.sk.devutils.ui.shell.ShellServices
 import com.sk.devutils.ui.shell.ShellWindow
 import com.sk.devutils.ui.shell.TabManager
 import com.sk.devutils.ui.shell.TabRestore
+import com.sk.devutils.util.http.capture.InterceptionCa
 import java.awt.GraphicsEnvironment
 import java.lang.reflect.InvocationTargetException
 import java.sql.Connection
@@ -49,6 +51,7 @@ class DevUtilsBootstrap(
     fun start(): ShellWindow {
         requireDisplay()
         prepareStorage()
+        StaleNativeLibraries.cleanUpInBackground()
         val context = assemble()
         try {
             return launch(context)
@@ -81,6 +84,7 @@ class DevUtilsBootstrap(
             val mcpConnection = duplicate(database.connection).also(resources::add)
             val presetConnection = duplicate(database.connection).also(resources::add)
             val notesConnection = duplicate(database.connection).also(resources::add)
+            val interceptionConnection = duplicate(database.connection).also(resources::add)
             return assembleServices(
                 StoreWiring(
                     database = database,
@@ -91,6 +95,7 @@ class DevUtilsBootstrap(
                     mcpConnection = mcpConnection,
                     presetConnection = presetConnection,
                     notesConnection = notesConnection,
+                    interceptionConnection = interceptionConnection,
                     failure = null
                 ),
                 resources
@@ -120,6 +125,7 @@ class DevUtilsBootstrap(
                     mcpConnection = null,
                     presetConnection = null,
                     notesConnection = null,
+                    interceptionConnection = null,
                     failure = cause
                 ),
                 resources
@@ -135,10 +141,13 @@ class DevUtilsBootstrap(
         val engine = ExecutionEngine(operations).also(resources::add)
         val executor = UtilityExecutor().also(resources::add)
         val protection = wiring.presetConnection?.let { connection ->
-            DbSecretProtectionService(connection, tables = listOf(SecretTable.CONFIGURATION, PRESET_SECRETS, SecretTable.NOTE))
+            DbSecretProtectionService(connection, tables = SECRET_TABLES)
         }
         val notes = wiring.notesConnection?.let { connection ->
-            protection?.let { NotesRepository(connection, it, notesReadOnlyReason(wiring.database)).also(resources::add) }
+            protection?.let { NotesRepository(connection, it, readOnlyReason(wiring.database)).also(resources::add) }
+        }
+        val interceptionCa = wiring.interceptionConnection?.let { connection ->
+            protection?.let { interceptionCa(DbSecretVault(connection, it, readOnlyReason(wiring.database))) }
         }
         val assembly = UtilityCatalogAssembly(operations, engine, notesRepository = { notes })
         val registry = assembly.assemble()
@@ -193,7 +202,10 @@ class DevUtilsBootstrap(
             presetService = presets?.first,
             presetConnection = wiring.presetConnection,
             masterPassword = presets?.second,
-            notesRepository = notes
+            notesRepository = notes,
+            httpSession = assembly.httpSession,
+            interceptionCa = interceptionCa,
+            interceptionConnection = wiring.interceptionConnection
         )
     }
 
@@ -206,6 +218,7 @@ class DevUtilsBootstrap(
         val mcpConnection: Connection?,
         val presetConnection: Connection?,
         val notesConnection: Connection?,
+        val interceptionConnection: Connection?,
         val failure: Throwable?
     )
 
@@ -223,6 +236,7 @@ class DevUtilsBootstrap(
     private fun openShell(context: DevUtilsContext, shutdown: ShutdownCoordinator, restore: TabRestore): ShellWindow {
         val shell = ShellWindow(services(context), shutdown::exitRequested)
         try {
+            StartupSplash.close()
             shell.open()
         } catch (failure: Throwable) {
             shell.dispose()
@@ -248,7 +262,10 @@ class DevUtilsBootstrap(
             mcpController = context.mcpController,
             presetService = context.presetService,
             masterPassword = context.masterPassword,
-            logDirectory = context.location.directory.resolve(LOGS_DIRECTORY)
+            logDirectory = context.location.directory.resolve(LOGS_DIRECTORY),
+            notesRepository = context.notesRepository,
+            httpSession = context.httpSession,
+            interceptionCa = context.interceptionCa
         )
 
     private fun showNotices(owner: ShellWindow, notices: List<String>) {
@@ -269,7 +286,10 @@ class DevUtilsBootstrap(
         if (GraphicsEnvironment.isHeadless()) throw StartupFailure.headless()
     }
 
-    private fun notesReadOnlyReason(database: BootstrapResult?): String? =
+    private fun interceptionCa(vault: DbSecretVault): InterceptionCa =
+        InterceptionCa(location.directory.resolve(INTERCEPTION_CA_DIRECTORY), vault)
+
+    private fun readOnlyReason(database: BootstrapResult?): String? =
         database?.takeIf { it.readOnly }?.let { "The database was written by a newer version (schema ${it.schemaVersion})" }
 
     private fun duplicate(connection: Connection): Connection =
@@ -289,6 +309,8 @@ class DevUtilsBootstrap(
     companion object {
         const val LOGS_DIRECTORY: String = "logs"
         private const val STORE_UNAVAILABLE = "UNAVAILABLE"
+        private const val INTERCEPTION_CA_DIRECTORY = "interception-ca"
         private val PRESET_SECRETS = SecretTable("utility_preset_secret")
+        private val SECRET_TABLES = listOf(SecretTable.CONFIGURATION, PRESET_SECRETS, SecretTable.NOTE, DbSecretVault.TABLE)
     }
 }

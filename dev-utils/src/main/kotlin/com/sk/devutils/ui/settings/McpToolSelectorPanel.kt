@@ -93,7 +93,7 @@ class McpToolSelectorPanel(
         center.add(accessControls())
         add(center, BorderLayout.CENTER)
         add(saveError, BorderLayout.SOUTH)
-        accessibleContext.accessibleName = Messages.text("settings.mcp.selector.title")
+        getAccessibleContext().accessibleName = Messages.text("settings.mcp.selector.title")
         wire()
         subscription = controller.addSelectionListener { state -> onEdt { render(state) } }
         render(controller.selection)
@@ -288,7 +288,8 @@ class McpToolSelectorPanel(
             applyTools(listOf(entry.name), box.isSelected)
         }
         val detail = JLabel(
-            "<html>" + escape(entry.description) + "<br><i>" + escape(badgeText(entry)) + "</i></html>"
+            "<html><body style='width:${DETAIL_WIDTH}pt'>" + escape(entry.description) +
+                "<br><i>" + escape(badgeText(entry)) + "</i></body></html>"
         )
         detail.border = BorderFactory.createEmptyBorder(0, CHECK_OFFSET, GAP, 0)
         toolList.add(rowOf(box, detail, indent))
@@ -388,6 +389,7 @@ class McpToolSelectorPanel(
         const val GAP = 8
         const val INDENT = 18
         const val CHECK_OFFSET = 24
+        const val DETAIL_WIDTH = 520
         const val SEARCH_COLUMNS = 18
         const val LIST_WIDTH = 560
         const val LIST_HEIGHT = 300

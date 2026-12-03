@@ -23,11 +23,13 @@ import com.sk.devutils.ui.settings.ThemeChoice
 import com.sk.devutils.ui.shell.WindowPlacement
 import com.sk.devutils.ui.shell.WindowState
 import com.sk.devutils.util.crypto.CryptoUtilityCatalog
+import com.sk.devutils.util.http.capture.InterceptionCaException
 import com.sk.devutils.util.spi.UtilityCategory
 import java.nio.file.Files
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertSame
@@ -250,6 +252,48 @@ class DevUtilsBootstrapIntegrationTest {
         assertFalse(Files.exists(location.databaseFile))
     }
 
+    @Test
+    fun `interception CA key is sealed by the master password and restored after a restart`() {
+        val location = newLocation()
+        DevUtilsBootstrap(location).assemble().use { context ->
+            val authority = assertNotNull(context.interceptionCa)
+            val protection = assertNotNull(context.masterPassword).protection
+            authority.generate(true)
+            assertEquals("PLAINTEXT", keyProtection(context))
+
+            protection.enable(MASTER_PASSWORD.toCharArray())
+            assertEquals("AESGCM", keyProtection(context))
+
+            protection.lock()
+            assertFailsWith<InterceptionCaException> { authority.regenerate(true) }
+            protection.unlock(MASTER_PASSWORD.toCharArray())
+            assertNotNull(authority.leafContext("localhost"))
+        }
+        DevUtilsBootstrap(location).assemble().use { restarted ->
+            val authority = assertNotNull(restarted.interceptionCa)
+            assertFailsWith<InterceptionCaException> { authority.exists() }
+
+            assertNotNull(restarted.masterPassword).protection.unlock(MASTER_PASSWORD.toCharArray())
+
+            assertTrue(authority.exists())
+            authority.delete(true)
+            assertEquals(0, keyRows(restarted))
+        }
+    }
+
+    private fun keyProtection(context: DevUtilsContext): String =
+        query(context, "SELECT protection FROM http_vault_secret")
+
+    private fun keyRows(context: DevUtilsContext): Int = query(context, "SELECT count(*) FROM http_vault_secret").toInt()
+
+    private fun query(context: DevUtilsContext, sql: String): String =
+        assertNotNull(context.database).connection.createStatement().use { statement ->
+            statement.executeQuery(sql).use { rows ->
+                rows.next()
+                rows.getString(1)
+            }
+        }
+
     private fun persistAsShellExit(context: DevUtilsContext) {
         assertTrue(context.tabManager.persist())
         assertTrue(context.sessionService.update { WindowPlacement.applyTo(it, windowState) })
@@ -259,6 +303,8 @@ class DevUtilsBootstrapIntegrationTest {
         StorageDirectory.locationIn(createTempDirectory("dev-utils-integration").resolve("store"))
 
     companion object {
+        private const val MASTER_PASSWORD = "correct horse battery"
+
         @JvmStatic
         @BeforeAll
         fun useHeadlessToolkit() {

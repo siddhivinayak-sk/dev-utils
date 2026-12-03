@@ -3,6 +3,7 @@ package com.sk.devutils.ui.settings
 import com.sk.devutils.i18n.Messages
 import com.sk.devutils.ui.shell.AppFileChooser
 import com.sk.devutils.ui.shell.DialogSupport
+import com.sk.devutils.ui.tab.WrapLayout
 import java.awt.BorderLayout
 import java.awt.Component
 import java.awt.FlowLayout
@@ -32,7 +33,7 @@ abstract class AllowListPanel(
     private val warning = JLabel(" ")
     private var updating = false
 
-    protected val buttons = JPanel(FlowLayout(FlowLayout.LEADING, GAP, 0))
+    protected val buttons = JPanel(WrapLayout(FlowLayout.LEADING, GAP, GAP / 2))
 
     init {
         border = BorderFactory.createTitledBorder(Messages.text("$keyPrefix.title"))

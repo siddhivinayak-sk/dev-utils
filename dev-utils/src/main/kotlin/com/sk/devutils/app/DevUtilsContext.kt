@@ -21,6 +21,8 @@ import com.sk.devutils.ui.shell.PresetSecretSource
 import com.sk.devutils.ui.shell.TabManager
 import com.sk.devutils.ui.shell.TabRestore
 import com.sk.devutils.util.UtilityRegistry
+import com.sk.devutils.util.http.HttpClientSession
+import com.sk.devutils.util.http.capture.InterceptionCa
 import java.sql.Connection
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.swing.SwingUtilities
@@ -50,7 +52,10 @@ class DevUtilsContext internal constructor(
     val presetService: PresetService? = null,
     private val presetConnection: Connection? = null,
     val masterPassword: MasterPasswordControl? = null,
-    val notesRepository: NotesRepository? = null
+    val notesRepository: NotesRepository? = null,
+    val httpSession: HttpClientSession? = null,
+    val interceptionCa: InterceptionCa? = null,
+    private val interceptionConnection: Connection? = null
 ) : AutoCloseable {
 
     private val closed = AtomicBoolean(false)
@@ -87,6 +92,7 @@ class DevUtilsContext internal constructor(
         quietly("notes") { notesRepository?.close() }
         quietly("presets") { presetService?.close() }
         quietly("preset-connection") { presetConnection?.close() }
+        quietly("interception-connection") { interceptionConnection?.close() }
         quietly("mcp-connection") { mcpConnection?.close() }
         quietly("session-connection") { sessionConnection?.close() }
         quietly("configuration-store") { configurationStore.close() }

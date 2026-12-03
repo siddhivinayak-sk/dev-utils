@@ -2,6 +2,7 @@ package com.sk.devutils.util.http
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.jayway.jsonpath.JsonPath
+import org.brotli.dec.BrotliInputStream
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -24,6 +25,7 @@ object ContentDecoder {
                     "", "identity" -> current
                     "gzip", "x-gzip" -> inflate(current, maxBytes) { GZIPInputStream(it) }
                     "deflate" -> inflateDeflate(current, maxBytes)
+                    "br" -> inflate(current, maxBytes) { BrotliInputStream(it) }
                     else -> return Decoded(current, contentEncoding.take(index + 1).map { it.trim() })
                 }
             }

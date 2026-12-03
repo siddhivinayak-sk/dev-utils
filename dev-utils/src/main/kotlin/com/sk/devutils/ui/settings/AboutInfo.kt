@@ -14,7 +14,10 @@ data class AboutInfo(
     val buildDate: String?,
     val javaRuntime: String,
     val operatingSystem: String,
-    val libraries: List<LibraryRow>
+    val libraries: List<LibraryRow>,
+    val author: String? = null,
+    val repositoryUrl: String? = null,
+    val issuesUrl: String? = null
 )
 
 object AboutInfoFactory {
@@ -38,12 +41,20 @@ object AboutInfoFactory {
             ),
             libraries = libraries.map { library ->
                 LibraryRow(library.name, ThirdPartyLicenses.versionOf(library), library.license, library.url)
-            }
+            },
+            author = recordedValue(VersionInfo.author),
+            repositoryUrl = recordedValue(VersionInfo.repositoryUrl),
+            issuesUrl = recordedValue(VersionInfo.issuesUrl)
         )
 
-    fun buildDate(raw: String?): String? {
+    fun recordedValue(raw: String?): String? {
         val trimmed = raw?.trim().orEmpty()
         if (trimmed.isEmpty() || trimmed.equals(UNKNOWN, ignoreCase = true) || trimmed.startsWith("\${")) return null
+        return trimmed
+    }
+
+    fun buildDate(raw: String?): String? {
+        val trimmed = recordedValue(raw) ?: return null
         return try {
             buildDateFormat.format(Instant.parse(trimmed))
         } catch (unparsed: DateTimeParseException) {
