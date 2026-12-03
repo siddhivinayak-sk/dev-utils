@@ -1,5 +1,8 @@
 package com.sk.cryptoutils.crypto.key
 
+import com.sk.cryptoutils.crypto.encoding.DecodeResult
+import com.sk.cryptoutils.crypto.encoding.EncodingCodec
+import com.sk.cryptoutils.crypto.encoding.EncodingScheme
 import com.sk.cryptoutils.crypto.provider.CryptoProviderRegistry
 import com.sk.cryptoutils.crypto.spi.KeyFormat
 import com.sk.cryptoutils.crypto.spi.KeyKind
@@ -71,10 +74,27 @@ class KeyLoader {
 
     private class InteractionNeeded(val interaction: RequiredInteraction) : RuntimeException()
 
+    private companion object {
+        const val OPENSSH_MAGIC = "openssh-key-v1"
+        const val OPENSSH_NO_CIPHER = "none"
+        const val MIN_SSH_TEXT_LENGTH = 40
+        val DER_TEXT_SCHEMES = listOf(EncodingScheme.BASE64, EncodingScheme.HEX, EncodingScheme.BASE64URL, EncodingScheme.BASE32)
+        const val MIN_DER_KEY_BYTES = 32
+        val BASE64URL_KEY_SIZES = setOf(16, 24, 32, 48, 64)
+    }
+
     fun load(source: KeySource, hints: KeyLoadHints = KeyLoadHints()): KeyLoadResult {
         val bytes = readBytes(source)
         val text = readText(source, bytes)
         val attempts = mutableListOf<FormatAttempt>()
+        if (text != null) {
+            try {
+                sshKey(text)?.let { return it }
+            } catch (failure: Exception) {
+                attempts += FormatAttempt(KeyFormat.PEM, failure.message ?: failure.javaClass.simpleName)
+                return KeyLoadResult(null, null, attempts)
+            }
+        }
         unarmoredDer(text)?.let { der ->
             try {
                 return loadDer(der, hints)
@@ -141,7 +161,7 @@ class KeyLoader {
         if (trimmed != null) {
             when {
                 isHex(trimmed) -> order.add(KeyFormat.RAW_HEX)
-                isBase64(trimmed) -> order.add(KeyFormat.RAW_BASE64)
+                isBase64(trimmed) || isBase64Url(trimmed) -> order.add(KeyFormat.RAW_BASE64)
             }
         }
         when {
@@ -156,13 +176,14 @@ class KeyLoader {
 
     private fun unarmoredDer(text: String?): ByteArray? {
         val trimmed = text?.trim() ?: return null
-        if (trimmed.isEmpty() || trimmed.contains("-----BEGIN") || trimmed.startsWith("{") || isHex(trimmed) || !isBase64(trimmed)) {
-            return null
-        }
-        val decoded = runCatching { Base64.getDecoder().decode(trimmed.filterNot { it.isWhitespace() }) }.getOrNull()
-            ?: return null
-        if (!startsWithDerSequence(decoded)) return null
-        return decoded.takeIf { runCatching { ASN1Primitive.fromByteArray(it) }.isSuccess }
+        if (trimmed.isEmpty() || trimmed.contains("-----BEGIN") || trimmed.startsWith("{")) return null
+        val compact = trimmed.filterNot { it.isWhitespace() }
+        return DER_TEXT_SCHEMES.asSequence()
+            .mapNotNull { scheme -> (EncodingCodec.decode(compact, scheme) as? DecodeResult.Success)?.bytes }
+            .firstOrNull { decoded ->
+                decoded.size >= MIN_DER_KEY_BYTES && startsWithDerSequence(decoded) &&
+                    runCatching { ASN1Primitive.fromByteArray(decoded) }.isSuccess
+            }
     }
 
     private fun hasJksMagic(bytes: ByteArray): Boolean =
@@ -187,19 +208,94 @@ class KeyLoader {
             stripped.all { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it == '+' || it == '/' || it == '=' }
     }
 
-    private fun loadPem(text: String, hints: KeyLoadHints): KeyLoadResult {
+    private fun isBase64Url(text: String): Boolean {
+        val stripped = text.filterNot { it.isWhitespace() }
+        if (stripped.isEmpty() || stripped.length % 4 == 1) return false
+        if (!stripped.all { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it == '-' || it == '_' || it == '=' }) return false
+        val decoded = runCatching { Base64.getUrlDecoder().decode(stripped) }.getOrNull() ?: return false
+        return decoded.size in BASE64URL_KEY_SIZES
+    }
+
+    private fun sshKey(text: String): KeyLoadResult? {
+        val trimmed = text.trim()
+        PemText.openSshPublicBlob(trimmed)?.let { return publicKeyResult(KeyFormat.PEM, sshPublicKey(it)) }
+        if (trimmed.contains("---- BEGIN SSH2")) {
+            val block = PemText.blocks(trimmed).firstOrNull() ?: throw IllegalArgumentException("The SSH2 key block is empty")
+            if (block.label != PemText.SSH2_PUBLIC) {
+                throw IllegalArgumentException(
+                    "${block.label} (ssh.com / Tectia format) is not supported. Convert it to OpenSSH or PKCS#8 PEM with PuTTYgen or ssh-keygen -i."
+                )
+            }
+            val blob = PemText.decodeBody(block.body) ?: throw IllegalArgumentException("The SSH2 public key body is not valid Base64")
+            return publicKeyResult(KeyFormat.PEM, sshPublicKey(blob))
+        }
+        if (PemText.hasArmor(trimmed) || trimmed.startsWith("{")) return null
+        val compact = trimmed.filterNot { it.isWhitespace() }
+        if (compact.length < MIN_SSH_TEXT_LENGTH) return null
+        val bytes = runCatching { Base64.getDecoder().decode(compact) }.getOrNull() ?: return null
+        if (bytes.startsWithAscii(OPENSSH_MAGIC)) return openSshPrivateKey(bytes)
+        return runCatching { publicKeyResult(KeyFormat.PEM, sshPublicKey(bytes)) }.getOrNull()
+    }
+
+    private fun sshPublicKey(blob: ByteArray): PublicKey {
+        val parameters = org.bouncycastle.crypto.util.OpenSSHPublicKeyUtil.parsePublicKey(blob)
+        return converter.getPublicKey(SubjectPublicKeyInfoFactory.createSubjectPublicKeyInfo(parameters))
+    }
+
+    private fun openSshPrivateKey(blob: ByteArray): KeyLoadResult {
+        val cipher = if (blob.startsWithAscii(OPENSSH_MAGIC)) openSshCipher(blob) else OPENSSH_NO_CIPHER
+        if (cipher != OPENSSH_NO_CIPHER) {
+            throw IllegalArgumentException(
+                "This OpenSSH private key is protected with a passphrase ($cipher). Remove it with " +
+                    "'ssh-keygen -p -f <file>' or export PKCS#8 with 'ssh-keygen -p -m PKCS8 -f <file>', then load it again."
+            )
+        }
+        val parameters = org.bouncycastle.crypto.util.OpenSSHPrivateKeyUtil.parsePrivateKeyBlob(blob)
+        val info = org.bouncycastle.crypto.util.PrivateKeyInfoFactory.createPrivateKeyInfo(parameters)
+        return privateKeyResult(KeyFormat.PEM, converter.getPrivateKey(info))
+    }
+
+    private fun openSshCipher(blob: ByteArray): String {
+        val offset = OPENSSH_MAGIC.length + 1
+        if (blob.size < offset + Int.SIZE_BYTES) return ""
+        val length = java.nio.ByteBuffer.wrap(blob, offset, Int.SIZE_BYTES).int
+        if (length < 0 || offset + Int.SIZE_BYTES + length > blob.size) return ""
+        return String(blob, offset + Int.SIZE_BYTES, length, StandardCharsets.US_ASCII)
+    }
+
+    private fun ByteArray.startsWithAscii(prefix: String): Boolean =
+        size > prefix.length && prefix.indices.all { this[it] == prefix[it].code.toByte() } && this[prefix.length] == 0.toByte()
+
+    private fun loadPem(text: String, hints: KeyLoadHints, relabel: Boolean = true): KeyLoadResult {
+        val blocks = PemText.keyBlocks(text)
+        blocks.firstOrNull { it.label == PemText.OPENSSH_PRIVATE }?.let { block ->
+            val blob = PemText.decodeBody(block.body) ?: throw IllegalArgumentException("The OpenSSH private key body is not valid Base64")
+            return openSshPrivateKey(blob)
+        }
+        val normalized = if (blocks.isEmpty()) text else PemText.render(blocks)
         val keyPairs = mutableListOf<java.security.KeyPair>()
         val privateKeys = mutableListOf<PrivateKey>()
         val publicKeys = mutableListOf<PublicKey>()
         val certificates = mutableListOf<ByteArray>()
-        PEMParser(StringReader(text)).use { parser ->
-            var obj = parser.readObject()
-            while (obj != null) {
-                consumePemObject(obj, hints, keyPairs, privateKeys, publicKeys, certificates)
-                obj = parser.readObject()
+        try {
+            PEMParser(StringReader(normalized)).use { parser ->
+                var obj = parser.readObject()
+                while (obj != null) {
+                    consumePemObject(obj, hints, keyPairs, privateKeys, publicKeys, certificates)
+                    obj = parser.readObject()
+                }
             }
+            return assemble(KeyFormat.PEM, keyPairs, privateKeys, publicKeys, certificates)
+        } catch (needed: InteractionNeeded) {
+            throw needed
+        } catch (failure: Exception) {
+            if (!relabel) throw failure
+            val single = blocks.singleOrNull()?.takeIf { it.headers.isEmpty() } ?: throw failure
+            val der = PemText.decodeBody(single.body) ?: throw failure
+            val relabelled = runCatching { loadDer(der, hints) }
+            relabelled.exceptionOrNull()?.let { if (it is InteractionNeeded) throw it }
+            return relabelled.getOrNull()?.takeIf { it.succeeded } ?: throw failure
         }
-        return assemble(KeyFormat.PEM, keyPairs, privateKeys, publicKeys, certificates)
     }
 
     private fun consumePemObject(
@@ -211,7 +307,11 @@ class KeyLoader {
         certificates: MutableList<ByteArray>
     ) {
         when (obj) {
-            is PEMKeyPair -> keyPairs.add(converter.getKeyPair(obj))
+            is PEMKeyPair -> if (obj.publicKeyInfo == null) {
+                privateKeys.add(converter.getPrivateKey(obj.privateKeyInfo))
+            } else {
+                keyPairs.add(converter.getKeyPair(obj))
+            }
             is PrivateKeyInfo -> privateKeys.add(converter.getPrivateKey(obj))
             is PEMEncryptedKeyPair -> {
                 val password = requirePassword(hints, KeyFormat.PEM)
@@ -225,6 +325,8 @@ class KeyLoader {
             }
             is SubjectPublicKeyInfo -> publicKeys.add(converter.getPublicKey(obj))
             is X509CertificateHolder -> certificates.add(obj.encoded)
+            is org.bouncycastle.pkcs.PKCS10CertificationRequest -> publicKeys.add(converter.getPublicKey(obj.subjectPublicKeyInfo))
+            is ASN1ObjectIdentifier, is org.bouncycastle.asn1.x9.X9ECParameters -> Unit
             is Asn1RsaPublicKey -> {
                 val info = SubjectPublicKeyInfo(
                     AlgorithmIdentifier(PKCSObjectIdentifiers.rsaEncryption, org.bouncycastle.asn1.DERNull.INSTANCE),
@@ -263,6 +365,11 @@ class KeyLoader {
             val rsa = Asn1RsaPublicKey.getInstance(ASN1Primitive.fromByteArray(bytes))
             val info = SubjectPublicKeyInfo(AlgorithmIdentifier(PKCSObjectIdentifiers.rsaEncryption, DERNull.INSTANCE), rsa)
             return publicKeyResult(KeyFormat.DER, converter.getPublicKey(info))
+        }
+        val body = Base64.getEncoder().encodeToString(bytes)
+        for (label in PemText.WRAP_LABELS - "ENCRYPTED PRIVATE KEY") {
+            val wrapped = runCatching { loadPem(PemText.render(label, body), hints, relabel = false) }.getOrNull()
+            if (wrapped != null && wrapped.succeeded) return wrapped
         }
         val encrypted = PKCS8EncryptedPrivateKeyInfo(bytes)
         val password = requirePassword(hints, KeyFormat.DER)
@@ -345,13 +452,18 @@ class KeyLoader {
         try {
             keyStore.load(ByteArrayInputStream(bytes), password)
         } catch (failure: Exception) {
-            if (password == null) {
+            val looksLikeKeystore = if (type == "JKS") hasJksMagic(bytes) else startsWithDerSequence(bytes)
+            if (password == null && looksLikeKeystore) {
                 throw InteractionNeeded(RequiredInteraction(InteractionKind.PASSWORD, format))
             }
+            if (!looksLikeKeystore) throw IllegalArgumentException("Not a $type keystore")
             throw failure
         }
         val entries = keyStore.aliases().toList()
             .filter { keyStore.isKeyEntry(it) || keyStore.isCertificateEntry(it) }
+        if (password == null && entries.any { keyStore.isKeyEntry(it) }) {
+            throw InteractionNeeded(RequiredInteraction(InteractionKind.PASSWORD, format))
+        }
         if (entries.isEmpty()) {
             throw IllegalArgumentException("Keystore contains no usable entries")
         }
@@ -398,7 +510,11 @@ class KeyLoader {
 
     private fun loadRawBase64(text: String): KeyLoadResult {
         val stripped = text.filterNot { it.isWhitespace() }
-        val bytes = Base64.getDecoder().decode(stripped)
+        val bytes = if (stripped.any { it == '-' || it == '_' }) {
+            Base64.getUrlDecoder().decode(stripped)
+        } else {
+            Base64.getDecoder().decode(stripped)
+        }
         return symmetricResult(bytes, KeyFormat.RAW_BASE64, KeyFormat.RAW_BASE64)
     }
 

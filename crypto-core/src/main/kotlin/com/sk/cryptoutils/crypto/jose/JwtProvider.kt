@@ -60,6 +60,7 @@ class JwtProvider(private val service: JwtService = JwtService()) : OperationPro
         }
         validateClockSkew(request, findings)
         validateCustomClaims(request, findings)
+        validateBody(request, findings)
         if (request.direction == OperationDirection.REVERSE && request.input.isEmpty()) {
             findings.add(ValidationFinding("input", "A serialized JWT is required to validate"))
         }
@@ -185,8 +186,19 @@ class JwtProvider(private val service: JwtService = JwtService()) : OperationPro
         notBefore = timeSpecOf(request, NBF_MODE, NBF_VALUE),
         issuedAt = timeSpecOf(request, IAT_MODE, IAT_VALUE),
         jwtId = request.parameters.textValue(JTI)?.takeIf { it.isNotBlank() },
-        customJson = request.parameters.textValue(CLAIMS)?.takeIf { it.isNotBlank() }
+        customJson = request.parameters.textValue(CLAIMS)?.takeIf { it.isNotBlank() },
+        bodyJson = bodyOf(request)
     )
+
+    private fun bodyOf(request: OperationRequest): String? =
+        String(request.input, StandardCharsets.UTF_8).takeIf { it.isNotBlank() }
+
+    private fun validateBody(request: OperationRequest, findings: MutableList<ValidationFinding>) {
+        if (request.direction != OperationDirection.FORWARD) return
+        val text = bodyOf(request) ?: return
+        runCatching { JSONObjectUtils.parse(text) }
+            .onFailure { findings.add(ValidationFinding("input", "The input must be a JSON object of claims, for example {\"sub\":\"123\"}")) }
+    }
 
     private fun audienceOf(request: OperationRequest): List<String> =
         request.parameters.textValue(AUD)

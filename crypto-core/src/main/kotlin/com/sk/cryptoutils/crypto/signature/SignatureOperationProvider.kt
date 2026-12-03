@@ -51,6 +51,7 @@ class SignatureOperationProvider : OperationProvider {
             return findings
         }
         validateKeyPresence(request, findings)
+        if (findings.isEmpty()) validateKeyType(algorithm, request, findings)
         validateSaltLength(algorithm, request, findings)
         validateEncoding(algorithm, request, findings)
         if (request.direction == OperationDirection.REVERSE && request.expectedValue == null) {
@@ -176,6 +177,47 @@ class SignatureOperationProvider : OperationProvider {
         val certificate = factory.generateCertificate(ByteArrayInputStream(encoded))
         return certificate.publicKey
     }
+
+    private fun validateKeyType(
+        algorithm: SignatureAlgorithm,
+        request: OperationRequest,
+        findings: MutableList<ValidationFinding>
+    ) {
+        val material = request.keyMaterial ?: return
+        val fits = runCatching {
+            if (request.direction == OperationDirection.FORWARD) decodePrivateKey(algorithm, material) else decodePublicKey(algorithm, material)
+        }.isSuccess
+        if (fits) return
+        val actual = actualKeyType(material) ?: return
+        if (actual.equals(algorithm.keyFactoryName, ignoreCase = true)) return
+        findings.add(
+            ValidationFinding(
+                "keyMaterial",
+                "${algorithm.displayName} needs ${article(algorithm.keyFactoryName)} ${algorithm.keyFactoryName} key, but the key is " +
+                    "${article(actual)} $actual key. Load a matching key or pick an algorithm for ${article(actual)} $actual key."
+            )
+        )
+    }
+
+    private fun actualKeyType(material: KeyMaterial): String? {
+        val converter = org.bouncycastle.openssl.jcajce.JcaPEMKeyConverter().setProvider(CryptoProviderRegistry.providerName)
+        fun private(bytes: ByteArray) = runCatching {
+            converter.getPrivateKey(org.bouncycastle.asn1.pkcs.PrivateKeyInfo.getInstance(bytes)).algorithm
+        }.getOrNull()
+        fun public(bytes: ByteArray) = runCatching {
+            converter.getPublicKey(org.bouncycastle.asn1.x509.SubjectPublicKeyInfo.getInstance(bytes)).algorithm
+        }.getOrNull()
+        val name = when (material) {
+            is KeyMaterial.PrivateOnly -> private(material.privateKey.bytes)
+            is KeyMaterial.Pair -> private(material.privateKey.bytes) ?: public(material.publicKey.encoded)
+            is KeyMaterial.PublicOnly -> public(material.publicKey.encoded)
+            is KeyMaterial.Certificate -> runCatching { publicFromCertificate(material.chain.first()).algorithm }.getOrNull()
+            else -> null
+        } ?: return null
+        return if (name == "ECDSA") "EC" else name
+    }
+
+    private fun article(word: String): String = if (word.firstOrNull()?.uppercaseChar() in VOWEL_SOUNDS) "an" else "a"
 
     private fun validateKeyPresence(
         request: OperationRequest,
@@ -319,3 +361,5 @@ class SignatureOperationProvider : OperationProvider {
             )
         }
 }
+
+private val VOWEL_SOUNDS = setOf('A', 'E', 'F', 'H', 'I', 'L', 'M', 'N', 'O', 'R', 'S', 'X')

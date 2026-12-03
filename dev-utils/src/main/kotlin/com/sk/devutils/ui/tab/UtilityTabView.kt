@@ -235,6 +235,7 @@ class UtilityTabView(
         presetBar = presets?.let { PresetBar(this, it) }
         presetBar?.addStateListener { publishSummary() }
         validationTimer.isRepeats = false
+        optionForm.sharedGroups = descriptor.sharedOptions
         tab.options = optionForm.state.values
         if (primaryInputPanel != null) inputEditor.placeholder = InputCaptionText.primaryPlaceholder(descriptor)
         secondaryEditor?.placeholder = InputCaptionText.secondaryPlaceholder(descriptor)
@@ -1345,7 +1346,11 @@ class UtilityTabView(
 
     private fun applyPreset(application: PresetApplication) {
         if (closed) return
-        optionForm.setValues(application.options)
+        val action = descriptor.actionOption
+        val current = action?.let { optionForm.state.value(it) }
+        val inUse = inputEditor.text.isNotEmpty() || optionForm.state.values != OptionValidator.resolve(descriptor.options, emptyMap())
+        val options = if (action != null && current != null && inUse) application.options + (action to current) else application.options
+        optionForm.setValues(options)
         tab.options = optionForm.state.values
         application.inputText?.let { text ->
             loadedFileName = null

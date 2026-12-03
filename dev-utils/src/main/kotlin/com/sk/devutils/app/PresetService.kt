@@ -180,8 +180,16 @@ class PresetService(
         val plan = plan(preset, preset.secrets, descriptor)
         val current = target.readFields()
         val currentOptions = OptionValidator.resolve(descriptor.options, current.options)
+        val shared = descriptor.sharedOptions.flatMap { group -> group.map { it to group } }.toMap()
         val optionsDiffer = descriptor.options.any { option ->
-            option.key !in unknownRoles && plan.options[option.key] != currentOptions[option.key]
+            val key = option.key
+            if (key in unknownRoles || key == descriptor.actionOption) return@any false
+            val saved = plan.options[key]
+            val now = currentOptions[key]
+            if (saved == now) return@any false
+            val group = shared[key] ?: return@any true
+            val savedInGroup = group.mapNotNull { plan.options[it]?.takeIf(String::isNotEmpty) }.toSet()
+            !(now != null && now in savedInGroup && (saved.isNullOrEmpty() || saved == descriptor.options.defaultOf(key)))
         }
         if (optionsDiffer) return true
         val input = plan.inputText
@@ -190,6 +198,12 @@ class PresetService(
         if (secondary != null && current.secondaryText != null && secondary != current.secondaryText) return true
         val charset = plan.charset
         return charset != null && !charset.equals(current.charset, ignoreCase = true)
+    }
+
+    private fun List<UtilityOption>.defaultOf(key: String): String? = when (val option = firstOrNull { it.key == key }) {
+        is UtilityOption.Choice -> option.default
+        is UtilityOption.TextField -> option.default
+        else -> null
     }
 
     fun <T> exclusive(block: () -> T): CompletableFuture<T> = background { store.exclusive(block) }

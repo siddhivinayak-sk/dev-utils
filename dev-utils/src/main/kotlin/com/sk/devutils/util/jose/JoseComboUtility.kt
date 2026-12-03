@@ -39,7 +39,13 @@ class JoseComboUtility(
         sensitiveInput = true,
         inputCaptions = InputCaptions.forUtility(ID),
         keywords = KEYWORDS,
-        examples = buildExamples()
+        examples = buildExamples(),
+        actionOption = MODE,
+        sharedOptions = listOf(
+            listOf(DECRYPTION_KEY, ENCRYPTION_KEY),
+            listOf(VERIFICATION_KEY, SIGNING_KEY),
+            listOf(EXPECTED_ALGORITHM, JoseComboCodec.KEY_SIGN_ALGORITHM)
+        )
     )
 
     override fun validate(request: UtilityRequest): List<UtilityFinding> {
@@ -261,7 +267,7 @@ class JoseComboUtility(
         TokenType.entries.firstOrNull { it.name == options[TOKEN_TYPE]?.trim() } ?: TokenType.AUTO
 
     private fun formatOf(options: Map<String, String>): SecretFormat =
-        SecretFormat.entries.firstOrNull { it.name == options[KEY_FORMAT]?.trim() } ?: SecretFormat.TEXT
+        SecretFormat.entries.firstOrNull { it.name == options[KEY_FORMAT]?.trim() } ?: SecretFormat.AUTO
 
     private fun intOf(options: Map<String, String>, key: String, default: Int): Int =
         options[key]?.trim()?.toIntOrNull() ?: default
@@ -360,7 +366,7 @@ class JoseComboUtility(
             secretField(DECRYPTION_KEY, UNWRAP_ONLY),
             secretField(VERIFICATION_KEY, UNWRAP_ONLY),
             UtilityOption.Choice(
-                KEY_FORMAT, label(KEY_FORMAT), SecretFormat.entries.map { it.name }, SecretFormat.TEXT.name
+                KEY_FORMAT, label(KEY_FORMAT), SecretFormat.entries.map { it.name }, SecretFormat.AUTO.name
             ),
             textField(ALLOWED_ALGORITHMS, UNWRAP_ONLY),
             textField(EXPECTED_ALGORITHM, UNWRAP_ONLY),
@@ -412,7 +418,7 @@ class JoseComboUtility(
             example(
                 "unwrap-signed",
                 EXAMPLE_TOKEN,
-                mapOf(MODE to MODE_UNWRAP, VERIFICATION_KEY to EXAMPLE_SECRET, KEY_FORMAT to SecretFormat.TEXT.name)
+                mapOf(MODE to MODE_UNWRAP, VERIFICATION_KEY to EXAMPLE_SECRET, KEY_FORMAT to SecretFormat.AUTO.name)
             ),
             example(
                 "wrap-signed",
@@ -423,7 +429,7 @@ class JoseComboUtility(
                     JoseComboCodec.KEY_SIGN_ALGORITHM to "HS256",
                     SIGNING_KEY to EXAMPLE_SECRET,
                     ADD_STANDARD_CLAIMS to TRUE,
-                    KEY_FORMAT to SecretFormat.TEXT.name
+                    KEY_FORMAT to SecretFormat.AUTO.name
                 )
             ),
             example(
@@ -437,7 +443,7 @@ class JoseComboUtility(
                     JoseComboCodec.KEY_MANAGEMENT to "dir",
                     JoseComboCodec.KEY_ENCRYPTION to "A128GCM",
                     ENCRYPTION_KEY to EXAMPLE_CEK,
-                    KEY_FORMAT to SecretFormat.TEXT.name
+                    KEY_FORMAT to SecretFormat.AUTO.name
                 )
             )
         )

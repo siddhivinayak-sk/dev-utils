@@ -21,7 +21,21 @@ object JwtSecretFormat {
         val base64 = trimmed.filterNot { it == '\r' || it == '\n' }
         val decoded = base64Bytes(base64)
         if (decoded != null && decoded * BITS_PER_BYTE >= minimumBits) return CryptoTextEncoding.BASE64
+        val urlDecoded = base64UrlBytes(base64)
+        if (urlDecoded != null && urlDecoded * BITS_PER_BYTE >= minimumBits) return CryptoTextEncoding.BASE64URL
         return CryptoTextEncoding.RAW
+    }
+
+    private fun base64UrlBytes(text: String): Int? {
+        val body = text.trimEnd(PADDING)
+        if (body.isEmpty() || body.length % BASE64_BLOCK == 1 || text.length - body.length > MAX_PADDING) return null
+        if (!body.any { it == '-' || it == '_' }) return null
+        if (!body.all { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it == '-' || it == '_' }) return null
+        return try {
+            Base64.getUrlDecoder().decode(body).size
+        } catch (invalid: IllegalArgumentException) {
+            null
+        }
     }
 
     private fun isHex(text: String): Boolean =

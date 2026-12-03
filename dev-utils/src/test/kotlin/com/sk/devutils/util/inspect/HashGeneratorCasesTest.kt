@@ -112,13 +112,15 @@ class HashGeneratorCasesTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("invalidKeyCases")
-    fun invalidKeyEncodingIsLocatedAtTheBadCharacter(case: InvalidKeyCase) {
+    fun keyInvalidInTheChosenEncodingIsReadAnotherWayWithAWarning(case: InvalidKeyCase) {
         val request = request(ABC, hmacOptions(case.key, case.encoding))
-        val finding = tool.validate(request).single()
-        assertEquals(HashGeneratorTool.KEY, finding.optionKey)
-        assertEquals(case.position, finding.position)
-        assertTrue(case.encoding in finding.reason, finding.reason)
-        assertFailsWith<IllegalArgumentException> { tool.run(request) }
+        assertEquals(emptyList(), tool.validate(request))
+        val result = tool.run(request)
+        assertTrue(text(result).isNotEmpty())
+        assertTrue(result.warnings.any { it.contains("not valid") }, result.warnings.toString())
+        val reading = com.sk.devutils.util.crypto.KeyTextReadings.of(case.key).first()
+        val direct = tool.run(request(ABC, hmacOptions(case.key, if (reading.encoding.name == "RAW") "UTF8" else reading.encoding.name)))
+        assertEquals(text(direct), text(result))
     }
 
     @Test

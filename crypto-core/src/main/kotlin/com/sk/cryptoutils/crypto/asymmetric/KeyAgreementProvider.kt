@@ -166,9 +166,10 @@ class KeyAgreementProvider : OperationProvider {
         val upper = keyAlgorithm.uppercase()
         return when (algorithm.scheme) {
             AgreementScheme.ECDH -> upper.contains("EC")
-            AgreementScheme.XDH -> upper.contains("X25519") ||
-                upper.contains("X448") ||
-                upper.contains("XDH")
+            AgreementScheme.XDH -> when {
+                upper.contains("X25519") || upper.contains("X448") -> upper.contains(algorithm.jcaName.uppercase())
+                else -> upper.contains("XDH")
+            }
         }
     }
 

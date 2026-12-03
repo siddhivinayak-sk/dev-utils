@@ -3,6 +3,7 @@ package com.sk.devutils.ui.error
 import com.sk.cryptoutils.crypto.jose.JweIntegrityFailure
 import com.sk.devutils.i18n.Messages
 import com.sk.devutils.util.crypto.CryptoIntegrityFailure
+import com.sk.devutils.util.crypto.CryptoOperationFailure
 import com.sk.devutils.util.spi.TextPosition
 import com.sk.devutils.util.spi.UtilityFinding
 import java.io.FileNotFoundException
@@ -57,7 +58,14 @@ class RemediationCatalogTest {
         val remediationKey = "error.${case.cause}.remediation"
         assertEquals(case.kind, notice.kind)
         assertEquals(case.kind, RemediationCatalog.kindOf(case.error))
-        assertEquals(Messages.text(messageKey), notice.message)
+        if (case.cause == "validation.reason") {
+            val reason = (case.error as? CryptoOperationFailure)?.reason ?: case.error.message.orEmpty()
+            assertEquals(Messages.text(messageKey, reason), notice.message)
+        } else if (case.cause == "format.parse" && !case.error.message.isNullOrBlank()) {
+            assertEquals(Messages.text("error.format.parse.reason.message", case.error.message!!), notice.message)
+        } else {
+            assertEquals(Messages.text(messageKey), notice.message)
+        }
         assertEquals(Messages.text(remediationKey), notice.remediation)
         assertNotEquals(messageKey, notice.message)
         assertNotEquals(remediationKey, notice.remediation)
@@ -251,7 +259,10 @@ class RemediationCatalogTest {
             ExceptionCase(IllegalCharsetNameException("bad name"), FailureKind.RESOURCE, "resource.charset"),
             ExceptionCase(NumberFormatException("NaN"), FailureKind.FORMAT, "format.number"),
             ExceptionCase(ParseException("bad", 0), FailureKind.FORMAT, "format.parse"),
-            ExceptionCase(IllegalArgumentException("bad"), FailureKind.VALIDATION, "validation.argument"),
+            ExceptionCase(ParseException("", 0), FailureKind.FORMAT, "format.parse"),
+            ExceptionCase(IllegalArgumentException("bad"), FailureKind.VALIDATION, "validation.reason"),
+            ExceptionCase(IllegalArgumentException(), FailureKind.VALIDATION, "validation.argument"),
+            ExceptionCase(CryptoOperationFailure("jwe", "A128KW needs a 16-byte key", null, emptyMap()), FailureKind.VALIDATION, "validation.reason"),
             ExceptionCase(IllegalStateException("odd"), FailureKind.FORMAT, "format.unrecognized")
         )
 

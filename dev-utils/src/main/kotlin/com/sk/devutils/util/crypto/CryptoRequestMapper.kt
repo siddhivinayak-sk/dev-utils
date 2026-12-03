@@ -183,7 +183,7 @@ internal class CryptoRequestMapper(
         val resolved = LinkedHashMap<String, ParameterValue>()
         for (definition in definitions) {
             val key = CryptoOptionKeys.parameterKey(definition.name)
-            val raw = request.options[key]?.takeIf { it.isNotBlank() }
+            val raw = request.options[key]?.takeIf { it.isNotBlank() }?.takeUnless { untouchedSharedDefault(definition, it) }
             val value = if (raw == null) {
                 definition.defaultValue ?: missingParameter(definition, key, findings)
             } else {
@@ -193,6 +193,33 @@ internal class CryptoRequestMapper(
         }
         return ParameterValues(resolved)
     }
+    private fun untouchedSharedDefault(definition: ParameterDefinition, raw: String): Boolean {
+        val own = definition.defaultValue ?: return false
+        val shared = sharedDefaults[definition.name] ?: return false
+        if (raw.trim() != shared || defaultText(own) == shared) return false
+        val trimmed = raw.trim()
+        val acceptable = when (definition.kind) {
+            ParameterKind.INTEGER -> trimmed.toLongOrNull()?.let { inBounds(definition, it) } ?: false
+            ParameterKind.CHOICE -> definition.choices.isEmpty() || trimmed in definition.choices
+            else -> true
+        }
+        return !acceptable
+    }
+
+    private val sharedDefaults: Map<String, String> by lazy {
+        CryptoDescriptorFactory.mergedParameters(algorithms)
+            .mapNotNull { definition -> definition.defaultValue?.let { definition.name to defaultText(it) } }
+            .toMap()
+    }
+
+    private fun defaultText(value: ParameterValue): String = when (value) {
+        is ParameterValue.Text -> value.value
+        is ParameterValue.Choice -> value.value
+        is ParameterValue.Integer -> value.value.toString()
+        is ParameterValue.Bool -> value.value.toString()
+        is ParameterValue.Bytes -> CryptoTextEncoding.HEX.encode(value.value, Charsets.US_ASCII).toString(Charsets.US_ASCII)
+    }
+
     private fun missingParameter(
         definition: ParameterDefinition,
         key: String,
@@ -219,7 +246,7 @@ internal class CryptoRequestMapper(
             ParameterKind.BOOLEAN -> trimmed.lowercase(Locale.ROOT).toBooleanStrictOrNull()?.let { ParameterValue.Bool(it) }
             ParameterKind.INTEGER -> trimmed.toLongOrNull()?.takeIf { inBounds(definition, it) }
                 ?.let { ParameterValue.Integer(it) }
-            ParameterKind.BYTES -> bytesEncoding.decode(raw, charset)
+            ParameterKind.BYTES -> keyBytes(definition, raw, bytesEncoding, charset)
                 ?.let { ParameterValue.Bytes(it, bytesEncoding.dataEncoding ?: DataEncoding.UTF_8) }
         }
         if (converted == null) {
@@ -227,6 +254,13 @@ internal class CryptoRequestMapper(
         }
         return converted
     }
+    private fun keyBytes(definition: ParameterDefinition, raw: String, encoding: CryptoTextEncoding, charset: Charset): ByteArray? {
+        val keyLike = definition.name.endsWith(KEY_PARAMETER_SUFFIX, ignoreCase = true)
+        if (!keyLike) return encoding.decode(raw, charset)
+        if (!raw.contains(PEM_MARKER)) encoding.decode(raw, charset)?.takeIf { it.firstOrNull() == DER_SEQUENCE }?.let { return it }
+        return KeyTextReadings.derCandidates(raw, charset).firstOrNull() ?: encoding.decode(raw, charset)
+    }
+
     private fun inBounds(definition: ParameterDefinition, value: Long): Boolean =
         (definition.minimum == null || value >= definition.minimum!!) &&
             (definition.maximum == null || value <= definition.maximum!!)
@@ -275,6 +309,7 @@ internal class CryptoRequestMapper(
             requirement.keyKind == KeyKind.PASSWORD && encoding == CryptoTextEncoding.AUTO ->
                 KeyMaterial.Password(SecretMaterial(text.toByteArray(request.charset), KeyFormat.RAW_BASE64))
             encoding == CryptoTextEncoding.AUTO -> loadKey(text, request.options[CryptoOptionKeys.KEY_PASSWORD], findings)
+                ?: textSecretFallback(requirement.keyKind, text, request.charset, findings)
             requirement.keyKind == KeyKind.SYMMETRIC || requirement.keyKind == KeyKind.PASSWORD ->
                 decodeSecretKey(requirement.keyKind, text, encoding, request.charset, findings)
             requirement.keyKind == KeyKind.NONE -> decodeSecretKey(KeyKind.SYMMETRIC, text, encoding, request.charset, findings)
@@ -290,13 +325,30 @@ internal class CryptoRequestMapper(
     ): KeyMaterial? {
         val bytes = encoding.decode(text, charset)
         if (bytes == null) {
-            findings += finding(CryptoOptionKeys.KEY, "The key is not valid ${encoding.name} text")
+            val fits = KEY_ENCODING_CANDIDATES.firstOrNull { it != encoding && it.decode(text, charset) != null }
+            val hint = fits?.let { " It looks like ${it.name}; set Key encoding to Automatic or ${it.name}." }.orEmpty()
+            findings += finding(CryptoOptionKeys.KEY, "The key is not valid ${encoding.name} text.$hint")
             return null
         }
         val format = if (encoding == CryptoTextEncoding.HEX) KeyFormat.RAW_HEX else KeyFormat.RAW_BASE64
         val secret = SecretMaterial(bytes, format)
         return if (keyKind == KeyKind.PASSWORD) KeyMaterial.Password(secret) else KeyMaterial.Symmetric(secret, bytes.size * BITS_PER_BYTE)
     }
+    private fun textSecretFallback(
+        keyKind: KeyKind,
+        text: String,
+        charset: Charset,
+        findings: MutableList<UtilityFinding>
+    ): KeyMaterial? {
+        if (keyKind != KeyKind.SYMMETRIC && keyKind != KeyKind.NONE) return null
+        val trimmed = text.trim()
+        if (trimmed.isEmpty() || trimmed.contains('\n') || trimmed.contains("-----BEGIN") || trimmed.startsWith("{")) return null
+        val failure = findings.lastOrNull()?.takeIf { it.optionKey == CryptoOptionKeys.KEY } ?: return null
+        findings.remove(failure)
+        val bytes = trimmed.toByteArray(charset)
+        return KeyMaterial.Symmetric(SecretMaterial(bytes, KeyFormat.RAW_BASE64), bytes.size * BITS_PER_BYTE)
+    }
+
     private fun loadKey(text: String, password: String?, findings: MutableList<UtilityFinding>): KeyMaterial? {
         val passwordChars = password?.takeIf { it.isNotEmpty() }?.toCharArray()
         val result = try {
@@ -327,5 +379,9 @@ internal class CryptoRequestMapper(
         const val INPUT_FIELD = "input"
         const val BITS_PER_BYTE = 8
         val EMPTY_BYTES = ByteArray(0)
+        const val KEY_PARAMETER_SUFFIX = "PublicKey"
+        const val PEM_MARKER = "-----BEGIN"
+        const val DER_SEQUENCE: Byte = 0x30
+        val KEY_ENCODING_CANDIDATES = KeyTextReadings.DECODED
     }
 }

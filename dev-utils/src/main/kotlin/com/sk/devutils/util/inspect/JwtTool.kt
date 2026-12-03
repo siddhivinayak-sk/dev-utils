@@ -150,6 +150,8 @@ class JwtTool(
         category = UtilityCategory.INSPECTION,
         summary = Messages.text("utility.jwt.summary"),
         inputKind = InputKind.TEXT,
+        actionOption = OPTION_MODE,
+        sharedOptions = listOf(listOf(OPTION_ALGORITHM, OPTION_EXPECTED_ALGORITHM)),
         options = listOf(
             UtilityOption.Choice(OPTION_MODE, label(OPTION_MODE), MODES, MODE_DECODE),
             UtilityOption.Choice(
@@ -306,7 +308,7 @@ class JwtTool(
             output = report.toByteArray(request.charset),
             outputSyntax = SyntaxStyle.NONE,
             details = details,
-            warnings = view.warnings,
+            warnings = (view.warnings + verified.warnings).distinct(),
             preview = PreviewModel.KeyValueTable(view.rows),
             verdict = verdict
         )

@@ -109,14 +109,21 @@ class JweService(private val converter: JwkConverter = JwkConverter()) {
 
     fun decrypt(key: KeyMaterial, request: JweDecryptRequest): JweDecryptResult {
         val trimmed = request.input.trim()
-        return if (trimmed.startsWith("{")) decryptJson(key, request, trimmed)
-        else decryptCompact(key, request, trimmed)
+        return try {
+            if (trimmed.startsWith("{")) decryptJson(key, request, trimmed)
+            else decryptCompact(key, request, trimmed)
+        } catch (error: java.text.ParseException) {
+            throw IllegalArgumentException(
+                "The input is not a JWE (five dot-separated compact segments or JSON serialization): ${error.message}",
+                error
+            )
+        }
     }
 
     private fun decryptCompact(key: KeyMaterial, request: JweDecryptRequest, input: String): JweDecryptResult {
         val jwe = JWEObject.parse(input)
         guardHeader(jwe.header, request)
-        val decrypter = decrypterFor(jwe.header.algorithm, key)
+        val decrypter = decrypterFor(jwe.header.algorithm, key, jwe.header.encryptionMethod)
         runDecrypt { jwe.decrypt(decrypter) }
         return JweDecryptResult(headerJson(jwe.header), jwe.payload.toBytes())
     }
@@ -124,7 +131,7 @@ class JweService(private val converter: JwkConverter = JwkConverter()) {
     private fun decryptJson(key: KeyMaterial, request: JweDecryptRequest, input: String): JweDecryptResult {
         val jwe = JWEObjectJSON.parse(input)
         guardHeader(jwe.header, request)
-        val decrypter = decrypterFor(jwe.header.algorithm, key)
+        val decrypter = decrypterFor(jwe.header.algorithm, key, jwe.header.encryptionMethod)
         runDecrypt { jwe.decrypt(decrypter) }
         return JweDecryptResult(headerJson(jwe.header), jwe.payload.toBytes())
     }
@@ -172,17 +179,17 @@ class JweService(private val converter: JwkConverter = JwkConverter()) {
 
     private fun encrypterFor(alg: JWEAlgorithm, key: KeyMaterial, request: JweEncryptRequest): JWEEncrypter = when {
         isRsa(alg) -> RSAEncrypter(asRsaKey(key))
-        isAesKw(alg) -> AESEncrypter(asOctetKey(key))
-        alg == JWEAlgorithm.DIR -> DirectEncrypter(asOctetKey(key))
+        isAesKw(alg) -> AESEncrypter(sizedOctetKey(alg, null, key))
+        alg == JWEAlgorithm.DIR -> DirectEncrypter(sizedOctetKey(alg, EncryptionMethod.parse(request.contentEncryption), key))
         isPbes2(alg) -> PasswordBasedEncrypter(passwordBytes(key), request.pbes2SaltLength, request.pbes2Count)
         isEcdh(alg) -> ecdhEncrypter(key)
         else -> throw IllegalArgumentException("Unsupported key management algorithm ${alg.name}")
     }
 
-    private fun decrypterFor(alg: JWEAlgorithm, key: KeyMaterial): JWEDecrypter = when {
+    private fun decrypterFor(alg: JWEAlgorithm, key: KeyMaterial, enc: EncryptionMethod? = null): JWEDecrypter = when {
         isRsa(alg) -> RSADecrypter(asRsaKey(key))
-        isAesKw(alg) -> AESDecrypter(asOctetKey(key))
-        alg == JWEAlgorithm.DIR -> DirectDecrypter(asOctetKey(key))
+        isAesKw(alg) -> AESDecrypter(sizedOctetKey(alg, null, key))
+        alg == JWEAlgorithm.DIR -> DirectDecrypter(sizedOctetKey(alg, enc, key))
         isPbes2(alg) -> PasswordBasedDecrypter(passwordBytes(key))
         isEcdh(alg) -> ecdhDecrypter(key)
         else -> throw IllegalArgumentException("Unsupported key management algorithm ${alg.name}")
@@ -205,6 +212,23 @@ class JweService(private val converter: JwkConverter = JwkConverter()) {
 
     private fun asOctetKey(key: KeyMaterial): OctetSequenceKey = converter.toJwk(key) as? OctetSequenceKey
         ?: throw IllegalArgumentException("This algorithm requires a symmetric key")
+
+    private fun sizedOctetKey(alg: JWEAlgorithm, enc: EncryptionMethod?, key: KeyMaterial): OctetSequenceKey {
+        val octet = asOctetKey(key)
+        val actualBytes = octet.toByteArray().size
+        val expectedBits = when {
+            alg == JWEAlgorithm.DIR -> enc?.cekBitLength()
+            else -> AES_KW_KEY_BITS[alg]
+        } ?: return octet
+        if (actualBytes * BITS_PER_BYTE != expectedBits) {
+            val target = if (alg == JWEAlgorithm.DIR && enc != null) "dir with ${enc.name}" else alg.name
+            throw IllegalArgumentException(
+                "$target needs a ${expectedBits / BITS_PER_BYTE}-byte ($expectedBits-bit) key, but the key is " +
+                    "$actualBytes bytes (${actualBytes * BITS_PER_BYTE} bits). Pick an algorithm that matches the key size or use a different key."
+            )
+        }
+        return octet
+    }
 
     private fun passwordBytes(key: KeyMaterial): ByteArray = when (key) {
         is KeyMaterial.Password -> key.secret.bytes
@@ -255,6 +279,17 @@ class JweService(private val converter: JwkConverter = JwkConverter()) {
             JWEAlgorithm.A128GCMKW,
             JWEAlgorithm.A192GCMKW,
             JWEAlgorithm.A256GCMKW
+        )
+
+        private const val BITS_PER_BYTE = 8
+
+        private val AES_KW_KEY_BITS = mapOf(
+            JWEAlgorithm.A128KW to 128,
+            JWEAlgorithm.A192KW to 192,
+            JWEAlgorithm.A256KW to 256,
+            JWEAlgorithm.A128GCMKW to 128,
+            JWEAlgorithm.A192GCMKW to 192,
+            JWEAlgorithm.A256GCMKW to 256
         )
 
         private val PBES2_ALGS = setOf(

@@ -33,6 +33,7 @@ import org.apache.pdfbox.pdmodel.documentinterchange.logicalstructure.PDMarkInfo
 import org.apache.pdfbox.pdmodel.graphics.color.PDOutputIntent
 import org.apache.pdfbox.pdfwriter.compress.CompressParameters
 import org.apache.xmpbox.XMPMetadata
+import org.apache.xmpbox.schema.PDFAIdentificationSchema
 import org.apache.xmpbox.xml.XmpSerializer
 import java.awt.color.ColorSpace
 import java.awt.color.ICC_Profile
@@ -418,7 +419,14 @@ class PdfARepairerTool(
         if (identify) {
             val id = xmp.createAndAddPDFAIdentificationSchema()
             id.setPart(flavour.part)
-            if (flavour.conformance.isNotEmpty()) id.setConformance(flavour.conformance.uppercase())
+            if (flavour.conformance.isNotEmpty()) {
+                val conformance = flavour.conformance.uppercase()
+                if (conformance in XMPBOX_CONFORMANCE) {
+                    id.setConformance(conformance)
+                } else {
+                    id.setTextPropertyValueAsSimple(PDFAIdentificationSchema.CONFORMANCE, conformance)
+                }
+            }
             if (flavour.part == 4) id.setRev(PDFA4_REVISION)
         }
         val out = ByteArrayOutputStream()
@@ -657,6 +665,7 @@ class PdfARepairerTool(
         const val VERDICT_PARTIAL = "partially repaired"
         const val VERDICT_NOT_REPAIRABLE = "not repairable"
         const val DEFAULT_FLAVOUR = "PDF/A-2b"
+        private val XMPBOX_CONFORMANCE = setOf("A", "B", "U")
         private const val PROGRESS_START = 5
         private const val PROGRESS_VALIDATED = 30
         private const val PROGRESS_REPAIRED = 60

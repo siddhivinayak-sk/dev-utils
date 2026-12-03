@@ -131,9 +131,9 @@ class HashGeneratorToolTest {
             HashGeneratorTool.KEY to "4a6g",
             HashGeneratorTool.KEY_ENCODING to "HEX"
         )
-        val keyFinding = tool.validate(request("abc", badKey)).single()
-        assertEquals(HashGeneratorTool.KEY, keyFinding.optionKey)
-        assertEquals(TextPosition(1, 4), keyFinding.position)
+        assertEquals(emptyList(), tool.validate(request("abc", badKey)))
+        val readAnotherWay = tool.run(request("abc", badKey))
+        assertTrue(readAnotherWay.warnings.any { "Hexadecimal" in it }, readAnotherWay.warnings.toString())
         val unknown = tool.validate(request("abc", mapOf(HashGeneratorTool.ALGORITHMS to "SHA-256,NOPE"))).single()
         assertEquals(HashGeneratorTool.ALGORITHMS, unknown.optionKey)
         assertTrue("NOPE" in unknown.reason)

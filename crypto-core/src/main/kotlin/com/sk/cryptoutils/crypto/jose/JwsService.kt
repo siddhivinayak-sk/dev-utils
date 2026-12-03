@@ -76,8 +76,15 @@ class JwsService(private val converter: JwkConverter = JwkConverter()) {
 
     fun verify(request: JwsVerifyRequest, material: KeyMaterial): JwsVerifyResult {
         val input = request.input.trim()
-        return if (input.startsWith("{")) verifyJson(request, material, input)
-        else verifyCompact(request, material, input)
+        return try {
+            if (input.startsWith("{")) verifyJson(request, material, input)
+            else verifyCompact(request, material, input)
+        } catch (error: java.text.ParseException) {
+            throw IllegalArgumentException(
+                "The input is not a signed token (JWS/JWT in compact header.payload.signature form or JSON serialization): ${error.message}",
+                error
+            )
+        }
     }
 
     private fun signCompact(header: JWSHeader, signer: JWSSigner, request: JwsSignRequest): String {
@@ -169,26 +176,54 @@ class JwsService(private val converter: JwkConverter = JwkConverter()) {
 
     private fun signerFor(algorithmId: String, material: KeyMaterial): JWSSigner =
         when (familyOf(algorithmId)) {
-            JwsFamily.HMAC -> MACSigner(symmetricBytes(material))
-            JwsFamily.RSA -> RSASSASigner(converter.toJwk(material) as RSAKey)
-            JwsFamily.EC -> ECDSASigner(converter.toJwk(material) as ECKey)
-            JwsFamily.EDWARDS -> Ed25519Signer(converter.toJwk(material) as OctetKeyPair)
+            JwsFamily.HMAC -> MACSigner(symmetricBytes(algorithmId, material))
+            JwsFamily.RSA -> RSASSASigner(typedJwk<RSAKey>(algorithmId, material, "an RSA"))
+            JwsFamily.EC -> ECDSASigner(typedJwk<ECKey>(algorithmId, material, "an EC"))
+            JwsFamily.EDWARDS -> Ed25519Signer(typedJwk<OctetKeyPair>(algorithmId, material, "an Ed25519"))
         }
 
     private fun verifierFor(algorithmId: String, material: KeyMaterial): JWSVerifier =
         when (familyOf(algorithmId)) {
-            JwsFamily.HMAC -> MACVerifier(symmetricBytes(material))
-            JwsFamily.RSA -> RSASSAVerifier(converter.toJwk(material) as RSAKey)
-            JwsFamily.EC -> ECDSAVerifier(converter.toJwk(material) as ECKey)
-            JwsFamily.EDWARDS -> Ed25519Verifier((converter.toJwk(material) as OctetKeyPair).toPublicJWK())
+            JwsFamily.HMAC -> MACVerifier(symmetricBytes(algorithmId, material))
+            JwsFamily.RSA -> RSASSAVerifier(typedJwk<RSAKey>(algorithmId, material, "an RSA"))
+            JwsFamily.EC -> ECDSAVerifier(typedJwk<ECKey>(algorithmId, material, "an EC"))
+            JwsFamily.EDWARDS -> Ed25519Verifier(typedJwk<OctetKeyPair>(algorithmId, material, "an Ed25519").toPublicJWK())
         }
 
-    private fun symmetricBytes(material: KeyMaterial): ByteArray =
-        (material as? KeyMaterial.Symmetric)?.secret?.bytes
-            ?: throw IllegalArgumentException("HMAC requires a symmetric key")
+    private inline fun <reified T> typedJwk(algorithmId: String, material: KeyMaterial, kind: String): T {
+        val jwk = runCatching { converter.toJwk(material) }.getOrNull()
+        return jwk as? T ?: throw IllegalArgumentException(
+            "$algorithmId needs $kind key, but the key is ${describe(material)}. Load $kind key (PEM or JWK) or pick an algorithm that matches the key."
+        )
+    }
+
+    private fun describe(material: KeyMaterial): String = when (material) {
+        is KeyMaterial.Symmetric, is KeyMaterial.Password -> "a shared secret"
+        else -> when (val jwk = runCatching { converter.toJwk(material) }.getOrNull()) {
+            is RSAKey -> "an RSA key"
+            is ECKey -> "an EC key"
+            is OctetKeyPair -> "an ${jwk.curve.name} key"
+            else -> "of another type"
+        }
+    }
+
+    private fun symmetricBytes(algorithmId: String, material: KeyMaterial): ByteArray {
+        val bytes = (material as? KeyMaterial.Symmetric)?.secret?.bytes
+            ?: throw IllegalArgumentException("$algorithmId needs a shared secret, but the key is ${describe(material)}")
+        val minimumBits = HMAC_MIN_BITS[algorithmId]
+        if (minimumBits != null && bytes.size * BITS_PER_BYTE < minimumBits) {
+            throw IllegalArgumentException(
+                "$algorithmId needs a secret of at least ${minimumBits / BITS_PER_BYTE} bytes ($minimumBits bits), " +
+                    "but the key is ${bytes.size} bytes (${bytes.size * BITS_PER_BYTE} bits)"
+            )
+        }
+        return bytes
+    }
 
     companion object {
         const val B64_PARAM = "b64"
+        private const val BITS_PER_BYTE = 8
+        private val HMAC_MIN_BITS = mapOf("HS256" to 256, "HS384" to 384, "HS512" to 512)
 
         fun familyOf(algorithmId: String): JwsFamily = when {
             algorithmId.startsWith("HS") -> JwsFamily.HMAC

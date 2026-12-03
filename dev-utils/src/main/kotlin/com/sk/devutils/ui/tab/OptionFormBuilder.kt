@@ -149,10 +149,63 @@ class OptionForm internal constructor(val state: OptionFormState) : JPanel(GridB
         return AutoCloseable { changeListeners.remove(listener) }
     }
 
+    var sharedGroups: List<List<String>> = emptyList()
+
     fun setValues(values: Map<String, String>) {
         state.replaceAll(values)
+        fillSharedFromGroup(values)
         syncControls()
         refreshFindings()
+    }
+
+    private fun fillSharedFromGroup(given: Map<String, String>) {
+        for (group in sharedGroups) {
+            val source = group.firstOrNull { !given[it].isNullOrEmpty() } ?: continue
+            val value = given.getValue(source)
+            group.filter { it != source && given[it].isNullOrEmpty() && accepts(it, value) }.forEach { state.update(it, value) }
+        }
+    }
+
+    private fun mirrorShared(key: String, old: String?, value: String): List<String> {
+        val changed = mutableListOf<String>()
+        val visible = state.visibleKeys()
+        for (group in sharedGroups.filter { key in it }) {
+            for (member in group) {
+                if (member == key || member in visible || value.isEmpty() || !accepts(member, value)) continue
+                val current = state.value(member).orEmpty()
+                val untouched = current.isEmpty() || current == old || current == defaultOf(member)
+                if (untouched && !losesPrivateKey(current, value) && state.update(member, value)) {
+                    bindings[member]?.let { syncBinding(it) }
+                    changed += member
+                }
+            }
+        }
+        return changed
+    }
+
+    private fun losesPrivateKey(current: String, value: String): Boolean =
+        PRIVATE_PEM.containsMatchIn(current) && !PRIVATE_PEM.containsMatchIn(value)
+
+    private fun accepts(key: String, value: String): Boolean = when (val option = state.options.firstOrNull { it.key == key }) {
+        null -> false
+        is UtilityOption.Choice -> value in option.values
+        is UtilityOption.TextField -> true
+        else -> false
+    }
+
+    private fun defaultOf(key: String): String? = when (val option = state.options.firstOrNull { it.key == key }) {
+        is UtilityOption.Choice -> option.default
+        is UtilityOption.TextField -> option.default
+        else -> null
+    }
+
+    private fun syncBinding(binding: ControlBinding) {
+        syncing = true
+        try {
+            binding.write(state.value(binding.option.key).orEmpty())
+        } finally {
+            syncing = false
+        }
     }
 
     fun resetToDefaults() {
@@ -188,9 +241,11 @@ class OptionForm internal constructor(val state: OptionFormState) : JPanel(GridB
 
     internal fun controlChanged(key: String, value: String) {
         if (syncing) return
+        val old = state.value(key)
         if (!state.update(key, value)) return
+        val mirrored = mirrorShared(key, old, value)
         refreshFindings()
-        changeListeners.forEach { it(key) }
+        (listOf(key) + mirrored).forEach { changed -> changeListeners.forEach { it(changed) } }
     }
 
     private fun syncControls() {
@@ -256,6 +311,7 @@ class OptionForm internal constructor(val state: OptionFormState) : JPanel(GridB
         }
 
         private const val CELL_GAP = 3
+        private val PRIVATE_PEM = Regex("-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----|\"d\"\\s*:")
         private const val SCROLL_UNIT = 16
         const val MIN_FIELD_WIDTH = 120
     }

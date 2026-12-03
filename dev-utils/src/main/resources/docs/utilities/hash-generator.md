@@ -39,9 +39,9 @@ Values: the secret key text. Default: empty. Shown: when HMAC is on.
 The key is not saved with the session. An empty key produces a warning.
 
 ### HMAC key encoding
-Values: UTF-8 text, Hexadecimal, Base64. Default: UTF-8 text. Shown: when HMAC is on.
+Values: UTF-8 text, Hexadecimal, Base64, Base64URL, Base32. Default: UTF-8 text. Shown: when HMAC is on.
 
-How the key text is turned into bytes. A key that is not valid in the chosen encoding is reported with its position.
+How the key text is turned into bytes. A key that is not valid in the chosen encoding is read in the first encoding it is valid in (hexadecimal, Base64URL, Base64, Base32, or else as text), and a warning names the encoding used.
 
 ### Representation
 Values: Hex (lowercase), Hex (uppercase), Base64. Default: Hex (lowercase). Shown: always.

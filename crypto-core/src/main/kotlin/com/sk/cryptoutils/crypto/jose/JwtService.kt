@@ -26,7 +26,8 @@ data class JwtClaims(
     val notBefore: JwtTimeSpec? = null,
     val issuedAt: JwtTimeSpec? = null,
     val jwtId: String? = null,
-    val customJson: String? = null
+    val customJson: String? = null,
+    val bodyJson: String? = null
 )
 
 data class JwtCreateRequest(
@@ -278,6 +279,7 @@ class JwtService(
 
     private fun buildClaims(claims: JwtClaims, now: Long): JWTClaimsSet {
         val builder = JWTClaimsSet.Builder()
+        applyCustomClaims(builder, claims.bodyJson)
         claims.issuer?.takeIf { it.isNotBlank() }?.let { builder.issuer(it) }
         claims.subject?.takeIf { it.isNotBlank() }?.let { builder.subject(it) }
         if (claims.audience.isNotEmpty()) builder.audience(claims.audience)

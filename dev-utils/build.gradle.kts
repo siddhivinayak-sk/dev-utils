@@ -74,6 +74,7 @@ tasks.test {
         systemProperty("devutils.uiTests", enabled)
         systemProperty("devutils.uiOutput", rootProject.layout.buildDirectory.dir("verification/ui").get().asFile.absolutePath)
         systemProperty("java.awt.headless", "false")
+        providers.gradleProperty("uiOnly").orNull?.let { systemProperty("devutils.uiOnly", it) }
     }
     finalizedBy(tasks.jacocoTestReport)
 }

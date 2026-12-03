@@ -67,7 +67,7 @@ data class UnwrapOptions(
     val tokenType: TokenType = TokenType.AUTO,
     val decryptionKey: String = "",
     val verificationKey: String = "",
-    val keyFormat: SecretFormat = SecretFormat.TEXT,
+    val keyFormat: SecretFormat = SecretFormat.AUTO,
     val allowedAlgorithms: List<String> = emptyList(),
     val expectedAlgorithm: String = "",
     val expectedIssuer: String = "",
@@ -84,7 +84,7 @@ data class WrapOptions(
     val keyManagement: String = "RSA-OAEP-256",
     val contentEncryption: String = "A256GCM",
     val encryptionKey: String = "",
-    val keyFormat: SecretFormat = SecretFormat.TEXT,
+    val keyFormat: SecretFormat = SecretFormat.AUTO,
     val addStandardClaims: Boolean = false,
     val lifetimeSeconds: Long = JoseComboCodec.DEFAULT_LIFETIME_SECONDS,
     val jwsHeaders: String = "",
@@ -481,9 +481,29 @@ class JoseComboCodec(
         if (key == null) {
             throw JoseStageFailure(JoseComboFindings.STAGE_DECRYPTION, JoseComboFindings.text("error.noDecryptionKey"))
         }
+        val failures = ArrayList<JoseStageFailure>()
+        for (variant in key.variants()) {
+            try {
+                return decryptWith(parts, algorithm, encryption, variant, options)
+            } catch (failure: JoseStageFailure) {
+                failures += failure
+            }
+        }
+        throw failures.firstOrNull { it.cause !is KeySizeMismatch } ?: failures.first()
+    }
+
+    private class KeySizeMismatch : RuntimeException()
+
+    private fun decryptWith(
+        parts: JweParts,
+        algorithm: String,
+        encryption: String,
+        key: JoseKey,
+        options: UnwrapOptions
+    ): ByteArray {
         val kid = parts.header["kid"] as? String
         try {
-            val decrypter = decrypterFor(algorithm, key, kid)
+            val decrypter = decrypterFor(algorithm, encryption, key, kid)
             val supported = JWEAlgorithm.parse(algorithm) in decrypter.supportedJWEAlgorithms() &&
                 EncryptionMethod.parse(encryption) in decrypter.supportedEncryptionMethods()
             if (!supported) {
@@ -514,12 +534,32 @@ class JoseComboCodec(
         }
     }
 
-    private fun decrypterFor(algorithm: String, key: JoseKey, kid: String?): JWEDecrypter {
+    private fun sizedSecret(algorithm: String, encryption: String, key: JoseKey, kid: String?, stage: String): ByteArray {
         val parsed = JWEAlgorithm.parse(algorithm)
+        val expected = when {
+            parsed in AES_KEY_WRAP_ALGORITHMS -> AES_KEY_BYTES[algorithm]
+            parsed == JWEAlgorithm.DIR -> CEK_BYTES[encryption]
+            else -> null
+        }
+        val bytes = key.secretBytes(kid, expected)
+        if (expected != null && bytes.size != expected) {
+            val target = if (parsed == JWEAlgorithm.DIR) "$algorithm with $encryption" else algorithm
+            throw JoseStageFailure(
+                stage,
+                JoseComboFindings.text("error.keyLength", target, expected, bytes.size) + keys.formatHint(key) { it == expected },
+                cause = KeySizeMismatch()
+            )
+        }
+        return bytes
+    }
+
+    private fun decrypterFor(algorithm: String, encryption: String, key: JoseKey, kid: String?): JWEDecrypter {
+        val parsed = JWEAlgorithm.parse(algorithm)
+        val stage = JoseComboFindings.STAGE_DECRYPTION
         return when {
             parsed in RSA_ALGORITHMS -> RSADecrypter(jwkOf<RSAKey>(key, kid, algorithm))
-            parsed in AES_KEY_WRAP_ALGORITHMS -> AESDecrypter(key.secretBytes(kid))
-            parsed == JWEAlgorithm.DIR -> DirectDecrypter(SecretKeySpec(key.secretBytes(kid), AES))
+            parsed in AES_KEY_WRAP_ALGORITHMS -> AESDecrypter(sizedSecret(algorithm, encryption, key, kid, stage))
+            parsed == JWEAlgorithm.DIR -> DirectDecrypter(SecretKeySpec(sizedSecret(algorithm, encryption, key, kid, stage), AES))
             parsed in PBES2_ALGORITHMS -> PasswordBasedDecrypter(key.secretBytes(kid))
             parsed in ECDH_ALGORITHMS -> when (val jwk = if (key.secret == null) key.select(kid) else null) {
                 is ECKey -> ECDHDecrypter(jwk)
@@ -628,14 +668,24 @@ class JoseComboCodec(
                 rejectWith(finding)
             }
             if (algorithm !in allowed) rejectWith(JoseComboFindings.algorithmNotAllowed(algorithm, allowed))
-            val verifier: JWSVerifier = when (family) {
-                JwsFamily.HMAC -> MACVerifier(key.secretBytes(kid))
-                JwsFamily.RSA -> RSASSAVerifier(jwk as RSAKey)
-                JwsFamily.EC -> ECDSAVerifier(jwk as ECKey)
-                JwsFamily.EDWARDS -> Ed25519Verifier((jwk as OctetKeyPair).toPublicJWK())
+            val verifiers: List<() -> JWSVerifier> = when (family) {
+                JwsFamily.HMAC -> key.hmacCandidates(kid, HMAC_MINIMUM_BYTES[algorithm] ?: 0).map { bytes -> { MACVerifier(bytes) } }
+                JwsFamily.RSA -> listOf { RSASSAVerifier(jwk as RSAKey) }
+                JwsFamily.EC -> listOf { ECDSAVerifier(jwk as ECKey) }
+                JwsFamily.EDWARDS -> listOf { Ed25519Verifier((jwk as OctetKeyPair).toPublicJWK()) }
             }
             val input = "${parts[0]}.${parts[1]}".toByteArray(Charsets.US_ASCII)
-            val valid = verifier.verify(JWSHeader.parse(Base64URL(parts[0])), input, Base64URL(parts[2]))
+            val header = JWSHeader.parse(Base64URL(parts[0]))
+            var lastError: Exception? = null
+            val valid = verifiers.any { create ->
+                try {
+                    create().verify(header, input, Base64URL(parts[2]))
+                } catch (failure: Exception) {
+                    lastError = failure
+                    false
+                }
+            }
+            if (!valid && lastError != null && verifiers.size == 1) throw lastError!!
             if (!valid) {
                 throw JoseStageFailure(
                     JoseComboFindings.STAGE_VERIFICATION,
@@ -761,9 +811,12 @@ class JoseComboCodec(
         }
         if (family == JwsFamily.HMAC) {
             val minimum = HMAC_MINIMUM_BYTES.getValue(algorithm)
-            val actual = key.secretBytes(header["kid"] as? String).size
+            val actual = key.hmacCandidates(header["kid"] as? String, minimum).first().size
             if (actual < minimum) {
-                throw JoseProblem(KEY_SIGNING, JoseComboFindings.text("error.hmacKeyShort", algorithm, minimum, actual))
+                throw JoseProblem(
+                    KEY_SIGNING,
+                    JoseComboFindings.text("error.hmacKeyShort", algorithm, minimum, actual) + keys.formatHint(key) { it >= minimum }
+                )
             }
         } else if (jwk != null && !jwk.isPrivate) {
             throw JoseProblem(KEY_SIGNING, JoseComboFindings.text("error.privateKeyRequired", algorithm))
@@ -816,11 +869,12 @@ class JoseComboCodec(
                     parsed == JWEAlgorithm.DIR -> CEK_BYTES[encryption]
                     else -> null
                 }
-                val actual = key.secretBytes(kid).size
+                val actual = key.secretBytes(kid, expected).size
                 if (expected != null && expected != actual) {
                     throw JoseProblem(
                         KEY_ENCRYPTION_KEY,
-                        JoseComboFindings.text("error.keyLength", algorithm, expected, actual)
+                        JoseComboFindings.text("error.keyLength", algorithm, expected, actual) +
+                            keys.formatHint(key) { it == expected }
                     )
                 }
             }
@@ -874,7 +928,7 @@ class JoseComboCodec(
             val header = JWSHeader.parse(plan.header)
             val kid = plan.header["kid"] as? String
             val signer = when (JwsService.familyOf(plan.algorithm)) {
-                JwsFamily.HMAC -> MACSigner(plan.key.secretBytes(kid))
+                JwsFamily.HMAC -> MACSigner(plan.key.hmacCandidates(kid, HMAC_MINIMUM_BYTES[plan.algorithm] ?: 0).first())
                 JwsFamily.RSA -> RSASSASigner(plan.jwk as RSAKey)
                 JwsFamily.EC -> ECDSASigner(plan.jwk as ECKey)
                 JwsFamily.EDWARDS -> Ed25519Signer(plan.jwk as OctetKeyPair)
@@ -911,9 +965,11 @@ class JoseComboCodec(
         val kid = plan.header["kid"] as? String
         return when {
             parsed in RSA_ALGORITHMS -> RSAEncrypter(plan.jwk as RSAKey)
-            parsed in AES_KEY_WRAP_ALGORITHMS -> AESEncrypter(plan.key.secretBytes(kid))
-            parsed == JWEAlgorithm.DIR -> DirectEncrypter(SecretKeySpec(plan.key.secretBytes(kid), AES))
-            parsed in PBES2_ALGORITHMS -> PasswordBasedEncrypter(plan.key.secretBytes(kid), PBES2_SALT_BYTES, plan.p2c)
+            parsed in AES_KEY_WRAP_ALGORITHMS ->
+                AESEncrypter(sizedSecret(plan.algorithm, plan.encryption, plan.key, kid, JoseComboFindings.STAGE_ENCRYPTION))
+            parsed == JWEAlgorithm.DIR ->
+                DirectEncrypter(SecretKeySpec(sizedSecret(plan.algorithm, plan.encryption, plan.key, kid, JoseComboFindings.STAGE_ENCRYPTION), AES))
+            parsed in PBES2_ALGORITHMS -> PasswordBasedEncrypter(plan.key.passwordBytes(kid), PBES2_SALT_BYTES, plan.p2c)
             else -> when (val jwk = plan.jwk) {
                 is ECKey -> ECDHEncrypter(jwk)
                 is OctetKeyPair -> X25519Encrypter(jwk)

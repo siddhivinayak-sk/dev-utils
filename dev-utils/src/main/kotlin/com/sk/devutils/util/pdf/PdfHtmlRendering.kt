@@ -36,6 +36,10 @@ object PdfHtmlRendering {
     private val markdownParser: Parser = Parser.builder(markdownOptions).build()
     private val markdownRenderer: HtmlRenderer = HtmlRenderer.builder(markdownOptions).build()
 
+    init {
+        com.openhtmltopdf.util.XRLog.setLoggingEnabled(false)
+    }
+
     fun markdownToHtml(markdown: String): String = markdownRenderer.render(markdownParser.parse(markdown))
 
     fun render(

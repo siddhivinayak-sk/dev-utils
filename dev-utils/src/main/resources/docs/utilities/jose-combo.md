@@ -10,7 +10,7 @@ Use Unwrap to read an identity-provider token that is encrypted and signed witho
 4. Set the optional checks (Unwrap) or header fields (Wrap). Only the options that apply to the chosen Mode and output are shown.
 5. Press Run. Read the verdict and the findings in Details, and the result in Output and Preview.
 ### Keys
-Keys can be PEM (public, private or certificate), a JWK, a JWKS, or a shared secret. A shared secret is read according to Shared secret format. When a JWKS is supplied, the key is chosen by the `kid` header of the token. Shared secrets, passwords and private keys are secret options: they are masked, kept out of saved sessions, and stored only in presets, with the protection of the master password if you enabled it.
+Keys can be PEM (public, private or certificate), a JWK, a JWKS, or a shared secret. A shared secret is read according to Shared secret format; with Automatic (the default) every reading is tried. A PEM body pasted without its `-----BEGIN …-----` and `-----END …-----` lines, a block missing its footer, or a block pasted on one line is recognised by trying each standard header (PRIVATE KEY, RSA PRIVATE KEY, EC PRIVATE KEY, DSA PRIVATE KEY, PUBLIC KEY, RSA PUBLIC KEY, CERTIFICATE, CERTIFICATE REQUEST). OpenSSH private keys, `ssh-ed25519 AAAA…` public keys and SSH2 public keys are also accepted. The keys entered for Unwrap (decryption and verification key) are carried over to Wrap (encryption and signing key) and back, so switching Mode keeps them; a private key is never replaced by a public key. A preset applied to a tab that is in use keeps the current Mode, so one preset serves both Wrap and Unwrap. When a JWKS is supplied, the key is chosen by the `kid` header of the token. Shared secrets, passwords and private keys are secret options: they are masked, kept out of saved sessions, and stored only in presets, with the protection of the master password if you enabled it.
 ### Unwrap and the safety findings
 Unwrap never trusts a token only because it decoded. A signature is reported as Verified, Not verified (no verification key), Verification failed, Unsigned (`alg` is `none`), or Not signed (encrypted only). Claims that are shown without a verified signature are marked as for inspection only. The following situations are reported as findings:
 - The header `alg` is `none`. The token is unsigned and untrusted and is never marked as verified.
@@ -43,7 +43,9 @@ Required for a JWE. The key is chosen by `kid` when you supply a JWKS.
 Values: PEM public key, JWK, JWKS or shared secret. Default: empty. Shown: when Mode is Unwrap. Secret.
 With no key, the token is only decoded and the signature is shown as Not verified.
 ### Shared secret format
-Values: Text, Base64, Base64URL, Hexadecimal. Default: Text. Shown: always.
+Values: Automatic, Text, Base64, Base64URL, Hexadecimal, Base32. Default: Automatic. Shown: always.
+
+Automatic tries every reading of the secret: hexadecimal, Base64URL, Base64 and Base32 when they decode to a usual key size, and the text itself. It uses the reading that fits the algorithm (for example the 32 bytes that `dir` with A128CBC-HS256 needs) and, when decrypting or verifying, the reading that works. A chosen format is tried first; if the secret does not work that way, the other readings are tried before an error is shown.
 How a shared secret is read in every key field. It has no effect on PEM and JWK input.
 ### Allowed signature algorithms (comma-separated)
 Values: a comma-separated list of HS256, HS384, HS512, RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512, ES256K and EdDSA. Default: empty, which means the algorithms that match the type of the key. Shown: when Mode is Unwrap.
@@ -102,7 +104,7 @@ The verdict is valid only when the signature is verified and every check passed.
 Copy Output copies the claims or the token. Save Output writes it to a file. Use as Input moves the output into the Input editor, which lets you unwrap a token that Wrap just created. Send Output To passes it on, for example to the JWT Builder and Decoder. Keys are not kept in saved sessions.
 ## Examples
 ### Unwrap a signed JWT
-Input: a compact JWT signed with HS256 · Options: Mode = Unwrap, Verification key = the shared secret, Shared secret format = Text
+Input: a compact JWT signed with HS256 · Options: Mode = Unwrap, Verification key = the shared secret, Shared secret format = Automatic
 Output: the claims as JSON, with the signature Verified and the time checks in Details.
 [Try this example](devutils:example/unwrap-signed)
 ### Wrap a body into a signed JWT

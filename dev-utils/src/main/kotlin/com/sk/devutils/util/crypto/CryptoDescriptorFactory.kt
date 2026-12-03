@@ -28,7 +28,8 @@ internal object CryptoDescriptorFactory {
             syntaxStyle = tool.textSyntax,
             isSecurityTool = tool.securityTool,
             sensitiveInput = tool.sensitiveInput,
-            listed = tool.listed
+            listed = tool.listed,
+            actionOption = CryptoOptionKeys.DIRECTION.takeIf { algorithms.any { it.supportsDirection } }
         )
     fun defaultAlgorithm(tool: CryptoToolSpec, algorithms: List<AlgorithmDescriptor>): AlgorithmDescriptor =
         algorithms.firstOrNull { it.id == tool.preferredAlgorithmId }
@@ -52,6 +53,11 @@ internal object CryptoDescriptorFactory {
     }
     fun usesKey(algorithm: AlgorithmDescriptor): Boolean =
         algorithm.keyRequirement.keyKind != KeyKind.NONE || algorithm.keyRequirement.keyRequired
+    fun isKeyed(algorithms: List<AlgorithmDescriptor>, requestedId: String?): Boolean {
+        val algorithm = algorithms.firstOrNull { it.id == requestedId?.trim() } ?: algorithms.firstOrNull() ?: return false
+        val kind = algorithm.keyRequirement.keyKind
+        return usesKey(algorithm) && (kind in SECRET_KEY_KINDS || kind == KeyKind.NONE)
+    }
     fun usesKeyPassword(algorithm: AlgorithmDescriptor): Boolean =
         usesKey(algorithm) && algorithm.keyRequirement.keyKind !in SECRET_KEY_KINDS
     fun definesParameter(algorithm: AlgorithmDescriptor, name: String, kind: ParameterKind? = null): Boolean =

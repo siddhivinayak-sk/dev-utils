@@ -7,6 +7,7 @@ import com.sk.cryptoutils.crypto.key.KeyLoader
 import com.sk.cryptoutils.crypto.spi.AlgorithmDescriptor
 import com.sk.cryptoutils.crypto.spi.CancellationToken
 import com.sk.cryptoutils.crypto.spi.OperationDirection
+import com.sk.devutils.i18n.Messages
 import com.sk.devutils.util.spi.Utility
 import com.sk.devutils.util.spi.UtilityDescriptor
 import com.sk.devutils.util.spi.UtilityFinding
@@ -26,14 +27,49 @@ class CryptoOperationUtility(
     }
     private val mapper = CryptoRequestMapper(tool, algorithms, keyLoader)
     override val descriptor: UtilityDescriptor = CryptoDescriptorFactory.describe(tool, algorithms)
-    override fun validate(request: UtilityRequest): List<UtilityFinding> =
+    override fun validate(request: UtilityRequest): List<UtilityFinding> {
+        val findings = validateOnce(request)
+        if (findings.none { it.optionKey in KEY_OPTIONS }) return findings
+        val fits = alternativeKeyRequests(request).any { candidate -> validateOnce(candidate).none { it.optionKey in KEY_OPTIONS } }
+        return if (fits) findings.filterNot { it.optionKey in KEY_OPTIONS } else findings
+    }
+
+    private fun validateOnce(request: UtilityRequest): List<UtilityFinding> =
         when (val mapping = mapper.map(request)) {
             is CryptoMapping.Invalid -> mapping.findings
             is CryptoMapping.Mapped -> registry.providerFor(mapping.algorithm.id)
                 .validate(mapping.operation)
                 .map(mapper::toFinding)
         }
+
     override fun run(request: UtilityRequest): UtilityResult {
+        val first = runCatching { runOnce(request) }
+        val firstResult = first.getOrNull()
+        if (firstResult != null && firstResult.verdict?.valid != false) return firstResult
+        val failure = first.exceptionOrNull()
+        if (failure is CryptoOperationCancelled) throw failure
+        for (candidate in alternativeKeyRequests(request)) {
+            val result = runCatching { runOnce(candidate) }
+            result.exceptionOrNull()?.let { if (it is CryptoOperationCancelled) throw it }
+            val value = result.getOrNull() ?: continue
+            if (value.verdict?.valid == false) continue
+            val used = candidate.options[CryptoOptionKeys.KEY_ENCODING].orEmpty()
+            val note = Messages.text("crypto.key.readAs", Messages.text("${CryptoDescriptorFactory.ENCODING_LABEL_PREFIX}.$used"))
+            return value.copy(warnings = value.warnings + note)
+        }
+        return firstResult ?: throw failure!!
+    }
+
+    private fun alternativeKeyRequests(request: UtilityRequest): List<UtilityRequest> {
+        val key = request.options[CryptoOptionKeys.KEY]?.trim().orEmpty()
+        if (key.isEmpty() || key.contains('\n') || key.contains("-----BEGIN") || key.startsWith("{")) return emptyList()
+        if (!CryptoDescriptorFactory.isKeyed(algorithms, request.options[CryptoOptionKeys.ALGORITHM])) return emptyList()
+        val current = request.options[CryptoOptionKeys.KEY_ENCODING]?.trim()?.ifEmpty { null } ?: CryptoTextEncoding.AUTO.name
+        return KEY_READINGS.filter { it.name != current && it.decode(key, request.charset)?.isNotEmpty() == true }
+            .map { encoding -> request.copy(options = request.options + (CryptoOptionKeys.KEY_ENCODING to encoding.name)) }
+    }
+
+    private fun runOnce(request: UtilityRequest): UtilityResult {
         val mapped = when (val mapping = mapper.map(request)) {
             is CryptoMapping.Invalid -> throw IllegalArgumentException(mapping.findings.joinToString("; ") { it.reason })
             is CryptoMapping.Mapped -> mapping
@@ -71,6 +107,8 @@ class CryptoOperationUtility(
     }
     private companion object {
         const val POLL_INTERVAL_MILLIS = 25L
+        val KEY_OPTIONS = setOf(CryptoOptionKeys.KEY, CryptoOptionKeys.KEY_ENCODING)
+        val KEY_READINGS = listOf(CryptoTextEncoding.RAW) + KeyTextReadings.DECODED
         val defaultKeyLoader: () -> KeyLoader = { KeyLoader() }
     }
 }

@@ -28,6 +28,37 @@ class JoseComboErrorHandlingTest {
     private fun b64(text: String): String = Base64.getUrlEncoder().withoutPadding().encodeToString(text.toByteArray())
 
     @Test
+    fun `automatic secret format decodes a base64url dir key to the length the content encryption needs`() {
+        val key = "Vc89HYnJGB9vAL4dU0xuCHlqqcO_iBkcJ9hw9asbOb6"
+        for (encryption in listOf("A128CBC-HS256", "A256GCM")) {
+            val wrapOptions = mapOf(
+                JoseComboUtility.WRAP_OUTPUT to "JWE",
+                JoseComboCodec.KEY_MANAGEMENT to "dir",
+                JoseComboCodec.KEY_ENCRYPTION to encryption,
+                JoseComboUtility.ENCRYPTION_KEY to key
+            )
+            val token = wrap("""{"sub":"alice"}""", wrapOptions)
+            assertTrue(token.count { it == '.' } == 4, "$encryption: $token")
+            val unwrapped = run(token, mapOf(JoseComboUtility.MODE to JoseComboUtility.MODE_UNWRAP, JoseComboUtility.DECRYPTION_KEY to key))
+            assertTrue(unwrapped.output.toString(Charsets.UTF_8).contains("alice"), "$encryption: ${unwrapped.warnings}")
+        }
+    }
+
+    @Test
+    fun `automatic secret format keeps a text secret that already has the needed length`() {
+        val key = "0123456789abcdef0123456789abcdef"
+        val options = mapOf(
+            JoseComboUtility.WRAP_OUTPUT to "JWE",
+            JoseComboCodec.KEY_MANAGEMENT to "dir",
+            JoseComboCodec.KEY_ENCRYPTION to "A128CBC-HS256",
+            JoseComboUtility.ENCRYPTION_KEY to key
+        )
+        val token = wrap("""{"sub":"bob"}""", options)
+        val text = run(token, mapOf(JoseComboUtility.MODE to JoseComboUtility.MODE_UNWRAP, JoseComboUtility.DECRYPTION_KEY to key, JoseComboUtility.KEY_FORMAT to "TEXT"))
+        assertTrue(text.output.toString(Charsets.UTF_8).contains("bob"), text.warnings.toString())
+    }
+
+    @Test
     fun `decryption failure reports the decryption stage and no partial output`() {
         val token = wrap(
             """{"sub":"alice"}""",

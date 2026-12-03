@@ -234,8 +234,11 @@ class JwtToolTest {
         listOf(hex, base64, hex.chunked(2).joinToString(" ")).forEach { key ->
             assertEquals(Verdict.VALID, tool.run(request(token, verifyOptions(key))).verdict, key)
         }
-        val raw = request(token, verifyOptions(hex) + (JwtTool.OPTION_KEY_FORMAT to "RAW"))
-        assertEquals(false, tool.run(raw).verdict?.valid)
+        val raw = tool.run(request(token, verifyOptions(hex) + (JwtTool.OPTION_KEY_FORMAT to "RAW")))
+        assertEquals(Verdict.VALID, raw.verdict)
+        assertTrue(raw.warnings.any { "Hex" in it }, raw.warnings.toString())
+        val wrong = request(token, verifyOptions(HexFormat.of().formatHex(ByteArray(32) { 7 })))
+        assertEquals(false, tool.run(wrong).verdict?.valid)
         val textToken = build(CLAIMS, "HS256", SECRET)
         val asText = tool.run(request(textToken, verifyOptions(SECRET) + (JwtTool.OPTION_KEY_FORMAT to "RAW")))
         assertEquals(Verdict.VALID, asText.verdict)

@@ -1,6 +1,9 @@
 package com.sk.cryptoutils.crypto.analysis
 
 import com.nimbusds.jose.util.JSONObjectUtils
+import com.sk.cryptoutils.crypto.encoding.DecodeResult
+import com.sk.cryptoutils.crypto.encoding.EncodingCodec
+import com.sk.cryptoutils.crypto.encoding.EncodingScheme
 import com.sk.cryptoutils.crypto.jose.JoseDecodeResult
 import com.sk.cryptoutils.crypto.jose.JoseDecoder
 import com.sk.cryptoutils.crypto.jose.JoseKind
@@ -234,8 +237,17 @@ class JwtAnalyzer(private val decoder: JoseDecoder = JoseDecoder()) {
         signingInput: ByteArray,
         expected: ByteArray
     ): Boolean {
-        val computed = hmac(macAlgorithm, secret.toByteArray(StandardCharsets.UTF_8), signingInput)
-        return MessageDigest.isEqual(computed, expected)
+        return secretReadings(secret).any { bytes ->
+            bytes.isNotEmpty() && MessageDigest.isEqual(hmac(macAlgorithm, bytes, signingInput), expected)
+        }
+    }
+
+    private fun secretReadings(secret: String): List<ByteArray> {
+        val text = secret.toByteArray(StandardCharsets.UTF_8)
+        val decoded = SECRET_SCHEMES.mapNotNull { scheme ->
+            (EncodingCodec.decode(secret.trim(), scheme) as? DecodeResult.Success)?.bytes?.takeIf { it.isNotEmpty() }
+        }
+        return (listOf(text) + decoded).distinctBy { it.toList() }
     }
 
     private fun buildVariants(
@@ -327,6 +339,10 @@ class JwtAnalyzer(private val decoder: JoseDecoder = JoseDecoder()) {
         private val SENSITIVE_CLAIM_NAMES = setOf(
             "password", "passwd", "pwd", "secret", "ssn", "api_key", "apikey",
             "access_token", "refresh_token", "private_key", "privatekey", "credit_card", "creditcard"
+        )
+
+        private val SECRET_SCHEMES = listOf(
+            EncodingScheme.HEX, EncodingScheme.BASE64, EncodingScheme.BASE64URL, EncodingScheme.BASE32
         )
 
         private val HMAC_ALGORITHMS = mapOf(

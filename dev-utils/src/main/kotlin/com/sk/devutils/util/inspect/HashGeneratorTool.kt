@@ -27,6 +27,7 @@ import com.sk.devutils.i18n.Messages
 import com.sk.devutils.util.crypto.CryptoIntegrityFailure
 import com.sk.devutils.util.crypto.CryptoOperationCancelled
 import com.sk.devutils.util.crypto.CryptoOperationFailure
+import com.sk.devutils.util.crypto.KeyTextReadings
 import com.sk.devutils.util.spi.InputKind
 import com.sk.devutils.util.spi.OptionCondition
 import com.sk.devutils.util.spi.PreviewModel
@@ -54,7 +55,9 @@ class HashGeneratorTool(
     enum class KeyEncoding(val scheme: EncodingScheme, val format: KeyFormat) {
         UTF8(EncodingScheme.UTF_8, KeyFormat.RAW_BASE64),
         HEX(EncodingScheme.HEX, KeyFormat.RAW_HEX),
-        BASE64(EncodingScheme.BASE64, KeyFormat.RAW_BASE64)
+        BASE64(EncodingScheme.BASE64, KeyFormat.RAW_BASE64),
+        BASE64URL(EncodingScheme.BASE64URL, KeyFormat.RAW_BASE64),
+        BASE32(EncodingScheme.BASE32, KeyFormat.RAW_BASE64)
     }
 
     enum class Representation { HEX_LOWER, HEX_UPPER, BASE64 }
@@ -69,7 +72,8 @@ class HashGeneratorTool(
         val mode: Mode,
         val key: KeyMaterial.Symmetric?,
         val outputLength: Int,
-        val representation: Representation
+        val representation: Representation,
+        val notes: List<String> = emptyList()
     )
 
     private class Computed(val label: String, val value: String, val warnings: List<String>)
@@ -169,6 +173,7 @@ class HashGeneratorTool(
         val warnings = mutableListOf<String>()
         plan.skipped.forEach { warnings += message("warning.hmacSkipped", it) }
         if (plan.key != null && plan.key.secret.bytes.isEmpty()) warnings += message("warning.emptyKey")
+        warnings += plan.notes
         computed.flatMapTo(warnings) { it.warnings }
         val preview = PreviewModel.KeyValueTable(computed.map { it.label to it.value })
         return UtilityResult(
@@ -192,7 +197,8 @@ class HashGeneratorTool(
         val hmac = toggleOf(options[HMAC], findings)
         val keyEncoding = choiceOf(options, KEY_ENCODING, KeyEncoding.entries, KeyEncoding.UTF8, findings)
         val representation = choiceOf(options, REPRESENTATION, Representation.entries, Representation.HEX_LOWER, findings)
-        val key = if (hmac == true && keyEncoding != null) keyOf(options[KEY].orEmpty(), keyEncoding, findings) else null
+        val notes = mutableListOf<String>()
+        val key = if (hmac == true && keyEncoding != null) keyOf(options[KEY].orEmpty(), keyEncoding, findings, notes) else null
         if (findings.isNotEmpty() || selected == null || outputLength == null || hmac == null || representation == null) {
             return null
         }
@@ -206,7 +212,7 @@ class HashGeneratorTool(
             return null
         }
         val targets = keyed.map { digest -> hmacByDigest.getValue(digest.id).let { Target(it.id, it, false) } }
-        return Plan(targets, unkeyed.map { it.id }, Mode.HMAC, key, outputLength, representation)
+        return Plan(targets, unkeyed.map { it.id }, Mode.HMAC, key, outputLength, representation, notes)
     }
 
     private fun selectedAlgorithms(raw: String?, findings: MutableList<UtilityFinding>): List<AlgorithmDescriptor>? {
@@ -272,13 +278,24 @@ class HashGeneratorTool(
         return match
     }
 
-    private fun keyOf(text: String, encoding: KeyEncoding, findings: MutableList<UtilityFinding>): KeyMaterial.Symmetric? {
+    private fun keyOf(
+        text: String,
+        encoding: KeyEncoding,
+        findings: MutableList<UtilityFinding>,
+        notes: MutableList<String>
+    ): KeyMaterial.Symmetric? {
         val bytes = when (val decoded = EncodingCodec.decode(text, encoding.scheme)) {
             is DecodeResult.Success -> decoded.bytes
             is DecodeResult.Failure -> {
-                val reason = message("key.invalid", encoding.name, decoded.error.reason)
-                findings += UtilityFinding(KEY, reason, emptyList(), positionOf(text, decoded.error.position))
-                return null
+                val reading = KeyTextReadings.of(text).firstOrNull()
+                if (reading == null) {
+                    val reason = message("key.invalid", encoding.name, decoded.error.reason)
+                    findings += UtilityFinding(KEY, reason, emptyList(), positionOf(text, decoded.error.position))
+                    return null
+                }
+                val used = KeyEncoding.entries.firstOrNull { it.name == reading.encoding.name }?.name ?: KeyEncoding.UTF8.name
+                notes += message("warning.keyReadAs", message("option.$KEY_ENCODING.value.${encoding.name}"), message("option.$KEY_ENCODING.value.$used"))
+                reading.bytes
             }
         }
         return KeyMaterial.Symmetric(SecretMaterial(bytes, encoding.format), bytes.size * BITS_PER_BYTE)

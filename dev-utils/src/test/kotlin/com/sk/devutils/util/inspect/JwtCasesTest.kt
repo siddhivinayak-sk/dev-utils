@@ -711,7 +711,7 @@ class JwtCasesTest {
                 UnusableCase("invalid base64 secret", HS256_TOKEN, verifyWith("!!!!", "BASE64"), key, "The key is not valid BASE64 text"),
                 UnusableCase(
                     "garbage key text for RS256", RS256_TOKEN, verifyWith("not a key at all!"),
-                    JwtTool.OPTION_KEY_PASSWORD, "The key is protected; enter its password"
+                    key, loadFailure
                 ),
                 UnusableCase("garbage jwk text for RS256", RS256_TOKEN, verifyWith("{not a key", AUTO), key, loadFailure),
                 UnusableCase("truncated public key pem for ES256", ES256_TOKEN, verifyWith(TRUNCATED_PEM), key, loadFailure),
@@ -736,8 +736,8 @@ class JwtCasesTest {
                     "build without a signing key", EXACT_CLAIMS, buildWith("HS256", ""), key,
                     "Enter the key to sign the token with."
                 ),
-                UnusableCase("rsa key for ES256", ES256_TOKEN, verifyWith(publicPem(RSA)), null, "ECKey"),
-                UnusableCase("ec key for RS256", RS256_TOKEN, verifyWith(publicPem(P256)), null, "RSAKey")
+                UnusableCase("rsa key for ES256", ES256_TOKEN, verifyWith(publicPem(RSA)), null, "ES256 needs an EC key, but the key is an RSA key"),
+                UnusableCase("ec key for RS256", RS256_TOKEN, verifyWith(publicPem(P256)), null, "RS256 needs an RSA key, but the key is an EC key")
             )
         }
     }
