@@ -1,0 +1,88 @@
+package com.sk.devutils.util.jose
+
+import com.sk.cryptoutils.crypto.spi.CancellationToken
+import com.sk.cryptoutils.crypto.spi.ProgressSink
+import com.sk.devutils.util.spi.UtilityRequest
+import com.sk.devutils.util.spi.UtilityResult
+import java.util.Base64
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class JoseComboErrorHandlingTest {
+    private val utility = JoseComboUtility()
+    private val codec = JoseComboCodec()
+
+    private fun run(input: String, options: Map<String, String>): UtilityResult =
+        utility.run(
+            UtilityRequest(
+                input.toByteArray(Charsets.UTF_8), null, options, Charsets.UTF_8,
+                CancellationToken.NEVER, ProgressSink.IGNORED
+            )
+        )
+
+    private fun wrap(body: String, options: Map<String, String>): String =
+        run(body, options + (JoseComboUtility.MODE to JoseComboUtility.MODE_WRAP)).output.toString(Charsets.UTF_8)
+
+    private fun b64(text: String): String = Base64.getUrlEncoder().withoutPadding().encodeToString(text.toByteArray())
+
+    @Test
+    fun `decryption failure reports the decryption stage and no partial output`() {
+        val token = wrap(
+            """{"sub":"alice"}""",
+            mapOf(
+                JoseComboUtility.WRAP_OUTPUT to "JWE",
+                JoseComboCodec.KEY_MANAGEMENT to "dir",
+                JoseComboCodec.KEY_ENCRYPTION to "A128GCM",
+                JoseComboUtility.ENCRYPTION_KEY to "0123456789abcdef"
+            )
+        )
+
+        val result = run(token, mapOf(JoseComboUtility.DECRYPTION_KEY to "fedcba9876543210"))
+
+        assertEquals(JoseComboFindings.stageLabel(JoseComboFindings.STAGE_DECRYPTION), result.details["failedStage"])
+        assertEquals(0, result.output.size)
+        assertNull(result.details["claims"])
+        assertNull(result.details["decryptedJwt"])
+    }
+
+    @Test
+    fun `verification failure still shows the claims as untrusted`() {
+        val token = wrap(
+            """{"sub":"alice"}""",
+            mapOf(
+                JoseComboUtility.WRAP_OUTPUT to "JWT",
+                JoseComboCodec.KEY_SIGN_ALGORITHM to "HS256",
+                JoseComboUtility.SIGNING_KEY to "signing-secret-signing-secret-0123456789"
+            )
+        )
+
+        val result = run(token, mapOf(JoseComboUtility.VERIFICATION_KEY to "other-secret-other-secret-0123456789ab"))
+
+        assertEquals(JoseComboFindings.stageLabel(JoseComboFindings.STAGE_VERIFICATION), result.details["failedStage"])
+        assertTrue(result.output.toString(Charsets.UTF_8).contains("alice"))
+        assertTrue(result.warnings.size > 1)
+    }
+
+    @Test
+    fun `alg none is reported as unsigned`() {
+        val token = "${b64("""{"alg":"none"}""")}.${b64("""{"sub":"alice"}""")}."
+
+        val report = codec.unwrap(token, UnwrapOptions())
+
+        assertEquals(SignatureState.UNSIGNED, report.signature)
+        assertTrue(report.findings.any { it.code == "unsigned" })
+        assertEquals(false, report.valid)
+    }
+
+    @Test
+    fun `b64 false is reported as unsupported`() {
+        val token = "${b64("""{"alg":"HS256","b64":false,"crit":["b64"]}""")}.payload.c2ln"
+
+        val report = codec.unwrap(token, UnwrapOptions())
+
+        assertEquals(JoseComboFindings.STAGE_PARSE, report.failedStage)
+        assertTrue(report.findings.any { it.code == "b64Unsupported" })
+    }
+}

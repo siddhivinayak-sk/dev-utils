@@ -65,10 +65,12 @@ object DialogSupport {
         message: Any,
         title: String,
         initialValue: String? = null,
-        messageType: Int = JOptionPane.QUESTION_MESSAGE
+        messageType: Int = JOptionPane.QUESTION_MESSAGE,
+        choices: Array<String>? = null
     ): String? {
         val pane = JOptionPane(message, messageType, JOptionPane.OK_CANCEL_OPTION)
         pane.wantsInput = true
+        if (choices != null) pane.selectionValues = choices
         if (initialValue != null) pane.initialSelectionValue = initialValue
         display(pane, parent, title)
         if (pane.value != JOptionPane.OK_OPTION) return null

@@ -61,6 +61,7 @@ class PreviewRenderer(private val appearanceService: AppearanceService?) {
         is PreviewModel.ImageComparison -> RenderedPreview(ImageComparePanel(preview))
         is PreviewModel.HtmlDocument -> RenderedPreview(html(preview))
         is PreviewModel.KeyValueTable -> RenderedPreview(table(preview))
+        is PreviewModel.Table -> RenderedPreview(columns(preview))
         is PreviewModel.GroupedLists -> RenderedPreview(groups(preview))
         is PreviewModel.DiffResult -> diff(preview, primaryText, secondaryText, options)
     }
@@ -109,6 +110,16 @@ class PreviewRenderer(private val appearanceService: AppearanceService?) {
             override fun isCellEditable(row: Int, column: Int): Boolean = false
         }
         rows.forEach { (key, value) -> model.addRow(arrayOf<Any>(key, value)) }
+        val table = JTable(model)
+        table.autoCreateRowSorter = true
+        return JScrollPane(table)
+    }
+
+    private fun columns(preview: PreviewModel.Table): JComponent {
+        val model = object : DefaultTableModel(preview.headers.toTypedArray<Any>(), 0) {
+            override fun isCellEditable(row: Int, column: Int): Boolean = false
+        }
+        preview.rows.forEach { model.addRow(it.toTypedArray<Any>()) }
         val table = JTable(model)
         table.autoCreateRowSorter = true
         return JScrollPane(table)

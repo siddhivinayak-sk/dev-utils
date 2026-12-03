@@ -50,7 +50,7 @@ class DevUtilsBootstrapDegradationTest {
             assertFalse(Files.exists(location.databaseFile))
             assertEquals(RestoreOutcome.FRESH, context.session.outcome)
             assertEquals(SessionPolicy().emptySession(), context.session.state)
-            assertEquals(27 + 5 + CryptoUtilityCatalog.tools.size + CryptoUtilityCatalog.standaloneIds.size, context.registry.size)
+            assertEquals(27 + 5 + 14 + CryptoUtilityCatalog.tools.size + CryptoUtilityCatalog.standaloneIds.size, context.registry.size)
 
             val restore = context.restoreTabs()
             assertEquals(listOf(SessionPolicy.DEFAULT_EMPTY_TAB_UTILITY_ID), restore.tabs.map { it.utilityId })

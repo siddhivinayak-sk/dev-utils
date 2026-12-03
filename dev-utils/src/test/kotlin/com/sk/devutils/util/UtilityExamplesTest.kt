@@ -12,6 +12,7 @@ import com.sk.devutils.ui.tab.UtilityTabSettings
 import com.sk.devutils.ui.tab.UtilityTabView
 import com.sk.devutils.util.spi.InputKind
 import com.sk.devutils.util.spi.Utility
+import com.sk.devutils.util.spi.UtilityReadiness
 import javax.swing.SwingUtilities
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -75,6 +76,7 @@ class UtilityExamplesTest {
                         assertTrue(example.secondary == null, where)
                     }
                     InputKind.IMAGE -> assertNotNull(example.binaryInput, where)
+                    InputKind.BINARY -> assertTrue(example.secondary == null, where)
                     InputKind.DUAL_TEXT -> assertTrue(example.binaryInput == null, where)
                     else -> {
                         assertTrue(example.secondary == null, where)
@@ -93,6 +95,7 @@ class UtilityExamplesTest {
                 val descriptor = utility.descriptor
                 descriptor.examples.forEachIndexed { index, example ->
                     val where = "${descriptor.id}/${example.id}"
+                    val runs = descriptor.id !in OFFLINE_SKIPPED && utility.readiness() !is UtilityReadiness.Unavailable
                     val tab = UtilityTab(1, utility, descriptor.displayName, "", emptyMap(), "UTF-8", LineEnding.LF)
                     tab.autoRun = false
                     var created: UtilityTabView? = null
@@ -105,8 +108,9 @@ class UtilityExamplesTest {
                             val loaded = if (index == 0) view.loadExample() else view.loadExample(example.id)
                             assertTrue(loaded, "$where did not load")
                             assertExampleState(view, utility, example.id)
-                            assertTrue(view.run(), "$where did not start")
+                            if (runs) assertTrue(view.run(), "$where did not start")
                         }
+                        if (!runs) return@forEachIndexed
                         val running = created!!
                         awaitIdle { !running.running }
                         onEdt {
@@ -172,6 +176,7 @@ class UtilityExamplesTest {
 
     private companion object {
         val ID_PATTERN = Regex("[a-z0-9]+(-[a-z0-9]+)*")
+        val OFFLINE_SKIPPED = setOf("http-client")
         const val WAIT_NANOS = 60_000_000_000L
         const val POLL_MILLIS = 20L
     }

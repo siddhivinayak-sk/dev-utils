@@ -652,7 +652,8 @@ class ShellWindow(
             services.mcpController,
             openMcpTab,
             services.masterPassword,
-            openSecurityTab
+            openSecurityTab,
+            { HelpDialog.show(this, helpSupport, HelpCatalog.MCP_TOOL_SELECTOR_ID) }
         )
     }
 

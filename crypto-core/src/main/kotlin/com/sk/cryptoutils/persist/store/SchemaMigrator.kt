@@ -68,7 +68,7 @@ class SchemaMigrator {
     }
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION: Int = 2
+        const val CURRENT_SCHEMA_VERSION: Int = 3
 
         private const val SCHEMA_RESOURCE_PATH = "/db/schema.sql"
         private const val STATEMENT_SEPARATOR = ";"

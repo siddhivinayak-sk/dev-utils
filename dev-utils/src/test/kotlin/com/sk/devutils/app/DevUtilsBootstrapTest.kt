@@ -23,7 +23,7 @@ class DevUtilsBootstrapTest {
     fun `fresh assemble wires services and opens one empty tab`() {
         DevUtilsBootstrap(newLocation()).assemble().use { context ->
             assertEquals(RestoreOutcome.FRESH, context.session.outcome)
-            assertEquals(27 + 5 + CryptoUtilityCatalog.tools.size + CryptoUtilityCatalog.standaloneIds.size, context.registry.size)
+            assertEquals(27 + 5 + 14 + CryptoUtilityCatalog.tools.size + CryptoUtilityCatalog.standaloneIds.size, context.registry.size)
             assertFalse(context.readOnly)
             assertFalse(context.mcpController.enabled)
             val restore = context.restoreTabs()

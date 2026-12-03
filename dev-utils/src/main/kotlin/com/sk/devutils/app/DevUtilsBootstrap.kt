@@ -10,6 +10,8 @@ import com.sk.cryptoutils.persist.store.BootstrapResult
 import com.sk.cryptoutils.persist.store.ConfigurationRepository
 import com.sk.cryptoutils.persist.store.ConfigurationStoreFactory
 import com.sk.cryptoutils.persist.store.DatabaseLocation
+import com.sk.cryptoutils.persist.store.McpToolSelectorStore
+import com.sk.cryptoutils.persist.store.NotesRepository
 import com.sk.cryptoutils.persist.store.OpenOutcome
 import com.sk.cryptoutils.persist.store.StorageDirectory
 import com.sk.cryptoutils.persist.store.UnavailableConfigurationStore
@@ -78,14 +80,17 @@ class DevUtilsBootstrap(
             val sessionConnection = duplicate(database.connection).also(resources::add)
             val mcpConnection = duplicate(database.connection).also(resources::add)
             val presetConnection = duplicate(database.connection).also(resources::add)
+            val notesConnection = duplicate(database.connection).also(resources::add)
             return assembleServices(
                 StoreWiring(
                     database = database,
                     configurationStore = opened.store,
                     mcpStore = PersistentMcpControlStore(mcpConnection),
+                    selectionStore = PersistentMcpSelectionStore(McpToolSelectorStore(mcpConnection)),
                     sessionConnection = sessionConnection,
                     mcpConnection = mcpConnection,
                     presetConnection = presetConnection,
+                    notesConnection = notesConnection,
                     failure = null
                 ),
                 resources
@@ -110,9 +115,11 @@ class DevUtilsBootstrap(
                     database = null,
                     configurationStore = UnavailableConfigurationStore(cause),
                     mcpStore = InMemoryMcpControlStore(),
+                    selectionStore = InMemoryMcpSelectionStore(),
                     sessionConnection = null,
                     mcpConnection = null,
                     presetConnection = null,
+                    notesConnection = null,
                     failure = cause
                 ),
                 resources
@@ -127,7 +134,14 @@ class DevUtilsBootstrap(
         val operations = OperationRegistry.createDefault()
         val engine = ExecutionEngine(operations).also(resources::add)
         val executor = UtilityExecutor().also(resources::add)
-        val registry = UtilityCatalogAssembly(operations, engine).assemble()
+        val protection = wiring.presetConnection?.let { connection ->
+            DbSecretProtectionService(connection, tables = listOf(SecretTable.CONFIGURATION, PRESET_SECRETS, SecretTable.NOTE))
+        }
+        val notes = wiring.notesConnection?.let { connection ->
+            protection?.let { NotesRepository(connection, it, notesReadOnlyReason(wiring.database)).also(resources::add) }
+        }
+        val assembly = UtilityCatalogAssembly(operations, engine, notesRepository = { notes })
+        val registry = assembly.assemble()
         val sessionService = SessionService(
             wiring.sessionConnection,
             sessionPolicy,
@@ -135,16 +149,19 @@ class DevUtilsBootstrap(
         )
         val sessionWriter = SessionWriter(sessionService).also(resources::add)
         val session = sessionService.load()
-        val controller = McpServerController.create(operations, engine, wiring.mcpStore)
+        val mcpWiring = McpUtilityWiring(registry, executor, assembly.httpSession)
+        val controller = McpServerController.create(
+            operations, engine, wiring.mcpStore, wiring.selectionStore, mcpWiring.factory, mcpWiring::unavailable
+        )
         resources.add(controller)
         val presets = wiring.presetConnection?.let { connection ->
-            val protection = DbSecretProtectionService(connection, tables = listOf(SecretTable.CONFIGURATION, PRESET_SECRETS))
+            val shared = checkNotNull(protection)
             val service = PresetService(
-                PresetStore(connection, protection),
+                PresetStore(connection, shared),
                 replacementFor = registry::replacementFor,
                 displayNameFor = { id -> registry.find(id)?.descriptor?.displayName }
             ).also(resources::add)
-            service to MasterPasswordControl(protection, service)
+            service to MasterPasswordControl(shared, service)
         }
         val database = wiring.database
         AppLogger.info(
@@ -175,7 +192,8 @@ class DevUtilsBootstrap(
             configurationStoreFailure = wiring.failure,
             presetService = presets?.first,
             presetConnection = wiring.presetConnection,
-            masterPassword = presets?.second
+            masterPassword = presets?.second,
+            notesRepository = notes
         )
     }
 
@@ -183,9 +201,11 @@ class DevUtilsBootstrap(
         val database: BootstrapResult?,
         val configurationStore: ConfigurationRepository,
         val mcpStore: McpControlStore,
+        val selectionStore: McpSelectionStore,
         val sessionConnection: Connection?,
         val mcpConnection: Connection?,
         val presetConnection: Connection?,
+        val notesConnection: Connection?,
         val failure: Throwable?
     )
 
@@ -248,6 +268,9 @@ class DevUtilsBootstrap(
     private fun requireDisplay() {
         if (GraphicsEnvironment.isHeadless()) throw StartupFailure.headless()
     }
+
+    private fun notesReadOnlyReason(database: BootstrapResult?): String? =
+        database?.takeIf { it.readOnly }?.let { "The database was written by a newer version (schema ${it.schemaVersion})" }
 
     private fun duplicate(connection: Connection): Connection =
         connection.unwrap(DuckDBConnection::class.java).duplicate()

@@ -8,6 +8,7 @@ import com.sk.devutils.persist.LineEnding
 import com.sk.devutils.ui.shell.UtilityTab
 import com.sk.devutils.util.spi.InputKind
 import com.sk.devutils.util.spi.Utility
+import com.sk.devutils.util.spi.UtilityReadiness
 import java.time.ZoneOffset
 import java.util.Locale
 import javax.swing.SwingUtilities
@@ -35,6 +36,7 @@ class DetailLabelsCoverageTest {
             utilities.forEach { utility ->
                 val descriptor = utility.descriptor
                 descriptor.examples.forEachIndexed { index, example ->
+                    if (descriptor.id in OFFLINE_SKIPPED || utility.readiness() is UtilityReadiness.Unavailable) return@forEachIndexed
                     val where = "${descriptor.id}/${example.id}"
                     val tab = UtilityTab(1, utility, descriptor.displayName, "", emptyMap(), "UTF-8", LineEnding.LF)
                     tab.autoRun = false
@@ -108,6 +110,7 @@ class DetailLabelsCoverageTest {
 
     private companion object {
         val CAMEL_CASE = Regex("[a-z]+([A-Z][a-z0-9]*)+")
+        val OFFLINE_SKIPPED = setOf("http-client")
         const val WAIT_NANOS = 60_000_000_000L
         const val POLL_MILLIS = 20L
     }

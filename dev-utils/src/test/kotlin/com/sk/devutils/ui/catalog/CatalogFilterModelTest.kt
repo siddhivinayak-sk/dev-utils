@@ -17,7 +17,9 @@ class CatalogFilterModelTest {
         val groups = model.groups("  ", emptyList())
         assertEquals(UtilityCategory.entries.map { CatalogGroupKey.Category(it) }, groups.map { it.key })
         assertEquals(
-            listOf("Encoding", "Formatting", "Conversion", "Generation", "Inspection", "Comparison", "Security", "Crypto"),
+            listOf("Encoding", "Formatting", "Conversion", "Generation", "Inspection", "Comparison", "Security", "Crypto",
+                "PDF", "Text", "Network", "Data"
+            ),
             groups.map { it.label }
         )
         assertEquals(listOf("base64", "url"), groups.first().utilities.map { it.descriptor.id })

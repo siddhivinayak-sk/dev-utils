@@ -12,6 +12,7 @@ import com.sk.devutils.ui.tab.OptionLabels
 import com.sk.devutils.util.UtilityRegistry
 import com.sk.devutils.util.spi.UtilityOption
 import com.sk.devutils.util.spi.Utility
+import com.sk.devutils.util.spi.UtilityReadiness
 import com.sk.devutils.util.spi.UtilityRequest
 import com.vladsch.flexmark.ast.Heading
 import com.vladsch.flexmark.ast.Link
@@ -99,7 +100,7 @@ class HelpCoverageTest {
 
     @Test
     fun everyListedUtilityHasAnAvailablePageWithoutPlaceholders() {
-        assertTrue(listed.size >= 49, "listed ${listed.size}")
+        assertTrue(listed.size >= 63, "listed ${listed.size}")
         forEachListed { utility, page ->
             val id = utility.descriptor.id
             assertTrue(catalog.hasPage(id), "catalog has no page")
@@ -194,6 +195,7 @@ class HelpCoverageTest {
                     assertTrue(link.utilityId == null || link.utilityId == id, "example link names ${link.utilityId}")
                     val example = utility.descriptor.examples.firstOrNull { it.id == link.exampleId }
                     assertNotNull(example, "example ${link.exampleId} does not exist")
+                    if (id in NETWORK_UTILITIES || utility.readiness() is UtilityReadiness.Unavailable) return@forEach
                     val options = OptionValidator.requestValues(utility.descriptor.options, example.options)
                     val request = UtilityRequest(
                         input = example.binaryInput?.bytes ?: example.input.toByteArray(Charsets.UTF_8),
@@ -253,6 +255,7 @@ class HelpCoverageTest {
             "Related utilities"
         )
         const val MAX_ENUMERATED_VALUES = 12
+        val NETWORK_UTILITIES = setOf("http-client")
         val OUTPUT_TABS = listOf("Output", "Preview", "Details", "History")
         val PLACEHOLDERS = listOf(
             Regex("No help page is available"),

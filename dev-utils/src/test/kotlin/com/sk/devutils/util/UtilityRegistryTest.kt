@@ -46,7 +46,8 @@ class UtilityRegistryTest {
         assertEquals(
             listOf(
                 "Encoding", "Formatting", "Conversion", "Generation",
-                "Inspection", "Comparison", "Security", "Crypto"
+                "Inspection", "Comparison", "Security", "Crypto",
+                "Pdf", "Text", "Network", "Data"
             ),
             labels
         )

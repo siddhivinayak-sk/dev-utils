@@ -1,5 +1,7 @@
 # Required_Module_Set: the Java platform modules linked into the Bundled_Runtime by jlinkRuntime.
 # This file is the single declaration of the set. One module per line; blank lines and '#' comments are ignored.
+# 1.1.0 (Requirement 20.9, 20.17): jdeps over the full class path (PDFBox, openhtmltopdf, veraPDF with Saxon-HE, Rhino and JAXB)
+# reports no module outside this set (java.sql, java.net.http, java.desktop, jdk.httpserver, jdk.jfr, ...); jdk.crypto.ec stays listed.
 # Reconcile with the output of `./gradlew :dev-utils:suggestModules` (jdeps) before a release.
 
 # Application and library dependencies
@@ -12,7 +14,7 @@ java.xml.crypto
 java.security.jgss
 java.prefs
 java.management
-java.net.http
+java.net.http   # HTTP_Client, OAuth, WebSocket, PDF timestamp/OCSP requests
 java.compiler   # javax.lang.model types referenced by error_prone_annotations (found by jdeps)
 jdk.jfr         # JFR event classes referenced by duckdb_jdbc (found by jdeps)
 

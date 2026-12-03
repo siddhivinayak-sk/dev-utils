@@ -105,6 +105,7 @@ class HelpCatalog(
 
     companion object {
         const val GETTING_STARTED_ID = "getting-started"
+        const val MCP_TOOL_SELECTOR_ID = "mcp-tool-selector"
         const val DEFAULT_LIMIT = 50
         private const val TITLE_SCORE = 100
         private const val HEADING_SCORE = 50

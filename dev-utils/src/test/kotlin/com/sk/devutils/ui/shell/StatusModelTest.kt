@@ -31,7 +31,7 @@ class StatusModelTest {
     }
 
     private val scheduler = ManualResetScheduler()
-    private val statusModel = StatusModel("1.0.0", scheduler)
+    private val statusModel = StatusModel("1.1.0", scheduler)
 
     @Test
     fun notifiedMessageClearsAfterTheMessageDelayAndNewerMessagesWin() {
@@ -46,7 +46,7 @@ class StatusModelTest {
 
     @Test
     fun versionIsFormattedAsMajorMinorPatchWithPreRelease() {
-        assertEquals("v1.0.0", ApplicationVersionText.format("1.0.0"))
+        assertEquals("v1.1.0", ApplicationVersionText.format("1.1.0"))
         assertEquals("v2.3.14", ApplicationVersionText.format("v2.3.14"))
         assertEquals("v1.2.3-SNAPSHOT", ApplicationVersionText.format("1.2.3-SNAPSHOT"))
         assertEquals("v1.2.0-rc.1", ApplicationVersionText.format("1.2.0-rc.1"))
@@ -66,7 +66,7 @@ class StatusModelTest {
     @Test
     fun startsReadyWithFormattedVersion() {
         assertEquals(ApplicationStatus.READY, statusModel.snapshot.status)
-        assertEquals("v1.0.0", statusModel.snapshot.versionLabel)
+        assertEquals("v1.1.0", statusModel.snapshot.versionLabel)
         assertNull(statusModel.snapshot.activeTab)
         assertNull(statusModel.snapshot.editorContext)
     }

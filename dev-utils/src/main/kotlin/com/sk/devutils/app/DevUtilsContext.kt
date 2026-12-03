@@ -6,6 +6,7 @@ import com.sk.cryptoutils.app.OperationRegistry
 import com.sk.cryptoutils.persist.store.BootstrapResult
 import com.sk.cryptoutils.persist.store.ConfigurationRepository
 import com.sk.cryptoutils.persist.store.DatabaseLocation
+import com.sk.cryptoutils.persist.store.NotesRepository
 import com.sk.devutils.persist.DismissedNoticeStore
 import com.sk.devutils.persist.FavoritesStore
 import com.sk.devutils.persist.RecentFilesStore
@@ -48,7 +49,8 @@ class DevUtilsContext internal constructor(
     val configurationStoreFailure: Throwable? = null,
     val presetService: PresetService? = null,
     private val presetConnection: Connection? = null,
-    val masterPassword: MasterPasswordControl? = null
+    val masterPassword: MasterPasswordControl? = null,
+    val notesRepository: NotesRepository? = null
 ) : AutoCloseable {
 
     private val closed = AtomicBoolean(false)
@@ -82,6 +84,7 @@ class DevUtilsContext internal constructor(
         quietly("executor") { executor.close() }
         quietly("engine") { engine.close() }
         quietly("session-writer") { sessionWriter.close() }
+        quietly("notes") { notesRepository?.close() }
         quietly("presets") { presetService?.close() }
         quietly("preset-connection") { presetConnection?.close() }
         quietly("mcp-connection") { mcpConnection?.close() }

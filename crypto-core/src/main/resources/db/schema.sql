@@ -67,3 +67,53 @@ CREATE TABLE IF NOT EXISTS ui_settings (
 );
 
 ALTER TABLE ui_settings ADD COLUMN IF NOT EXISTS window_maximized BOOLEAN;
+
+CREATE TABLE IF NOT EXISTS note (
+  id UUID PRIMARY KEY,
+  title VARCHAR NOT NULL,
+  mode VARCHAR NOT NULL,
+  body_protected BOOLEAN NOT NULL,
+  body_plain VARCHAR,
+  color VARCHAR,
+  folder VARCHAR,
+  pinned BOOLEAN NOT NULL DEFAULT false,
+  deleted_at TIMESTAMP,
+  created_at TIMESTAMP NOT NULL,
+  modified_at TIMESTAMP NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS note_secret (
+  note_id UUID PRIMARY KEY,
+  protection VARCHAR NOT NULL,
+  secret_format VARCHAR NOT NULL,
+  secret_bytes BLOB NOT NULL,
+  kdf_salt BLOB,
+  cipher_nonce BLOB
+);
+
+CREATE TABLE IF NOT EXISTS note_tag (
+  note_id UUID NOT NULL,
+  tag VARCHAR NOT NULL,
+  PRIMARY KEY (note_id, tag)
+);
+
+CREATE TABLE IF NOT EXISTS mcp_tool_selector_profile (
+  id INTEGER PRIMARY KEY DEFAULT 1,
+  active_profile VARCHAR NOT NULL DEFAULT 'custom'
+);
+
+CREATE TABLE IF NOT EXISTS mcp_file_allow_list (
+  ordinal INTEGER PRIMARY KEY,
+  directory VARCHAR NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS mcp_host_allow_list (
+  ordinal INTEGER PRIMARY KEY,
+  host_pattern VARCHAR NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS mcp_server_limits (
+  id INTEGER PRIMARY KEY DEFAULT 1,
+  max_result_bytes BIGINT NOT NULL DEFAULT 1048576,
+  allow_private_addresses BOOLEAN NOT NULL DEFAULT false
+);

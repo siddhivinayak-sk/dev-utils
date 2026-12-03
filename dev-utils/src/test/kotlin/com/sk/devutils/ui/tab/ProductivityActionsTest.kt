@@ -230,7 +230,7 @@ class ProductivityActionsTest {
             lateinit var bar: StatusBar
             val copied = mutableListOf<String>()
             onEdt {
-                bar = StatusBar(StatusModel("1.0.0", scheduler))
+                bar = StatusBar(StatusModel("1.1.0", scheduler))
                 view = UtilityTabView(tab(ExampleUtility(true), "payload"), executor, statusBar = bar)
                 view.outputEditor.clipboardWriter = { copied += it }
                 assertTrue(view.run())

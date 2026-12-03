@@ -49,7 +49,7 @@ class McpRequestHandler(
 
     private fun dispatch(session: SseSession, request: JsonRpcRequest): JsonRpcMessage =
         when (request.method) {
-            METHOD_INITIALIZE -> request.respondWith(initializeResult())
+            METHOD_INITIALIZE -> request.respondWith(initializeResult(request.params))
             METHOD_TOOLS_LIST -> request.respondWith(toolsListResult())
             METHOD_TOOLS_CALL -> handleToolsCall(session, request)
             else -> request.failWith(methodNotFound(request.method))
@@ -89,16 +89,35 @@ class McpRequestHandler(
         return node
     }
 
-    private fun initializeResult(): ObjectNode {
+    fun notifyToolsListChanged(sessions: List<SseSession>) {
+        val payload = codec.encode(JsonRpcNotification(METHOD_TOOLS_LIST_CHANGED, null))
+        for (session in sessions) {
+            try {
+                session.deliver(payload)
+            } catch (failure: RuntimeException) {
+                continue
+            }
+        }
+    }
+
+    private fun negotiateVersion(params: JsonNode?): String {
+        val requested = params?.get(FIELD_PROTOCOL_VERSION)
+        if (requested != null && requested.isString && requested.stringValue() in SUPPORTED_VERSIONS) {
+            return requested.stringValue()
+        }
+        return DEFAULT_PROTOCOL_VERSION
+    }
+
+    private fun initializeResult(params: JsonNode?): ObjectNode {
         val result = codec.newObject()
-        result.put(FIELD_PROTOCOL_VERSION, PROTOCOL_VERSION)
+        result.put(FIELD_PROTOCOL_VERSION, negotiateVersion(params))
         val info = codec.newObject()
         info.put(FIELD_NAME, serverInfo.name)
         info.put(FIELD_VERSION, serverInfo.version)
         result.set(FIELD_SERVER_INFO, info)
         val capabilities = codec.newObject()
         val tools = codec.newObject()
-        tools.put(FIELD_LIST_CHANGED, false)
+        tools.put(FIELD_LIST_CHANGED, true)
         capabilities.set(FIELD_TOOLS, tools)
         result.set(FIELD_CAPABILITIES, capabilities)
         return result
@@ -118,6 +137,13 @@ class McpRequestHandler(
         node.put(FIELD_NAME, tool.name)
         node.put(FIELD_DESCRIPTION, tool.description)
         node.set(FIELD_INPUT_SCHEMA, tool.inputSchema)
+        val annotations = codec.newObject()
+        annotations.put(FIELD_TITLE, tool.annotations.title)
+        annotations.put(FIELD_READ_ONLY_HINT, tool.annotations.readOnlyHint)
+        annotations.put(FIELD_DESTRUCTIVE_HINT, tool.annotations.destructiveHint)
+        annotations.put(FIELD_IDEMPOTENT_HINT, tool.annotations.idempotentHint)
+        annotations.put(FIELD_OPEN_WORLD_HINT, tool.annotations.openWorldHint)
+        node.set(FIELD_ANNOTATIONS, annotations)
         return node
     }
 
@@ -206,7 +232,15 @@ class McpRequestHandler(
         (System.nanoTime() - startNanos) / NANOS_PER_MILLI
 
     private companion object {
-        const val PROTOCOL_VERSION = "2024-11-05"
+        const val DEFAULT_PROTOCOL_VERSION = "2024-11-05"
+        val SUPPORTED_VERSIONS = setOf("2025-06-18", "2024-11-05")
+        const val METHOD_TOOLS_LIST_CHANGED = "notifications/tools/list_changed"
+        const val FIELD_ANNOTATIONS = "annotations"
+        const val FIELD_TITLE = "title"
+        const val FIELD_READ_ONLY_HINT = "readOnlyHint"
+        const val FIELD_DESTRUCTIVE_HINT = "destructiveHint"
+        const val FIELD_IDEMPOTENT_HINT = "idempotentHint"
+        const val FIELD_OPEN_WORLD_HINT = "openWorldHint"
         const val METHOD_INITIALIZE = "initialize"
         const val METHOD_TOOLS_LIST = "tools/list"
         const val METHOD_TOOLS_CALL = "tools/call"

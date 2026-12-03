@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 class UtilityExecutor(
-    limitPolicy: UtilityLimitPolicy = UtilityLimitPolicy(),
+    limitPolicy: UtilityLimitPolicy = UtilityLimitPolicy.standard(),
     workerCount: Int = defaultWorkerCount()
 ) : AutoCloseable {
 

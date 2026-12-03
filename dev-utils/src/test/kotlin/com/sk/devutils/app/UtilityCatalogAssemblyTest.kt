@@ -39,6 +39,18 @@ class UtilityCatalogAssemblyTest {
         UtilityCategory.COMPARISON to setOf("text-compare")
     )
     private val securityIds = setOf("magic-decoder", "hash-identifier", "jwt-inspector", "ioc-extractor", "defang")
+    private val pdfIds = setOf(
+        "pdf.creator", "pdf.extractor", "pdf.organizer", "pdf.forms", "pdf.security",
+        "pdf.pdfa-validator", "pdf.redactor", "pdf.ocr", "pdf.pdfa-repairer"
+    )
+    private val expansionByCategory = mapOf(
+        UtilityCategory.PDF to pdfIds,
+        UtilityCategory.TEXT to setOf("text-suite"),
+        UtilityCategory.NETWORK to setOf("http-client"),
+        UtilityCategory.DATA to setOf("notes")
+    )
+    private val joseIds = setOf("jose-combo", "jwks-convert")
+    private val expansionIds = expansionByCategory.values.flatten().toSet() + joseIds
     private val cryptoIdList = CryptoUtilityCatalog.tools.map { it.id } + CryptoUtilityCatalog.standaloneIds
     private val cryptoIds = cryptoIdList.toSet()
     @AfterTest
@@ -47,21 +59,22 @@ class UtilityCatalogAssemblyTest {
     }
     @Test
     fun `registry holds every developer utility security tool and crypto adapter`() {
-        val expected = developerIds.values.flatten().toSet() + securityIds + cryptoIds
+        val expected = developerIds.values.flatten().toSet() + securityIds + cryptoIds + expansionIds
         val actual = registry.all().map { it.descriptor.id }
         assertEquals(expected, actual.toSet())
         assertEquals(actual.size, actual.toSet().size)
         assertEquals(27, developerIds.values.sumOf { it.size })
         assertEquals(5, securityIds.size)
-        assertEquals(27 + 5 + cryptoIdList.size, registry.size)
+        assertEquals(27 + 5 + cryptoIdList.size + expansionIds.size, registry.size)
     }
     @Test
-    fun `utilities are grouped into the eight catalog categories`() {
+    fun `utilities are grouped into every catalog category`() {
         val grouped = registry.grouped()
         assertEquals(UtilityCategory.entries, grouped.keys.toList())
-        assertEquals(8, grouped.size)
-        assertTrue(grouped.values.all { it.isNotEmpty() })
-        val counts = grouped.mapValues { (_, list) -> list.size }
+        assertEquals(12, grouped.size)
+        val v1Categories = UtilityCategory.entries.take(8)
+        assertTrue(UtilityCategory.entries.all { grouped.getValue(it).isNotEmpty() })
+        val counts = v1Categories.associateWith { grouped.getValue(it).size }
         val expected = mapOf(
             UtilityCategory.ENCODING to 6,
             UtilityCategory.FORMATTING to 4,
@@ -70,9 +83,12 @@ class UtilityCatalogAssemblyTest {
             UtilityCategory.INSPECTION to 10,
             UtilityCategory.COMPARISON to 1,
             UtilityCategory.SECURITY to 5,
-            UtilityCategory.CRYPTO to cryptoIdList.size
+            UtilityCategory.CRYPTO to cryptoIdList.size + joseIds.size
         )
         assertEquals(expected, counts)
+        expansionByCategory.forEach { (category, ids) ->
+            assertEquals(ids, grouped.getValue(category).map { it.descriptor.id }.toSet())
+        }
         developerIds.forEach { (category, ids) ->
             assertEquals(ids, registry.inCategory(category).map { it.descriptor.id }.toSet())
         }
@@ -83,12 +99,12 @@ class UtilityCatalogAssemblyTest {
         assertEquals(securityIds, security.map { it.descriptor.id }.toSet())
         assertTrue(security.all { it.descriptor.isSecurityTool })
         val nonCrypto = registry.all().filter { it.descriptor.category != UtilityCategory.CRYPTO }
-        assertEquals(securityIds, nonCrypto.filter { it.descriptor.isSecurityTool }.map { it.descriptor.id }.toSet())
+        assertEquals(securityIds + "pdf.security", nonCrypto.filter { it.descriptor.isSecurityTool }.map { it.descriptor.id }.toSet())
         assertEquals(securityIds, assembly.securityTools().map { it.descriptor.id }.toSet())
     }
     @Test
     fun `crypto adapters are registered under the crypto category with no missing tool`() {
-        val crypto = registry.inCategory(UtilityCategory.CRYPTO)
+        val crypto = registry.inCategory(UtilityCategory.CRYPTO).filter { it.descriptor.id !in joseIds }
         assertEquals(cryptoIdList, crypto.map { it.descriptor.id })
         assertIs<KeyGeneratorTool>(registry.get(KeyGeneratorTool.ID))
         assertTrue(crypto.all { it.descriptor.id.startsWith(CryptoUtilityCatalog.ID_PREFIX) })

@@ -87,7 +87,7 @@ class StatusBarSegmentsTest {
 
     @Test
     fun `model keeps preset and last run apart from the active tab and clears them with it`() {
-        val model = StatusModel("1.0.0", NoScheduler())
+        val model = StatusModel("1.1.0", NoScheduler())
         model.setActiveTab("Base64", 1, 2)
         model.setPreset("Staging", true)
         model.setLastRun(LastRunSummary(LocalTime.NOON, 7, true))
@@ -103,7 +103,7 @@ class StatusBarSegmentsTest {
 
     @Test
     fun `status bar segments appear, carry tooltips and accessible names, and hide when empty`() = onEdt {
-        val bar = StatusBar(StatusModel("1.0.0", NoScheduler()))
+        val bar = StatusBar(StatusModel("1.1.0", NoScheduler()))
         assertFalse(bar.presetLabel.isVisible)
         assertFalse(bar.lastRunLabel.isVisible)
         assertTrue(bar.presetLabel.accessibleContext.accessibleName.isNotBlank())
@@ -130,7 +130,7 @@ class StatusBarSegmentsTest {
             lateinit var cards: JPanel
             lateinit var frame: JFrame
             onEdt {
-                bar = StatusBar(StatusModel("1.0.0", NoScheduler()))
+                bar = StatusBar(StatusModel("1.1.0", NoScheduler()))
                 first = UtilityTabView(tabFor("first"), executor, statusBar = bar, clock = clock)
                 second = UtilityTabView(tabFor("second"), executor, statusBar = bar, clock = clock)
                 cards = JPanel(CardLayout())

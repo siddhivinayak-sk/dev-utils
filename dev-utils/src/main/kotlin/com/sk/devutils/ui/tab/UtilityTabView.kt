@@ -46,6 +46,7 @@ import com.sk.devutils.util.spi.OutputKinds
 import com.sk.devutils.util.spi.UtilityDescriptor
 import com.sk.devutils.util.spi.UtilityExample
 import com.sk.devutils.util.spi.UtilityFinding
+import com.sk.devutils.util.spi.UtilityReadiness
 import com.sk.devutils.util.spi.UtilityRequest
 import com.sk.devutils.util.spi.UtilityResult
 import java.awt.BorderLayout
@@ -890,9 +891,12 @@ class UtilityTabView(
     private fun updateRunState() {
         val running = controller.running
         val blocking = optionForm.state.blockingFindings()
-        runAction.isEnabled = !closed && !running && blocking.isEmpty()
+        val readiness = tab.utility.readiness()
+        val unavailable = readiness as? UtilityReadiness.Unavailable
+        runAction.isEnabled = !closed && !running && blocking.isEmpty() && unavailable == null
         cancelAction.isEnabled = running
         val tooltip = when {
+            unavailable != null -> Messages.text("tab.run.unavailable", unavailable.reason, unavailable.remediation)
             running -> Messages.text("tab.run.running")
             blocking.isNotEmpty() -> Messages.text("tab.run.blocked", blockingSummary(blocking))
             else -> Messages.text("tab.run.tooltip")

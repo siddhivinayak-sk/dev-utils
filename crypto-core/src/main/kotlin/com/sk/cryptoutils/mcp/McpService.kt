@@ -19,6 +19,12 @@ class McpService(
         McpRequestHandler(toolRegistry, activityLog, sessionTracker, serverInfo)
     private val server = McpServer(initialSettings, requestHandler, sessionTracker)
 
+    init {
+        toolRegistry.addSelectionListener {
+            requestHandler.notifyToolsListChanged(server.sessions())
+        }
+    }
+
     val state: McpServerState get() = server.state
     val status: McpServerStatus get() = server.currentStatus
     val currentSettings: McpSettings get() = server.currentSettings

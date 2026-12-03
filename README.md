@@ -24,7 +24,7 @@ Every download carries its own trimmed Java 25 runtime, so you do not need to in
 
 ## Utility categories
 
-The utility catalog groups tools into eight categories (`UtilityCategory` in `dev-utils/src/main/kotlin/com/sk/devutils/util/spi`).
+The utility catalog groups tools into twelve categories (`UtilityCategory` in `dev-utils/src/main/kotlin/com/sk/devutils/util/spi`).
 
 | Category | Utilities |
 |---|---|
@@ -35,7 +35,11 @@ The utility catalog groups tools into eight categories (`UtilityCategory` in `de
 | Inspection | Hash generator, checksum generator, certificate decoder, JWT encoder and decoder, regex tester, glob tester, cron expression builder, Markdown preview, XML validator, YAML validator |
 | Comparison | Text compare |
 | Security | JWT security inspector, hash identifier, IOC extractor, defang and refang, magic decoder |
-| Crypto | Hashing, MAC, password hashing, key derivation, symmetric and asymmetric encryption, key agreement, key encapsulation, digital signatures, JWE, JWS, JWT, JWK, JOSE decoder, encoding, hash identifier, JWT analyzer, certificate viewer, random generator |
+| Crypto | Hashing, MAC, password hashing, key derivation, symmetric and asymmetric encryption, key agreement, key encapsulation, digital signatures, JWE, JWS, JWT, JWK, JOSE decoder, encoding, hash identifier, JWT analyzer, certificate viewer, random generator, JOSE combo (unwrap a JWE and verify the inner JWT, or build a JWT and JWE), JWKS to PEM converter |
+| PDF | PDF creator, extractor, organizer (split, merge, watermark, bookmarks), forms, security and digital signatures (PAdES), redactor, OCR, PDF/A validator and repairer |
+| Text | Text utilities with a searchable, grouped action menu (case, sort, line, whitespace, search and replace actions) |
+| Network | HTTP/HTTPS client with traffic inspector, capturing proxy, OAuth 2.0, WebSocket and Server-Sent Events, Postman, OpenAPI, cURL and HAR import and export |
+| Data | Notes stored in the configuration database |
 
 ## Download
 
@@ -43,15 +47,15 @@ Download the files from the GitHub release named `Dev Utils <version>` on the [r
 
 Every file is named `dev-utils-<version>-<platform>.<extension>`. Each platform has one portable archive, which runs after extraction, and two native installers. The release also contains one checksum file, `dev-utils-<version>-SHA256SUMS.txt`, that covers every file.
 
-The table uses version `1.0.0` as an example.
+The table uses version `1.1.0` as an example.
 
 | Platform | Portable archive | Native installers | Supported OS versions (Java 25 runtime) |
 |---|---|---|---|
-| `windows-x64` | `dev-utils-1.0.0-windows-x64.zip` | `dev-utils-1.0.0-windows-x64.msi`, `dev-utils-1.0.0-windows-x64.exe` | Windows 11; Windows Server 2016, 2019, 2022, 2025 |
-| `macos-x64` (Intel) | `dev-utils-1.0.0-macos-x64.zip` | `dev-utils-1.0.0-macos-x64.dmg`, `dev-utils-1.0.0-macos-x64.pkg` | macOS 15 ¹ |
-| `macos-arm64` (Apple silicon) | `dev-utils-1.0.0-macos-arm64.zip` | `dev-utils-1.0.0-macos-arm64.dmg`, `dev-utils-1.0.0-macos-arm64.pkg` | macOS 15 ¹, macOS 26 |
-| `linux-x64` | `dev-utils-1.0.0-linux-x64.tar.gz` | `dev-utils-1.0.0-linux-x64.deb`, `dev-utils-1.0.0-linux-x64.rpm` | Ubuntu 24.04 LTS, 26.04 LTS; RHEL 8, 9, 10; Oracle Linux 8, 9, 10; SLES 15, 16 ² |
-| `linux-arm64` | `dev-utils-1.0.0-linux-arm64.tar.gz` | `dev-utils-1.0.0-linux-arm64.deb`, `dev-utils-1.0.0-linux-arm64.rpm` | RHEL 8, 9, 10; Oracle Linux 8, 9, 10 ²; built and smoke-tested on Ubuntu 24.04 |
+| `windows-x64` | `dev-utils-1.1.0-windows-x64.zip` | `dev-utils-1.1.0-windows-x64.msi`, `dev-utils-1.1.0-windows-x64.exe` | Windows 11; Windows Server 2016, 2019, 2022, 2025 |
+| `macos-x64` (Intel) | `dev-utils-1.1.0-macos-x64.zip` | `dev-utils-1.1.0-macos-x64.dmg`, `dev-utils-1.1.0-macos-x64.pkg` | macOS 15 ¹ |
+| `macos-arm64` (Apple silicon) | `dev-utils-1.1.0-macos-arm64.zip` | `dev-utils-1.1.0-macos-arm64.dmg`, `dev-utils-1.1.0-macos-arm64.pkg` | macOS 15 ¹, macOS 26 |
+| `linux-x64` | `dev-utils-1.1.0-linux-x64.tar.gz` | `dev-utils-1.1.0-linux-x64.deb`, `dev-utils-1.1.0-linux-x64.rpm` | Ubuntu 24.04 LTS, 26.04 LTS; RHEL 8, 9, 10; Oracle Linux 8, 9, 10; SLES 15, 16 ² |
+| `linux-arm64` | `dev-utils-1.1.0-linux-arm64.tar.gz` | `dev-utils-1.1.0-linux-arm64.deb`, `dev-utils-1.1.0-linux-arm64.rpm` | RHEL 8, 9, 10; Oracle Linux 8, 9, 10 ²; built and smoke-tested on Ubuntu 24.04 |
 
 The OS versions come from the [Oracle JDK 25 Certified System Configurations](https://www.oracle.com/java/technologies/javase/products-doc-jdk25certconfig.html). Dev Utils bundles an OpenJDK 25 runtime (Eclipse Temurin in release builds), so other recent versions of these systems usually work but are not certified.
 
@@ -62,13 +66,13 @@ There is no `windows-arm64` package. See [Platform support notes](#platform-supp
 
 ### Pre-release versions
 
-A pre-release such as `1.0.0-rc.1` keeps its full version in every file name (`dev-utils-1.0.0-rc.1-linux-x64.deb`). Inside the packages the version is mapped to what each format accepts:
+A pre-release such as `1.1.0-rc.1` keeps its full version in every file name (`dev-utils-1.1.0-rc.1-linux-x64.deb`). Inside the packages the version is mapped to what each format accepts:
 
-| Format | Package version for `1.0.0-rc.1` |
+| Format | Package version for `1.1.0-rc.1` |
 |---|---|
-| DEB, RPM | `1.0.0~rc.1` (sorts before `1.0.0`, so the final release upgrades it) |
-| MSI, EXE, DMG, PKG | `1.0.0` (these formats accept numbers only) |
-| zip, tar.gz | `1.0.0-rc.1` |
+| DEB, RPM | `1.1.0~rc.1` (sorts before `1.1.0`, so the final release upgrades it) |
+| MSI, EXE, DMG, PKG | `1.1.0` (these formats accept numbers only) |
+| zip, tar.gz | `1.1.0-rc.1` |
 
 Because MSI, EXE, DMG, and PKG see the same number for a pre-release and its final release, uninstall a pre-release before you install the final release of the same number if the installer does not replace it.
 
@@ -79,19 +83,19 @@ Download `dev-utils-<version>-SHA256SUMS.txt` into the folder that holds the fil
 **Linux**
 
 ```sh
-sha256sum -c --ignore-missing dev-utils-1.0.0-SHA256SUMS.txt
+sha256sum -c --ignore-missing dev-utils-1.1.0-SHA256SUMS.txt
 ```
 
 **macOS**
 
 ```sh
-shasum -a 256 -c --ignore-missing dev-utils-1.0.0-SHA256SUMS.txt
+shasum -a 256 -c --ignore-missing dev-utils-1.1.0-SHA256SUMS.txt
 ```
 
 If your `shasum` does not accept `--ignore-missing`, check only the line of your file:
 
 ```sh
-grep ' dev-utils-1.0.0-macos-arm64.dmg$' dev-utils-1.0.0-SHA256SUMS.txt | shasum -a 256 -c
+grep ' dev-utils-1.1.0-macos-arm64.dmg$' dev-utils-1.1.0-SHA256SUMS.txt | shasum -a 256 -c
 ```
 
 Both commands print `<file name>: OK` when the file is intact.
@@ -99,8 +103,8 @@ Both commands print `<file name>: OK` when the file is intact.
 **Windows (PowerShell)**
 
 ```powershell
-$file = "dev-utils-1.0.0-windows-x64.msi"
-$expected = (Select-String -Path dev-utils-1.0.0-SHA256SUMS.txt -SimpleMatch "  $file").Line.Split(' ')[0]
+$file = "dev-utils-1.1.0-windows-x64.msi"
+$expected = (Select-String -Path dev-utils-1.1.0-SHA256SUMS.txt -SimpleMatch "  $file").Line.Split(' ')[0]
 $actual = (Get-FileHash -Algorithm SHA256 $file).Hash.ToLower()
 if ($actual -eq $expected) { "OK: $file" } else { "MISMATCH: $file" }
 ```
@@ -156,7 +160,7 @@ Pick the download that matches your Mac: `macos-arm64` for Apple silicon, `macos
 3. Remove the quarantine flag, then double-click the app:
 
    ```sh
-   xattr -dr com.apple.quarantine "dev-utils-1.0.0-macos-arm64/Dev Utils.app"
+   xattr -dr com.apple.quarantine "dev-utils-1.1.0-macos-arm64/Dev Utils.app"
    ```
 
 ### Linux
@@ -166,14 +170,14 @@ The DEB and RPM packages install Dev Utils into `/opt/dev-utils` and add a **Dev
 **DEB (Debian, Ubuntu)**
 
 ```sh
-sudo apt install ./dev-utils-1.0.0-linux-x64.deb
+sudo apt install ./dev-utils-1.1.0-linux-x64.deb
 ```
 
 **RPM (Fedora, RHEL, Oracle Linux, SUSE)**
 
 ```sh
-sudo dnf install ./dev-utils-1.0.0-linux-x64.rpm
-# SUSE: sudo zypper install ./dev-utils-1.0.0-linux-x64.rpm
+sudo dnf install ./dev-utils-1.1.0-linux-x64.rpm
+# SUSE: sudo zypper install ./dev-utils-1.1.0-linux-x64.rpm
 ```
 
 The RPM is not GPG-signed. If your package manager refuses it for that reason, add `--nogpgcheck` (dnf) or `--allow-unsigned-rpm` (zypper).
@@ -187,8 +191,8 @@ Start Dev Utils from the desktop menu, or from a terminal:
 **Portable archive**
 
 ```sh
-tar -xzf dev-utils-1.0.0-linux-x64.tar.gz
-"./dev-utils-1.0.0-linux-x64/bin/Dev Utils"
+tar -xzf dev-utils-1.1.0-linux-x64.tar.gz
+"./dev-utils-1.1.0-linux-x64/bin/Dev Utils"
 ```
 
 The portable archive adds no menu entry. You can move the extracted folder anywhere; it needs no root rights.
@@ -213,7 +217,7 @@ Windows marks downloaded files, and SmartScreen shows **Windows protected your P
 |---|---|
 | EXE installer | In the SmartScreen dialog, click **More info**, then **Run anyway**. |
 | MSI installer | Same as the EXE: **More info** > **Run anyway**. |
-| Portable zip | Before extracting, right-click the zip > **Properties** > select **Unblock** > **OK**. The extracted files then open without a prompt. If you already extracted it, unblock the files in PowerShell: `Get-ChildItem -Recurse .\dev-utils-1.0.0-windows-x64 \| Unblock-File`, or click **More info** > **Run anyway** when `Dev Utils.exe` starts. |
+| Portable zip | Before extracting, right-click the zip > **Properties** > select **Unblock** > **OK**. The extracted files then open without a prompt. If you already extracted it, unblock the files in PowerShell: `Get-ChildItem -Recurse .\dev-utils-1.1.0-windows-x64 \| Unblock-File`, or click **More info** > **Run anyway** when `Dev Utils.exe` starts. |
 
 If **Smart App Control** is on (Windows 11), it blocks unsigned apps and offers no per-app exception ([Microsoft FAQ](https://support.microsoft.com/en-us/windows/smart-app-control-frequently-asked-questions-285ea03d-fa88-4d56-882e-6698afdb7003)). In that case wait for a signed release, or run Dev Utils from the shaded JAR.
 
@@ -303,7 +307,7 @@ On Windows use `dev-utils-console.exe` for these options, because `Dev Utils.exe
 The output has the format `Dev Utils <version> (Java <runtime version>, <OS name> <CPU architecture>)`, for example:
 
 ```text
-Dev Utils 1.0.0 (Java 25.0.1+8-LTS, Linux amd64)
+Dev Utils 1.1.0 (Java 25.0.1+8-LTS, Linux amd64)
 ```
 
 ### Smoke test
@@ -355,9 +359,9 @@ The shaded JAR contains the application and all libraries but no Java runtime, s
 
 ```sh
 ./gradlew :dev-utils:shadowJar          # also built by ./gradlew build
-java --enable-native-access=ALL-UNNAMED -jar dev-utils/build/libs/dev-utils-1.0.0.jar
-java --enable-native-access=ALL-UNNAMED -jar dev-utils/build/libs/dev-utils-1.0.0.jar --version
-DEV_UTILS_DATA_DIR="$(mktemp -d)" java --enable-native-access=ALL-UNNAMED -jar dev-utils/build/libs/dev-utils-1.0.0.jar --smoke-test
+java --enable-native-access=ALL-UNNAMED -jar dev-utils/build/libs/dev-utils-1.1.0.jar
+java --enable-native-access=ALL-UNNAMED -jar dev-utils/build/libs/dev-utils-1.1.0.jar --version
+DEV_UTILS_DATA_DIR="$(mktemp -d)" java --enable-native-access=ALL-UNNAMED -jar dev-utils/build/libs/dev-utils-1.1.0.jar --smoke-test
 ```
 
 Without `--enable-native-access=ALL-UNNAMED` the JAR still runs, but the JDK prints native-access warnings when DuckDB and webp-imageio load their libraries. The packaged launchers pass this option already (`jpackageJavaOptions` in `gradle.properties`).

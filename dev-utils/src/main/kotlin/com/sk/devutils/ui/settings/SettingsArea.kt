@@ -92,12 +92,14 @@ class SettingsArea(
     val shortcutScheme: KeyboardShortcutScheme = KeyboardShortcutScheme(),
     mcpController: McpServerController? = null,
     masterPassword: MasterPasswordControl? = null,
-    securityPrompts: SecurityPrompts = SwingSecurityPrompts()
+    securityPrompts: SecurityPrompts = SwingSecurityPrompts(),
+    onMcpHelp: (() -> Unit)? = null
 ) : JPanel(BorderLayout()), AutoCloseable {
 
     private val tabs = JTabbedPane()
     private val mcpPanel: McpSettingsPanel? = mcpController?.let(::McpSettingsPanel)
-    private val mcpTab: JComponent? = mcpPanel?.let(::JScrollPane)
+    private val mcpSelector: McpToolSelectorPanel? = mcpController?.let { McpToolSelectorPanel(it, it::unavailableTools, onMcpHelp) }
+    private val mcpTab: JComponent? = mcpPanel?.let { JScrollPane(mcpTabContent(it, mcpSelector)) }
     val securityPanel = SecurityPanel(SecurityController(masterPassword, securityPrompts))
     private val securityTab = JScrollPane(securityPanel)
 
@@ -153,6 +155,7 @@ class SettingsArea(
         if (closed) return
         closed = true
         subscription.close()
+        mcpSelector?.close()
         mcpPanel?.close()
         securityPanel.close()
     }
@@ -428,10 +431,13 @@ class SettingsArea(
             mcpController: McpServerController? = null,
             openMcpTab: Boolean = false,
             masterPassword: MasterPasswordControl? = null,
-            openSecurityTab: Boolean = false
+            openSecurityTab: Boolean = false,
+            onMcpHelp: (() -> Unit)? = null
         ): JDialog {
             val window = owner?.let { it as? Window ?: SwingUtilities.getWindowAncestor(it) }
-            val area = SettingsArea(appearanceService, shortcutScheme, mcpController, masterPassword)
+            val area = SettingsArea(
+                appearanceService, shortcutScheme, mcpController, masterPassword, onMcpHelp = onMcpHelp
+            )
             if (openMcpTab) area.selectMcpTab()
             if (openSecurityTab) area.selectSecurityTab()
             val dialog = JDialog(window, Messages.text("settings.title"))

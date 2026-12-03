@@ -7,7 +7,7 @@ object UtilityExamples {
 
     private val byUtility: Map<String, List<UtilityExample>> by lazy {
         EncodingExamples.all + FormatExamples.all + ConvertExamples.all + GenerateExamples.all +
-            InspectExamples.all + SecurityExamples.all + CryptoExamples.all
+            InspectExamples.all + SecurityExamples.all + CryptoExamples.all + ExpansionExamples.all
     }
 
     fun forUtility(utilityId: String): List<UtilityExample> = byUtility[utilityId].orEmpty()

@@ -51,6 +51,71 @@ class McpMessageHandlingTest {
     }
 
     @Test
+    fun initializeAnswersWithClientRequestedVersionAndDeclaresListChanged() {
+        for (version in listOf("2025-06-18", "2024-11-05")) {
+            session.delivered.clear()
+            val body = """{"jsonrpc":"2.0","id":1,"method":"initialize","params":""" +
+                """{"protocolVersion":"$version"}}"""
+            val result = sendForResult(body)
+            assertEquals(version, result.get("protocolVersion").stringValue())
+            assertTrue(result.get("capabilities").get("tools").get("listChanged").booleanValue())
+        }
+    }
+
+    @Test
+    fun toolsListCarriesAllFiveAnnotationFields() {
+        val tools = sendForResult(toolsList(2)).get("tools")
+        for (index in 0 until tools.size()) {
+            val annotations = tools.get(index).get("annotations")
+            for (field in listOf("title", "readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint")) {
+                assertTrue(annotations.has(field), "missing $field")
+            }
+        }
+    }
+
+    @Test
+    fun toolsListIsEmptyWhenNoToolIsEnabled() {
+        registry.tools().forEach { registry.setEnabled(it.name, false) }
+        val tools = sendForResult(toolsList(2)).get("tools")
+        assertEquals(0, tools.size())
+    }
+
+    @Test
+    fun externalToolIsListedCalledAndGatedByEnabledState() {
+        var calls = 0
+        val template = registry.tool("hash")!!
+        val external = template.copy(
+            name = "ext_tool",
+            enabled = false,
+            defaultEnabled = false
+        )
+        registry.registerExternal(listOf(external)) { _, _, _ ->
+            calls++
+            McpToolResult(listOf(McpToolContent.text("ok")), false)
+        }
+        assertFalse(registry.isEnabled("ext_tool"))
+        assertFalse(registry.listedTools().any { it.name == "ext_tool" })
+        val failure = org.junit.jupiter.api.assertThrows<McpToolCallException> {
+            registry.call("ext_tool", mapper.createObjectNode(), "x")
+        }
+        assertTrue(failure.error.message.contains("disabled"))
+        assertEquals(0, calls)
+        registry.setEnabled("ext_tool", true)
+        assertTrue(registry.listedTools().any { it.name == "ext_tool" })
+        registry.call("ext_tool", mapper.createObjectNode(), "x")
+        assertEquals(1, calls)
+    }
+
+    @Test
+    fun selectionChangeNotifiesSessions() {
+        registry.addSelectionListener { handler.notifyToolsListChanged(listOf(session)) }
+        registry.setEnabled("mac", false)
+        val message = singleResponse()
+        assertEquals("notifications/tools/list_changed", message.get("method").stringValue())
+        assertFalse(message.has("id"))
+    }
+
+    @Test
     fun toolsListReturnsEnabledToolsAndOmitsDisabled() {
         registry.setEnabled("mac", false)
         val result = sendForResult(toolsList(2))

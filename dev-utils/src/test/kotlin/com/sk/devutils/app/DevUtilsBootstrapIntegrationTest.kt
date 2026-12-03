@@ -59,9 +59,11 @@ class DevUtilsBootstrapIntegrationTest {
                     .filter { reference.algorithmsFor(it).isNotEmpty() }
                     .map { CryptoUtilityCatalog.specFor(it).id } + CryptoUtilityCatalog.standaloneIds
                 val registered = context.registry.all().associateBy { it.descriptor.id }
-                val expectedIds = (developer + security).map { it.descriptor.id } + cryptoIds
+                val expansion = assembly.expansionUtilities()
+                val expectedIds = (developer + security + expansion).map { it.descriptor.id } + cryptoIds
                 assertEquals(27, developer.size)
                 assertEquals(5, security.size)
+                assertEquals(14, expansion.size)
                 assertEquals(expectedIds.toSet(), registered.keys)
                 assertEquals(expectedIds.size, context.registry.size)
                 assertEquals(
@@ -69,20 +71,21 @@ class DevUtilsBootstrapIntegrationTest {
                     cryptoIds.toSet()
                 )
                 assertEquals(reference.categories(), context.operations.categories())
-                (developer + security).forEach { utility ->
+                (developer + security + expansion).forEach { utility ->
                     val actual = registered.getValue(utility.descriptor.id).descriptor
                     assertEquals(utility.descriptor.category, actual.category)
                     assertEquals(utility.descriptor.isSecurityTool, actual.isSecurityTool)
                 }
                 val crypto = context.registry.inCategory(UtilityCategory.CRYPTO).map { it.descriptor.id }
-                assertEquals(cryptoIds.toSet(), crypto.toSet())
-                assertEquals(cryptoIds.size, crypto.size)
+                val joseIds = setOf("jose-combo", "jwks-convert")
+                assertEquals(cryptoIds.toSet() + joseIds, crypto.toSet())
+                assertEquals(cryptoIds.size + joseIds.size, crypto.size)
                 val securityIds = context.registry.inCategory(UtilityCategory.SECURITY).map { it.descriptor.id }
                 assertEquals(security.map { it.descriptor.id }.toSet(), securityIds.toSet())
                 val grouped = context.registry.grouped()
                 assertEquals(UtilityCategory.entries, grouped.keys.toList())
-                assertEquals(8, grouped.size)
-                assertTrue(grouped.values.all { it.isNotEmpty() })
+                assertEquals(12, grouped.size)
+                assertTrue(UtilityCategory.entries.all { grouped.getValue(it).isNotEmpty() })
             }
         }
     }

@@ -9,4 +9,6 @@ interface Utility {
     fun run(request: UtilityRequest): UtilityResult
 
     fun supportsStreaming(): Boolean
+
+    fun readiness(): UtilityReadiness = UtilityReadiness.Ready
 }

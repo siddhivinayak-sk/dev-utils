@@ -227,7 +227,7 @@ class DbSecretProtectionService(
 
     private fun sealPlaintextSecrets(table: SecretTable, key: ByteArray, salt: ByteArray) {
         val rows = selectSecrets(table, SecretProtection.PLAINTEXT.name, false)
-        connection.prepareStatement(UPDATE_SECRET.format(table.name)).use { statement ->
+        connection.prepareStatement(updateSql(table)).use { statement ->
             for (row in rows) {
                 val nonce = SecretSealer.newNonce(random)
                 val sealed = SecretSealer.seal(key, nonce, row.bytes)
@@ -235,8 +235,7 @@ class DbSecretProtectionService(
                 statement.setBytes(2, sealed)
                 statement.setBytes(3, salt)
                 statement.setBytes(4, nonce)
-                statement.setString(5, row.configurationId)
-                statement.setString(6, row.role)
+                bindKey(statement, table, row)
                 statement.addBatch()
                 row.bytes.fill(0)
             }
@@ -247,7 +246,7 @@ class DbSecretProtectionService(
     private fun revealSealedSecrets(table: SecretTable, key: ByteArray) {
         val rows = selectSecrets(table, SecretProtection.AESGCM.name, true)
         val revealed = ArrayList<ByteArray>()
-        connection.prepareStatement(UPDATE_SECRET.format(table.name)).use { statement ->
+        connection.prepareStatement(updateSql(table)).use { statement ->
             try {
                 for (row in rows) {
                     val nonce = row.nonce ?: throw MasterPasswordStateException("Sealed secret is missing its nonce")
@@ -257,8 +256,7 @@ class DbSecretProtectionService(
                     statement.setBytes(2, plaintext)
                     statement.setNull(3, Types.BLOB)
                     statement.setNull(4, Types.BLOB)
-                    statement.setString(5, row.configurationId)
-                    statement.setString(6, row.role)
+                    bindKey(statement, table, row)
                     statement.addBatch()
                 }
                 statement.executeBatch()
@@ -270,7 +268,7 @@ class DbSecretProtectionService(
 
     private fun reSealSecrets(table: SecretTable, currentKey: ByteArray, nextKey: ByteArray, salt: ByteArray) {
         val rows = selectSecrets(table, SecretProtection.AESGCM.name, true)
-        connection.prepareStatement(UPDATE_SECRET.format(table.name)).use { statement ->
+        connection.prepareStatement(updateSql(table)).use { statement ->
             for (row in rows) {
                 val nonce = row.nonce ?: throw MasterPasswordStateException("Sealed secret is missing its nonce")
                 val plaintext = SecretSealer.open(currentKey, nonce, row.bytes)
@@ -280,13 +278,28 @@ class DbSecretProtectionService(
                 statement.setBytes(2, sealed)
                 statement.setBytes(3, salt)
                 statement.setBytes(4, nextNonce)
-                statement.setString(5, row.configurationId)
-                statement.setString(6, row.role)
+                bindKey(statement, table, row)
                 statement.addBatch()
                 plaintext.fill(0)
             }
             statement.executeBatch()
         }
+    }
+
+    private fun updateSql(table: SecretTable): String {
+        val role = table.roleColumn?.let { " AND $it = ?" } ?: ""
+        return "UPDATE ${table.name} SET protection = ?, secret_bytes = ?, kdf_salt = ?, cipher_nonce = ? " +
+            "WHERE ${table.ownerColumn} = CAST(? AS UUID)$role"
+    }
+
+    private fun selectSql(table: SecretTable): String {
+        val columns = listOfNotNull(table.ownerColumn, table.roleColumn, "secret_bytes", "cipher_nonce")
+        return "SELECT ${columns.joinToString(", ")} FROM ${table.name} WHERE protection = ?"
+    }
+
+    private fun bindKey(statement: java.sql.PreparedStatement, table: SecretTable, row: SecretRowRef) {
+        statement.setString(5, row.configurationId)
+        if (table.roleColumn != null) statement.setString(6, row.role)
     }
 
     private fun requireTablesPresent() {
@@ -301,14 +314,14 @@ class DbSecretProtectionService(
 
     private fun selectSecrets(table: SecretTable, protection: String, withNonce: Boolean): List<SecretRowRef> {
         val rows = ArrayList<SecretRowRef>()
-        connection.prepareStatement(SELECT_SECRETS.format(table.name)).use { statement ->
+        connection.prepareStatement(selectSql(table)).use { statement ->
             statement.setString(1, protection)
             statement.executeQuery().use { result ->
                 while (result.next()) {
                     rows.add(
                         SecretRowRef(
-                            configurationId = result.getString("configuration_id"),
-                            role = result.getString("secret_role"),
+                            configurationId = result.getString(table.ownerColumn),
+                            role = table.roleColumn?.let { result.getString(it) },
                             bytes = result.getBytes("secret_bytes"),
                             nonce = if (withNonce) result.getBytes("cipher_nonce") else null
                         )
@@ -396,7 +409,7 @@ class DbSecretProtectionService(
 
     private data class SecretRowRef(
         val configurationId: String,
-        val role: String,
+        val role: String?,
         val bytes: ByteArray,
         val nonce: ByteArray?
     )
@@ -419,15 +432,6 @@ class DbSecretProtectionService(
 
         private const val PROBE_TABLE =
             "SELECT 1 FROM %s WHERE FALSE"
-
-        private const val SELECT_SECRETS =
-            "SELECT configuration_id, secret_role, secret_bytes, cipher_nonce " +
-                "FROM %s WHERE protection = ?"
-
-        private const val UPDATE_SECRET =
-            "UPDATE %s SET protection = ?, secret_bytes = ?, " +
-                "kdf_salt = ?, cipher_nonce = ? " +
-                "WHERE configuration_id = CAST(? AS UUID) AND secret_role = ?"
 
         private const val SELECT_META =
             "SELECT enabled, kdf_name, kdf_params_json, verifier " +

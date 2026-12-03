@@ -39,6 +39,13 @@ sealed interface PreviewModel {
 
     data class KeyValueTable(val rows: List<Pair<String, String>>) : PreviewModel
 
+    data class Table(val headers: List<String>, val rows: List<List<String>>) : PreviewModel {
+        init {
+            require(headers.isNotEmpty()) { "A table needs at least one column" }
+            require(rows.all { it.size == headers.size }) { "Every row must have one cell per column" }
+        }
+    }
+
     data class GroupedLists(val groups: Map<String, List<String>>) : PreviewModel
 
     data class DiffResult(val added: Int, val removed: Int, val changed: Int) : PreviewModel

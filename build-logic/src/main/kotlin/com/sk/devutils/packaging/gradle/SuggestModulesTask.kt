@@ -42,6 +42,16 @@ abstract class SuggestModulesTask : PackagingTask() {
     @get:Input
     abstract val multiReleaseVersion: Property<Int>
 
+    /**
+     * File-name prefixes of JARs that jdeps cannot analyse and that are therefore left out of the analysis.
+     * `jaxb-api` (JAXB reference implementation pulled in by veraPDF) ships a `module-info` that requires the
+     * JDK 8 module `java.activation`, which makes jdeps abort with "Module java.activation not found". The
+     * JAR is still packaged; the modules it needs (`java.xml`, `java.desktop`, `java.logging`) are in the
+     * Required_Module_Set.
+     */
+    @get:Input
+    abstract val excludedJarPrefixes: ListProperty<String>
+
     /** Report file; convention `build/reports/suggest-modules.txt`. */
     @get:OutputFile
     abstract val reportFile: RegularFileProperty
@@ -52,7 +62,9 @@ abstract class SuggestModulesTask : PackagingTask() {
 
     override fun packagingAction(context: PackagingContext) {
         val directory = classpathDirectory.get().asFile
-        val jars = directory.listFiles { file -> file.isFile && file.name.endsWith(".jar") }.orEmpty().sortedBy { it.name }
+        val jars = directory.listFiles { file -> file.isFile && file.name.endsWith(".jar") }.orEmpty()
+            .filterNot { jar -> excludedJarPrefixes.get().any { jar.name.startsWith(it) } }
+            .sortedBy { it.name }
         if (jars.isEmpty()) throw GradleException("No JAR files found in $directory; run prepareAppClasspath first.")
 
         val detected = ModuleSuggestions.parseJdepsOutput(runJdeps(context.tools.jdeps, directory, jars))
@@ -114,6 +126,7 @@ abstract class SuggestModulesTask : PackagingTask() {
                 classpathDirectory.convention(appClasspath.flatMap { it.outputDirectory })
                 requiredModules.convention(project.provider { RequiredModules.load() })
                 multiReleaseVersion.convention(extension.jdkToolchainVersion)
+                excludedJarPrefixes.convention(listOf("jaxb-api-"))
                 reportFile.convention(project.layout.buildDirectory.file(REPORT_PATH))
             }
     }

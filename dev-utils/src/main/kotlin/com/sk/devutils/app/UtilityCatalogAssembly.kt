@@ -2,6 +2,7 @@ package com.sk.devutils.app
 import com.sk.cryptoutils.app.ExecutionEngine
 import com.sk.cryptoutils.app.OperationRegistry
 import com.sk.cryptoutils.crypto.provider.SecureRandomFactory
+import com.sk.cryptoutils.persist.store.NotesRepository
 import com.sk.devutils.util.UtilityRegistry
 import com.sk.devutils.util.compare.TextCompareTool
 import com.sk.devutils.util.convert.ImageCompressTool
@@ -22,6 +23,8 @@ import com.sk.devutils.util.format.XmlFormatterTool
 import com.sk.devutils.util.generate.LoremTool
 import com.sk.devutils.util.generate.PasswordTool
 import com.sk.devutils.util.generate.UuidTool
+import com.sk.devutils.util.http.HttpClientSession
+import com.sk.devutils.util.http.HttpClientUtility
 import com.sk.devutils.util.inspect.CertificateDecoderTool
 import com.sk.devutils.util.inspect.ChecksumTool
 import com.sk.devutils.util.inspect.CronTool
@@ -30,12 +33,25 @@ import com.sk.devutils.util.inspect.HashGeneratorTool
 import com.sk.devutils.util.inspect.JwtTool
 import com.sk.devutils.util.inspect.MarkdownTool
 import com.sk.devutils.util.inspect.RegexTool
+import com.sk.devutils.util.jose.JoseComboUtility
+import com.sk.devutils.util.jwks.JwksConverterUtility
+import com.sk.devutils.util.notes.NotesUtility
+import com.sk.devutils.util.pdf.PdfARepairerTool
+import com.sk.devutils.util.pdf.PdfAValidatorTool
+import com.sk.devutils.util.pdf.PdfCreatorTool
+import com.sk.devutils.util.pdf.PdfExtractorTool
+import com.sk.devutils.util.pdf.PdfFormsTool
+import com.sk.devutils.util.pdf.PdfOcrTool
+import com.sk.devutils.util.pdf.PdfOrganizerTool
+import com.sk.devutils.util.pdf.PdfRedactorTool
+import com.sk.devutils.util.pdf.PdfSecurityTool
 import com.sk.devutils.util.security.DefangTool
 import com.sk.devutils.util.security.HashIdentifierTool
 import com.sk.devutils.util.security.IocExtractorTool
 import com.sk.devutils.util.security.JwtInspectorTool
 import com.sk.devutils.util.security.MagicDecoderTool
 import com.sk.devutils.util.spi.Utility
+import com.sk.devutils.util.text.TextSuiteUtility
 import com.sk.devutils.util.validate.XmlValidatorTool
 import com.sk.devutils.util.validate.YamlValidatorTool
 import java.security.SecureRandom
@@ -44,7 +60,9 @@ class UtilityCatalogAssembly(
     private val operationRegistry: OperationRegistry,
     private val engine: ExecutionEngine,
     private val clock: Clock = Clock.systemUTC(),
-    private val random: SecureRandom = SecureRandomFactory.shared()
+    private val random: SecureRandom = SecureRandomFactory.shared(),
+    val httpSession: HttpClientSession = HttpClientSession(),
+    private val notesRepository: () -> NotesRepository? = { null }
 ) {
     fun developerUtilities(hashGenerator: HashGeneratorTool = hashGenerator()): List<Utility> =
         encoding() + formatting() + validation() + conversion() + generation() +
@@ -56,10 +74,27 @@ class UtilityCatalogAssembly(
         IocExtractorTool(),
         DefangTool()
     )
+    fun expansionUtilities(): List<Utility> = listOf(
+        JoseComboUtility(clock = clock),
+        JwksConverterUtility(clock = clock),
+        TextSuiteUtility(),
+        PdfCreatorTool(),
+        PdfExtractorTool(),
+        PdfOrganizerTool(),
+        PdfFormsTool(),
+        PdfSecurityTool(),
+        PdfAValidatorTool(),
+        PdfRedactorTool(),
+        PdfOcrTool(),
+        PdfARepairerTool(),
+        HttpClientUtility { httpSession.executor },
+        NotesUtility { notesRepository()?.store() }
+    )
+
     fun missingCryptoTools(): List<CryptoToolSpec> = CryptoUtilityCatalog.missingTools(operationRegistry)
     fun assemble(): UtilityRegistry {
         val hashGenerator = hashGenerator()
-        val target = UtilityRegistry(developerUtilities(hashGenerator) + securityTools(hashGenerator))
+        val target = UtilityRegistry(developerUtilities(hashGenerator) + securityTools(hashGenerator) + expansionUtilities())
         CryptoUtilityCatalog.registerAll(target, operationRegistry, engine)
         return target
     }

@@ -17,6 +17,9 @@ val jsonSchemaValidatorVersion = providers.gradleProperty("jsonSchemaValidatorVe
 val jsonPathVersion = providers.gradleProperty("jsonPathVersion").get()
 val webpImageioVersion = providers.gradleProperty("webpImageioVersion").get()
 val twelveMonkeysVersion = providers.gradleProperty("twelveMonkeysVersion").get()
+val pdfboxVersion = providers.gradleProperty("pdfboxVersion").get()
+val openhtmltopdfVersion = providers.gradleProperty("openhtmltopdfVersion").get()
+val verapdfVersion = providers.gradleProperty("verapdfVersion").get()
 val junitVersion = providers.gradleProperty("junitVersion").get()
 val kotestVersion = providers.gradleProperty("kotestVersion").get()
 val jacocoVersion = providers.gradleProperty("jacocoVersion").get()
@@ -42,10 +45,19 @@ dependencies {
     implementation("com.twelvemonkeys.imageio:imageio-bmp:$twelveMonkeysVersion")
     implementation("com.twelvemonkeys.imageio:imageio-jpeg:$twelveMonkeysVersion")
     implementation("com.twelvemonkeys.imageio:imageio-webp:$twelveMonkeysVersion")
+    implementation("org.apache.pdfbox:pdfbox:$pdfboxVersion")
+    implementation("org.apache.pdfbox:fontbox:$pdfboxVersion")
+    implementation("org.apache.pdfbox:xmpbox:$pdfboxVersion")
+    implementation("io.github.openhtmltopdf:openhtmltopdf-pdfbox:$openhtmltopdfVersion")
+    implementation("io.github.openhtmltopdf:openhtmltopdf-rtl-support:$openhtmltopdfVersion")
+    implementation("org.verapdf:validation-model:$verapdfVersion")
     testImplementation(kotlin("test"))
     testImplementation("org.junit.jupiter:junit-jupiter:$junitVersion")
     testImplementation("io.kotest:kotest-property:$kotestVersion")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+configurations.configureEach {
+    exclude(group = "com.openhtmltopdf")
 }
 kotlin {
     jvmToolchain(jdkToolchainVersion.toInt())
@@ -112,3 +124,93 @@ tasks.register<Test>("shadedJarLaunchTest") {
         listOf("-Ddevutils.shadedJar=${shadedJar.get().asFile.absolutePath}")
     })
 }
+
+// ---- 1.1.0 size accounting (Requirements 20.11, 20.13, 20.14, 20.18) ----------------------------------------
+// `dependencySizeReport` measures each third-party library added in 1.1.0 (jar size on the runtime class path)
+// and fails when the sum exceeds `dependencySizeBudgetMb`. `installerSizeReport` reports the size of the
+// Distribution_Artifacts and their increase over the 1.0.0 baseline (`installerSizeBaselineBytes`), and fails
+// when the increase exceeds `installerSizeIncreaseBudgetMb`. Neither task is wired into `build` or `check`;
+// `installerSizeReport` finalizes `packageAll`.
+val newLibraryPrefixes = listOf(
+    "org.apache.pdfbox:", "io.github.openhtmltopdf:", "org.verapdf:", "net.sf.saxon:", "org.mozilla:rhino",
+    "com.sun.xml.bind:", "javax.xml.bind:", "javax.activation:", "org.xmlresolver:", "com.github.jai-imageio:",
+    "com.github.jbig2dec:", "org.jbig2", "org.apache.commons:commons-logging"
+)
+val runtimeArtifactEntries: Provider<List<String>> = configurations.named("runtimeClasspath").flatMap { configuration ->
+    configuration.incoming.artifacts.resolvedArtifacts.map { artifacts ->
+        artifacts.mapNotNull { artifact ->
+            val id = artifact.id.componentIdentifier
+            if (id is org.gradle.api.artifacts.component.ModuleComponentIdentifier) {
+                "${id.group}:${id.module}:${id.version}|${artifact.file.length()}"
+            } else {
+                null
+            }
+        }
+    }
+}
+val dependencySizeBudgetBytes = providers.gradleProperty("dependencySizeBudgetMb").map { it.toLong() * 1024 * 1024 }
+val dependencySizeReportFile = layout.buildDirectory.file("reports/dependency-sizes.txt")
+tasks.register("dependencySizeReport") {
+    group = LifecycleBasePlugin.VERIFICATION_GROUP
+    description = "Records the jar size of each library added in 1.1.0 and fails when the total exceeds the budget."
+    val entries = runtimeArtifactEntries
+    val budget = dependencySizeBudgetBytes
+    val prefixes = newLibraryPrefixes
+    val reportFile = dependencySizeReportFile
+    inputs.property("entries", entries)
+    inputs.property("budget", budget)
+    outputs.file(reportFile)
+    doLast {
+        val parsed = entries.get().map { it.substringBefore('|') to it.substringAfter('|').toLong() }
+        val added = parsed.filter { (coordinates, _) -> prefixes.any { coordinates.startsWith(it) } }.sortedByDescending { it.second }
+        val total = added.sumOf { it.second }
+        fun mb(bytes: Long) = "%.2f MB".format(bytes / 1048576.0)
+        val lines = buildList {
+            add("Libraries added in 1.1.0 (jar size on the runtime class path):")
+            added.forEach { add("  ${it.first.padEnd(70)} ${mb(it.second)}") }
+            add("Total added: ${mb(total)} of ${mb(budget.get())} budget (${added.size} jars; whole class path ${mb(parsed.sumOf { it.second })})")
+        }
+        val file = reportFile.get().asFile
+        file.parentFile.mkdirs()
+        file.writeText(lines.joinToString("\n", postfix = "\n"))
+        lines.forEach { logger.lifecycle(it) }
+        if (total > budget.get()) {
+            throw GradleException("Dependency_Size_Budget exceeded: ${mb(total)} added, budget ${mb(budget.get())}.")
+        }
+    }
+}
+val installerSizeBaselineBytes = providers.gradleProperty("installerSizeBaselineBytes").map { it.trim() }.map { it.toLongOrNull() ?: 0L }
+val installerSizeIncreaseBudgetBytes = providers.gradleProperty("installerSizeIncreaseBudgetMb").map { it.toLong() * 1024 * 1024 }
+val installerSizeReport = tasks.register("installerSizeReport") {
+    group = LifecycleBasePlugin.VERIFICATION_GROUP
+    description = "Reports the Distribution_Artifact sizes and the increase over 1.0.0; fails when the increase exceeds the budget."
+    val dist = layout.buildDirectory.dir("dist")
+    val baseline = installerSizeBaselineBytes.orElse(0L)
+    val budget = installerSizeIncreaseBudgetBytes
+    val reportFile = layout.buildDirectory.file("reports/installer-size.txt")
+    outputs.upToDateWhen { false }
+    doLast {
+        val artifacts = dist.get().asFile.listFiles { f -> f.isFile && f.name.startsWith("dev-utils-") && !f.name.endsWith(".sha256") && !f.name.endsWith(".txt") }
+            .orEmpty().sortedBy { it.name }
+        fun mb(bytes: Long) = "%.2f MB".format(bytes / 1048576.0)
+        val lines = buildList {
+            if (artifacts.isEmpty()) add("No dev-utils-* artifacts in ${dist.get().asFile}; run packageAll first.")
+            artifacts.forEach { add("  ${it.name.padEnd(48)} ${mb(it.length())}") }
+            val largest = artifacts.maxOfOrNull { it.length() }
+            if (largest != null && baseline.get() > 0) {
+                val increase = largest - baseline.get()
+                add("Largest artifact ${mb(largest)}; 1.0.0 baseline ${mb(baseline.get())}; increase ${mb(increase)} of ${mb(budget.get())} budget.")
+                if (increase > budget.get()) {
+                    throw GradleException("Installer size increase ${mb(increase)} exceeds the budget ${mb(budget.get())}.")
+                }
+            } else if (largest != null) {
+                add("No 1.0.0 baseline configured (installerSizeBaselineBytes); size difference not computed.")
+            }
+        }
+        val file = reportFile.get().asFile
+        file.parentFile.mkdirs()
+        file.writeText(lines.joinToString("\n", postfix = "\n"))
+        lines.forEach { logger.lifecycle(it) }
+    }
+}
+tasks.matching { it.name == "packageAll" }.configureEach { finalizedBy(installerSizeReport) }

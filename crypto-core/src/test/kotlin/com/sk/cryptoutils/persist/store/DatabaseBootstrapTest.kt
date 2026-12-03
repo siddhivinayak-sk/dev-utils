@@ -17,7 +17,14 @@ class DatabaseBootstrapTest {
         "secret_protection_meta",
         "mcp_settings",
         "mcp_tool_state",
-        "ui_settings"
+        "ui_settings",
+        "note",
+        "note_secret",
+        "note_tag",
+        "mcp_tool_selector_profile",
+        "mcp_file_allow_list",
+        "mcp_host_allow_list",
+        "mcp_server_limits"
     )
 
     @Test
