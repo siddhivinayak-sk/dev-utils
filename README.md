@@ -43,7 +43,7 @@ The utility catalog groups tools into twelve categories (`UtilityCategory` in `d
 
 ## Download
 
-Download the files from the GitHub release named `Dev Utils <version>` on the [releases page](https://github.com/siddhivinayak-sk/kotlin-projects/releases). Release tags are named `dev-utils-v<version>`, because the repository holds several projects.
+Download the files from the GitHub release named `Dev Utils <version>` on the [releases page](https://github.com/siddhivinayak-sk/dev-utils/releases). Release tags are named `dev-utils-v<version>`.
 
 Every file is named `dev-utils-<version>-<platform>.<extension>`. Each platform has one portable archive, which runs after extraction, and two native installers. The release also contains one checksum file, `dev-utils-<version>-SHA256SUMS.txt`, that covers every file.
 
