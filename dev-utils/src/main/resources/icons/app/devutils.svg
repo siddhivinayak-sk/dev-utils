@@ -5,10 +5,12 @@
       <stop offset="1" stop-color="#1864AB"/>
     </linearGradient>
   </defs>
+  <g transform="rotate(90 128 128)">
   <rect x="8" y="8" width="240" height="240" rx="52" fill="url(#bg)"/>
   <g fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round">
     <polyline points="96,76 44,128 96,180" stroke="#FFFFFF"/>
     <polyline points="160,76 212,128 160,180" stroke="#FFFFFF"/>
     <line x1="142" y1="60" x2="114" y2="196" stroke="#FFD43B"/>
+  </g>
   </g>
 </svg>
