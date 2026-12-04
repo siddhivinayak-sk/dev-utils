@@ -188,7 +188,6 @@ class InterceptionCa(
 
     private fun subject(now: java.time.Instant): X500Name {
         val date = LocalDate.ofInstant(now, ZoneOffset.UTC)
-        // RFC 5280 limits the common name to 64 characters (enforced by BouncyCastle), so long host names are cut.
         val room = MAX_COMMON_NAME - CA_NAME_PREFIX.length - " - $date".length
         return X500NameBuilder(BCStyle.INSTANCE)
             .addRDN(BCStyle.CN, "$CA_NAME_PREFIX${hostName().take(room)} - $date")
