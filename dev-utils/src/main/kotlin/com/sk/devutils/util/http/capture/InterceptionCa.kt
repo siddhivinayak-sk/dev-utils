@@ -188,8 +188,10 @@ class InterceptionCa(
 
     private fun subject(now: java.time.Instant): X500Name {
         val date = LocalDate.ofInstant(now, ZoneOffset.UTC)
+        // RFC 5280 limits the common name to 64 characters (enforced by BouncyCastle), so long host names are cut.
+        val room = MAX_COMMON_NAME - CA_NAME_PREFIX.length - " - $date".length
         return X500NameBuilder(BCStyle.INSTANCE)
-            .addRDN(BCStyle.CN, "Dev Utils Interception CA - ${hostName()} - $date")
+            .addRDN(BCStyle.CN, "$CA_NAME_PREFIX${hostName().take(room)} - $date")
             .addRDN(BCStyle.O, "Dev Utils")
             .build()
     }
@@ -224,6 +226,8 @@ class InterceptionCa(
         private const val SERIAL_BITS = 127
         private const val MAX_CACHED_LEAVES = 512
         private const val PEM_LINE = 64
+        private const val MAX_COMMON_NAME = 64
+        private const val CA_NAME_PREFIX = "Dev Utils Interception CA - "
 
         fun pem(certificate: X509Certificate): String {
             val body = Base64.getEncoder().encodeToString(certificate.encoded).chunked(PEM_LINE).joinToString("\n")

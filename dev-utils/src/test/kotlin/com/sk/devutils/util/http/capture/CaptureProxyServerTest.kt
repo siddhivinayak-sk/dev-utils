@@ -252,6 +252,16 @@ class CaptureProxyServerTest {
     }
 
     @Test
+    fun caSubjectFitsCommonNameLimitForLongHostNames() {
+        val host = "runner-" + "x".repeat(80) + ".local"
+        val ca = InterceptionCa(temp.resolve("long-host"), MemoryVault(), hostName = { host })
+        val commonName = ca.generate(true).subjectX500Principal.name.substringAfter("CN=").substringBefore(",O=")
+        assertTrue(commonName.length <= 64, commonName)
+        assertContains(commonName, "Dev Utils Interception CA - runner-x")
+        assertNotNull(ca.leafContext("localhost"))
+    }
+
+    @Test
     fun caLifecycleRequiresConfirmationAndNeverExportsKey() {
         val vault = MemoryVault()
         val ca = InterceptionCa(temp.resolve("lifecycle"), vault, hostName = { "box" })

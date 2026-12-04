@@ -40,6 +40,18 @@ class SplashImageTest {
     }
 
     @Test
+    fun `logo is drawn at the right side and the text stays on the left`() {
+        val logo = BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB).apply {
+            val g = createGraphics(); g.color = java.awt.Color.RED; g.fillRect(0, 0, 64, 64); g.dispose()
+        }
+        val image = SplashImage.render("Dev Utils", "1.1.0", logo = logo)
+        val red = image.getRGB(image.width - 36 - 64, (image.height - 40) / 2)
+        assertEquals(0xFFFF0000.toInt(), red)
+        assertEquals(0xFFFF0000.toInt(), image.getRGB(image.width - 40, image.height / 2 - 4))
+        assertTrue(!image.hasLightPixelInColumns(image.width - 36 - 128 - 10 until image.width - 36 - 128))
+    }
+
+    @Test
     fun `scale below one is rejected`() {
         assertThrows(IllegalArgumentException::class.java) { SplashImage.render("Dev Utils", "1.1.0", 0) }
     }

@@ -18,6 +18,8 @@ object SplashImage {
 
     private const val HIGH_DPI_SCALE = 2
     private const val MARGIN = 36
+    private const val LOGO_SIZE = 128
+    private const val LOGO_GAP = 16
     private const val FOOTER_HEIGHT = 40
     private const val TITLE_SIZE = 46
     private const val VERSION_SIZE = 18
@@ -31,7 +33,7 @@ object SplashImage {
 
     fun javaOption(fileName: String = FILE_NAME): String = "-splash:\$APPDIR/$fileName"
 
-    fun render(appName: String, version: String, scale: Int = 1): BufferedImage {
+    fun render(appName: String, version: String, scale: Int = 1, logo: BufferedImage? = null): BufferedImage {
         require(scale >= 1) { "Splash scale must be at least 1: $scale" }
         val image = BufferedImage(WIDTH * scale, HEIGHT * scale, BufferedImage.TYPE_INT_RGB)
         val g = image.createGraphics()
@@ -41,14 +43,16 @@ object SplashImage {
             g.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON)
             g.scale(scale.toDouble(), scale.toDouble())
             paintBackground(g)
-            paintTexts(g, appName, version)
+            paintLogo(g, logo)
+            paintTexts(g, appName, version, if (logo != null) LOGO_SIZE + LOGO_GAP else 0)
         } finally {
             g.dispose()
         }
         return image
     }
 
-    fun renderHighDpi(appName: String, version: String): BufferedImage = render(appName, version, HIGH_DPI_SCALE)
+    fun renderHighDpi(appName: String, version: String, logo: BufferedImage? = null): BufferedImage =
+        render(appName, version, HIGH_DPI_SCALE, logo)
 
     private fun paintBackground(g: Graphics2D) {
         g.paint = GradientPaint(0f, 0f, GRADIENT_START, WIDTH.toFloat(), HEIGHT.toFloat(), GRADIENT_END)
@@ -57,11 +61,20 @@ object SplashImage {
         g.fillRect(0, HEIGHT - FOOTER_HEIGHT, WIDTH, FOOTER_HEIGHT)
     }
 
-    private fun paintTexts(g: Graphics2D, appName: String, version: String) {
-        val textWidth = WIDTH - 2 * MARGIN
+    /** Draws [logo] square, vertically centred above the footer, against the right margin. */
+    private fun paintLogo(g: Graphics2D, logo: BufferedImage?) {
+        logo ?: return
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC)
+        g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY)
+        val x = WIDTH - MARGIN - LOGO_SIZE
+        val y = (HEIGHT - FOOTER_HEIGHT - LOGO_SIZE) / 2
+        g.drawImage(logo, x, y, LOGO_SIZE, LOGO_SIZE, null)
+    }
+    private fun paintTexts(g: Graphics2D, appName: String, version: String, reservedRight: Int) {
+        val textWidth = WIDTH - 2 * MARGIN - reservedRight
         drawFitted(g, appName, Font.BOLD, TITLE_SIZE, TEXT, textWidth, HEIGHT / 2)
         drawFitted(g, "Version $version", Font.PLAIN, VERSION_SIZE, SECONDARY_TEXT, textWidth, HEIGHT / 2 + 34)
-        drawFitted(g, STARTING_TEXT, Font.PLAIN, STATUS_SIZE, SECONDARY_TEXT, textWidth, HEIGHT - FOOTER_HEIGHT / 2 + 5)
+        drawFitted(g, STARTING_TEXT, Font.PLAIN, STATUS_SIZE, SECONDARY_TEXT, WIDTH - 2 * MARGIN, HEIGHT - FOOTER_HEIGHT / 2 + 5)
     }
 
     private fun drawFitted(g: Graphics2D, text: String, style: Int, size: Int, color: Color, maxWidth: Int, baseline: Int) {
