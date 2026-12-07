@@ -1,0 +1,17 @@
+Dev Utils
+Copyright 2026 Sandeep Kumar
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product bundles third-party software under its own licenses. The full
+list, with each license name and project URL, is in
+dev-utils/src/main/resources/about/third-party-licenses.properties and is shown
+in the application's About dialog. Packaged builds carry the license texts and
+notices of the Java runtime and of each library in the legal/ directory.
+
+Notable terms:
+- Open HTML to PDF (LGPL 2.1 or later) is shipped as separate, unmodified JAR
+  files that can be replaced with a modified version.
+- Saxon-HE, Mozilla Rhino and veraPDF (used under MPL 2.0) are unmodified.
+  Their source is available from their upstream projects.
+- The JAXB reference implementation is used under CDDL 1.1.

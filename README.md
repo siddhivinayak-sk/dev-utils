@@ -491,7 +491,7 @@ Delete the `.b64` files afterwards.
 
 ## License
 
-Dev Utils is distributed under a **Proprietary** license, as declared by `jpackageLicense` in `gradle.properties`.
+Dev Utils is licensed under the [Apache License 2.0](LICENSE), as declared by `jpackageLicense` in `gradle.properties`. See [NOTICE](NOTICE) for attribution and the terms of bundled third-party libraries.
 
 Every package contains the license notices of the bundled Java runtime and of each third-party library in a `legal/` directory:
 
