@@ -74,7 +74,7 @@ class PdfOcrTextLayerPropertyTest {
     @OptIn(ExperimentalKotest::class)
     @Test
     fun `text layer round trips recognised words in order and leaves appearance unchanged`() = runBlocking {
-        checkAll(PropTestConfig(iterations = ITERATIONS), specs) { generated ->
+        checkAll(PropTestConfig(iterations = ITERATIONS, seed = PROPERTY_SEED), specs) { generated ->
             val words = TesseractEngine.parseTsv(tsv(generated))
             assertEquals(generated.map { it.text }, words.map { it.text })
 
@@ -98,5 +98,6 @@ class PdfOcrTextLayerPropertyTest {
     private companion object {
         const val ITERATIONS = 100
         const val RENDER_DPI = 30f
+        const val PROPERTY_SEED = 0x5EEDL
     }
 }

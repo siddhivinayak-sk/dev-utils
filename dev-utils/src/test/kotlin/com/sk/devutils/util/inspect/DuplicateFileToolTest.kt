@@ -76,6 +76,31 @@ class DuplicateFileToolTest {
     }
 
     @Test
+    fun scansPathsThroughSymbolicLinkParents() {
+        val directory = Files.createDirectory(root.resolve("directory"))
+        Files.writeString(directory.resolve("first"), "same")
+        Files.writeString(directory.resolve("second"), "same")
+        val link = root.resolve("parent-link")
+        try {
+            Files.createSymbolicLink(link, root)
+        } catch (failure: IOException) {
+            assumeTrue(false, "Symbolic links are unavailable: ${failure.message}")
+        } catch (failure: UnsupportedOperationException) {
+            assumeTrue(false, "Symbolic links are unsupported: ${failure.message}")
+        } catch (failure: SecurityException) {
+            assumeTrue(false, "Symbolic links are disallowed: ${failure.message}")
+        }
+        val tool = DuplicateFileTool()
+        val folder = mapper.readTree(tool.run(request(link.resolve("directory").toString())).output)
+        assertEquals(2, folder.get("files").asInt())
+        assertEquals(1, folder.get("duplicateGroups").size())
+        assertEquals(0, folder.get("skippedLinks").asInt())
+        val explicit = mapper.readTree(tool.run(request(link.resolve("directory").resolve("first").toString())).output)
+        assertEquals(1, explicit.get("files").asInt())
+        assertEquals(0, explicit.get("skippedLinks").asInt())
+    }
+
+    @Test
     fun scansExplicitFilesWithoutChangingTheirContents() {
         val first = Files.writeString(root.resolve("first"), "original")
         val second = Files.writeString(root.resolve("second"), "original")

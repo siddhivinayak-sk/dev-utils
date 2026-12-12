@@ -160,21 +160,11 @@ class DuplicateFileTool internal constructor(
         }
         paths.forEach { path ->
             checkCancelled(cancellation)
-            if (containsLink(path, cancellation)) skipped++
+            val attributes = Files.readAttributes(path, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+            if (attributes.isSymbolicLink) skipped++
             else Files.walkFileTree(path, emptySet(), if (recursive) MAX_DEPTH else 1, visitor)
         }
         return Scan(files.values.sortedBy { it.path.toString() }, skipped)
-    }
-
-    private fun containsLink(path: Path, cancellation: CancellationToken): Boolean {
-        var current = path.root
-        for (part in path) {
-            checkCancelled(cancellation)
-            current = current.resolve(part)
-            val attributes = Files.readAttributes(current, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
-            if (attributes.isSymbolicLink) return true
-        }
-        return false
     }
 
     private fun hash(file: Snapshot, budget: Budget, cancellation: CancellationToken): String {

@@ -102,7 +102,7 @@ class UtilityExecutor(
     ) {
         tracked.startNanos = System.nanoTime()
         val timeoutMillis = limits.operationTimeoutMillis
-        try {
+        val outcome = try {
             if (timeoutMillis != null) {
                 tracked.deadline = timer.schedule(
                     { expireTracked(tracked, timeoutMillis) },
@@ -110,13 +110,18 @@ class UtilityExecutor(
                     TimeUnit.MILLISECONDS
                 )
             }
-            tracked.result.complete(execute(tracked, utility, request, timeoutMillis, tracked.sideEffectAware))
+            try {
+                execute(tracked, utility, request, timeoutMillis, tracked.sideEffectAware)
+            } catch (error: Throwable) {
+                failure(tracked, error, timeoutMillis, tracked.sideEffectAware)
+            }
         } catch (error: Throwable) {
-            tracked.result.complete(failure(tracked, error, timeoutMillis, tracked.sideEffectAware))
+            failure(tracked, error, timeoutMillis, tracked.sideEffectAware)
         } finally {
             tracked.deadline?.cancel(false)
             if (tracked.sideEffectAware) running.remove(tracked.id, tracked)
         }
+        tracked.result.complete(outcome)
     }
 
     private fun execute(
