@@ -7,6 +7,7 @@ import com.sk.cryptoutils.crypto.spi.ProgressSink
 import com.sk.devutils.app.UtilityCatalogAssembly
 import com.sk.devutils.i18n.Messages
 import com.sk.devutils.util.convert.ImageCompressTool
+import com.sk.devutils.util.convert.FileSplitterTool
 import com.sk.devutils.util.convert.ImageConvertTool
 import com.sk.devutils.util.convert.TimestampTool
 import com.sk.devutils.util.crypto.CryptoUtilityCatalog
@@ -23,9 +24,11 @@ import com.sk.devutils.util.generate.LoremTool
 import com.sk.devutils.util.generate.PasswordTool
 import com.sk.devutils.util.generate.UuidTool
 import com.sk.devutils.util.inspect.ChecksumTool
+import com.sk.devutils.util.inspect.CertificateDecoderTool
 import com.sk.devutils.util.inspect.CronTool
 import com.sk.devutils.util.inspect.HashGeneratorTool
 import com.sk.devutils.util.inspect.JwtTool
+import com.sk.devutils.util.inspect.KeystoreTool
 import com.sk.devutils.util.inspect.RegexTool
 import com.sk.devutils.util.security.JwtInspectorTool
 import com.sk.devutils.util.security.MagicDecoderTool
@@ -34,6 +37,7 @@ import com.sk.devutils.util.spi.OptionCondition
 import com.sk.devutils.util.spi.Utility
 import com.sk.devutils.util.spi.UtilityOption
 import com.sk.devutils.util.spi.UtilityRequest
+import com.sk.devutils.util.spi.isSatisfiedBy
 import com.sk.devutils.util.validate.XmlValidatorTool
 import com.sk.devutils.util.validate.YamlValidatorTool
 import java.util.Locale
@@ -89,8 +93,30 @@ class VisibilityRulesTest {
     @Test
     fun urlShowsScopeOnlyWhenEncodingAndCharsetInEveryMode() {
         assertEquals(setOf("mode", "scope", "charset"), visible(url))
-        listOf("decode", "parse", "build-from-pairs").forEach { mode ->
+        listOf("decode", "parse", "build-from-pairs", "parse-components").forEach { mode ->
             assertEquals(setOf("mode", "charset"), visible(url, "mode" to mode), mode)
+        }
+    }
+
+    @Test
+    fun keystoreMigrationShowsOnlyRelevantOptionsAndMasksPasswords() {
+        val tool = KeystoreTool()
+        val common = setOf("action", "type", "password")
+        val migration = common + setOf("scope", "destinationType", "sourceKeyPassword", "sourceKeyPasswords",
+            "destinationPassword", "destinationKeyPassword")
+        assertEquals(common + setOf("chain", "includePem", "includeKeyInfo"), visible(tool))
+        assertEquals(common + setOf("chain", "format", "alias"), visible(tool, "action" to "export"))
+        assertEquals(common + "includePem", visible(tool, "action" to "inspectBags"))
+        assertEquals(migration, visible(tool, "action" to "migrate"))
+        assertEquals(migration + "alias", visible(tool, "action" to "migrate", "scope" to "single"))
+        assertEquals(common + setOf("alias", "sourceKeyPassword", "confirmExtract", "extractPassword", "repeatExtractPassword"),
+            visible(tool, "action" to "extractPrivate"))
+        assertFalse(tool.descriptor.autoRunWhen.isSatisfiedBy(mapOf("action" to "extractPrivate")))
+        assertFalse(tool.descriptor.autoRunWhen.isSatisfiedBy(mapOf("action" to "createBundle")))
+        assertFalse(tool.descriptor.autoRunWhen.isSatisfiedBy(mapOf("action" to "inspectBags")))
+        assertTrue(tool.descriptor.autoRunWhen.isSatisfiedBy(mapOf("action" to "list")))
+        for (key in listOf("password", "sourceKeyPassword", "sourceKeyPasswords", "destinationPassword", "destinationKeyPassword")) {
+            assertTrue(tool.descriptor.options.filterIsInstance<UtilityOption.TextField>().single { it.key == key }.secret)
         }
     }
 
@@ -132,6 +158,33 @@ class VisibilityRulesTest {
     fun jsonYamlShowsOptionsForTheOutputFormat() {
         assertEquals(setOf("direction", "multiDocument", "documentStartMarker"), visible(jsonYaml))
         assertEquals(setOf("direction", "jsonIndent", "multiDocument"), visible(jsonYaml, "direction" to "YAML_TO_JSON"))
+        assertEquals(setOf("direction"), visible(jsonYaml, "direction" to "JSON_TO_TOML"))
+        assertEquals(setOf("direction"), visible(jsonYaml, "direction" to "YAML_TO_TOML"))
+        assertEquals(setOf("direction", "jsonIndent"), visible(jsonYaml, "direction" to "TOML_TO_JSON"))
+        assertEquals(setOf("direction"), visible(jsonYaml, "direction" to "TOML_TO_YAML"))
+        assertEquals(setOf("direction", "xmlMapping"), visible(jsonYaml, "direction" to "JSON_TO_XML"))
+        assertEquals(setOf("direction", "xmlMapping", "jsonIndent"), visible(jsonYaml, "direction" to "XML_TO_JSON"))
+    }
+
+    @Test
+    fun fileSplitterShowsPartSizeOnlyWhenSplitting() {
+        val utility = FileSplitterTool()
+        assertEquals(setOf("action", "partSize"), visible(utility))
+        assertEquals(setOf("action"), visible(utility, "action" to "JOIN"))
+    }
+
+    @Test
+    fun certificateTrustControlsAreLimitedToCertificateMode() {
+        val utility = CertificateDecoderTool()
+        assertEquals(setOf("documentType", "output", "checkExpiry", "verifyTrust"), visible(utility))
+        assertEquals(setOf("documentType", "output", "checkExpiry", "verifyTrust", "trustSource", "trustAnchors"),
+            visible(utility, "verifyTrust" to "true"))
+        assertEquals(setOf("documentType", "output", "checkExpiry", "verifyTrust", "trustSource", "trustDirectory"),
+            visible(utility, "verifyTrust" to "true", "trustSource" to "directory"))
+        assertEquals(setOf("documentType", "output", "checkExpiry", "expiryDays", "verifyTrust"), visible(utility, "checkExpiry" to "true"))
+        assertEquals(setOf("documentType", "output", "checkExpiry", "verifyTrust", "trustSource", "trustAnchors"),
+            visible(utility, "documentType" to "server", "verifyTrust" to "true"))
+        assertEquals(setOf("documentType"), visible(utility, "documentType" to "csr", "verifyTrust" to "true"))
     }
 
     @Test
@@ -182,7 +235,7 @@ class VisibilityRulesTest {
     @Test
     fun timestampKeepsUnitAndZoneVisibleBecauseEveryDirectionUsesThem() {
         TimestampTool.DIRECTIONS.forEach { direction ->
-            assertEquals(setOf("direction", "unit", "zone"), visible(timestamp, "direction" to direction), direction)
+            assertEquals(setOf("direction", "unit", "zone", "additionalZones"), visible(timestamp, "direction" to direction), direction)
         }
     }
 

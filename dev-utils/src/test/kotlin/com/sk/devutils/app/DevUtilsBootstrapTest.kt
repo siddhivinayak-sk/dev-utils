@@ -9,7 +9,6 @@ import com.sk.devutils.persist.RestoreOutcome
 import com.sk.devutils.persist.SessionPolicy
 import com.sk.devutils.persist.TabContent
 import com.sk.devutils.ui.dnd.DropNotices
-import com.sk.devutils.util.crypto.CryptoUtilityCatalog
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
@@ -23,7 +22,6 @@ class DevUtilsBootstrapTest {
     fun `fresh assemble wires services and opens one empty tab`() {
         DevUtilsBootstrap(newLocation()).assemble().use { context ->
             assertEquals(RestoreOutcome.FRESH, context.session.outcome)
-            assertEquals(27 + 5 + 14 + CryptoUtilityCatalog.tools.size + CryptoUtilityCatalog.standaloneIds.size, context.registry.size)
             assertFalse(context.readOnly)
             assertFalse(context.mcpController.enabled)
             val restore = context.restoreTabs()

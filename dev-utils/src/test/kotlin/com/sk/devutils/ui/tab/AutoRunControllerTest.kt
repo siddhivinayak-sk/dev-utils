@@ -288,18 +288,34 @@ class AutoRunControllerTest {
         val expected = setOf(
             "base64", "url", "html-entity", "escape", "base-convert", "json-format", "json-yaml", "sql-format",
             "xml-format", "yaml-validate", "xml-validate", "timestamp", "regex", "glob", "cron", "markdown",
-            "text-compare", "defang", "magic-decoder", "hash-identifier", "jwt"
+            "text-compare", "defang", "magic-decoder", "hash-identifier", "jwt", "media-type"
         )
         val operations = OperationRegistry.createDefault()
         ExecutionEngine(operations, 1).use { engine ->
             val descriptors = UtilityCatalogAssembly(operations, engine).assemble().all().map { it.descriptor }
             assertEquals(expected, descriptors.filter { it.autoRunDefault }.map { it.id }.toSet())
             val conditional = descriptors.filter { it.autoRunWhen != null }
-            assertEquals(listOf("jwt"), conditional.map { it.id })
-            val jwt = conditional.single().autoRunWhen!!
+            assertEquals(setOf("jwt", "json-format", "xml-format", "certificate-decoder", "keystore", "crypto.jwk", "parameter-export"), conditional.map { it.id }.toSet())
+            val parameters = conditional.single { it.id == "parameter-export" }.autoRunWhen!!
+            assertFalse(parameters.evaluate(mapOf("kind" to "DSA")))
+            assertTrue(parameters.evaluate(mapOf("kind" to "DH")))
+            assertTrue(parameters.evaluate(mapOf("kind" to "EC")))
+            val jwk = conditional.single { it.id == "crypto.jwk" }.autoRunWhen!!
+            assertFalse(jwk.evaluate(mapOf("algorithm" to "rsa-key-check")))
+            assertFalse(jwk.evaluate(mapOf("algorithm" to "ec-key-check")))
+            assertFalse(jwk.evaluate(mapOf("algorithm" to "dsa-key-check")))
+            assertTrue(jwk.evaluate(mapOf("algorithm" to "jwk-convert")))
+            val jwt = conditional.single { it.id == "jwt" }.autoRunWhen!!
             assertTrue(jwt.evaluate(mapOf("mode" to "DECODE")))
             assertFalse(jwt.evaluate(mapOf("mode" to "BUILD")))
             assertFalse(jwt.evaluate(mapOf("mode" to "VERIFY")))
+            val certificate = conditional.single { it.id == "certificate-decoder" }.autoRunWhen!!
+            assertFalse(certificate.evaluate(mapOf("documentType" to "server")))
+            assertFalse(certificate.evaluate(mapOf("documentType" to "ocsp-query")))
+            assertTrue(certificate.evaluate(mapOf("documentType" to "certificate")))
+            val json = conditional.single { it.id == "json-format" }.autoRunWhen!!
+            assertFalse(json.evaluate(mapOf("mode" to "GENERATE_SCHEMA")))
+            assertTrue(json.evaluate(mapOf("mode" to "PRETTY")))
             expected.forEach { id ->
                 val tab = UtilityTab(
                     1,

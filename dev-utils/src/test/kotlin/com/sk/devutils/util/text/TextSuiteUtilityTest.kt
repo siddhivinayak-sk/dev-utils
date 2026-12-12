@@ -120,4 +120,61 @@ class TextSuiteUtilityTest {
         panel.close()
         assertNotNull(TextSuitePanel.keyStrokeOf("Ctrl+Shift+U"))
     }
+
+    @Test
+    fun `slugify is discoverable and works in the panel`() {
+        val session = TextSuiteSession(utility.catalog())
+        val action = assertNotNull(utility.catalog().find("case.slugify"))
+        assertEquals("case.slugify", TextActionMenu(utility.catalog()).rank("slugify").first().id.value)
+        assertIs<TextSuiteRun.WholeTextConfirmationRequired>(session.run(action, "Hello, World!", null, emptyMap()))
+        session.confirmWholeText = false
+        val panel = TextSuitePanel(session)
+        try {
+            panel.setInput("Hello, World!")
+            panel.selectAction(action)
+            panel.runSelected()
+            assertEquals("hello-world", panel.outputText)
+        } finally {
+            panel.close()
+        }
+    }
+
+    @Test
+    fun `random picker is discoverable and runs in the panel`() {
+        val session = TextSuiteSession(utility.catalog())
+        val action = assertNotNull(utility.catalog().find("lines.sample"))
+        assertTrue(TextActionMenu(utility.catalog()).rank("randomizer").any { it.id == action.id })
+        assertIs<TextSuiteRun.WholeTextConfirmationRequired>(session.run(action, "a\nb", null, emptyMap()))
+        session.confirmWholeText = false
+        val panel = TextSuitePanel(session)
+        try {
+            panel.setInput("a\nb")
+            panel.selectAction(action)
+            panel.runSelected()
+            assertTrue(panel.outputText in listOf("a", "b"))
+        } finally {
+            panel.close()
+        }
+    }
+
+    @Test
+    fun `obfuscation is discoverable undoable and confirms whole input`() {
+        val session = TextSuiteSession(utility.catalog())
+        val action = assertNotNull(utility.catalog().find("convert.text.obfuscate"))
+        assertEquals(action.id, TextActionMenu(utility.catalog()).rank("obfuscate").first().id)
+        assertIs<TextSuiteRun.WholeTextConfirmationRequired>(session.run(action, "hello world", null, emptyMap()))
+        session.confirmWholeText = false
+        val panel = TextSuitePanel(session)
+        try {
+            panel.setInput("hello world")
+            panel.selectAction(action)
+            panel.runSelected()
+            assertEquals("***** *****", panel.outputText)
+            panel.applyOutput()
+            panel.undo()
+            assertEquals("hello world", panel.inputText)
+        } finally {
+            panel.close()
+        }
+    }
 }

@@ -1,6 +1,7 @@
 package com.sk.devutils.util.text
 
 import java.util.Locale
+import java.text.Normalizer
 
 object CaseActions {
 
@@ -8,6 +9,7 @@ object CaseActions {
         "\\p{Lu}+(?=\\p{Lu}\\p{Ll})|\\p{Lu}?[\\p{Ll}\\p{M}]+|\\p{Lu}+|\\p{N}+|[\\p{L}\\p{M}]+"
     )
     private val TEXT_WORD = Regex("[\\p{L}\\p{N}]+(?:['\\u2019]\\p{L}+)*")
+    private val SLUG_SEPARATOR = Regex("[^\\p{L}\\p{M}\\p{N}]+")
     private val SMALL_WORDS = setOf(
         "a", "an", "and", "as", "at", "but", "by", "for", "in", "nor", "of", "on", "or", "the", "to", "up"
     )
@@ -138,6 +140,14 @@ object CaseActions {
         },
         identifier("case.kebab", "kebab-case", "Join lower case words with hyphens", listOf("dash", "hyphen", "lisp")) { words ->
             words.joinToString("-") { lower(it) }
+        },
+        action(
+            "case.slugify", TextActionGroup.CASE, "Slugify", "Normalize and join letters and numbers with hyphens",
+            listOf("slug", "url", "unicode"), removesContent = true
+        ) { context ->
+            context.segment.split('\n').joinToString("\n") { line ->
+                SLUG_SEPARATOR.replace(Normalizer.normalize(line, Normalizer.Form.NFKC).lowercase(Locale.ROOT), "-").trim('-')
+            }
         },
         identifier("case.train", "Train-Case", "Join capitalised words with hyphens", listOf("dash", "hyphen")) { words ->
             words.joinToString("-") { capitalize(it) }

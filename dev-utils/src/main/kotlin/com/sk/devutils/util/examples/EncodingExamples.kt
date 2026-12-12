@@ -22,6 +22,8 @@ internal object EncodingExamples {
             )
             add("decode-component", "name%3DJane%20Doe%26city%3DS%C3%A3o%20Paulo", options = mapOf("mode" to "decode"))
             add("parse-url", "https://example.com:8443/search?q=dev+utils&page=2#results", options = mapOf("mode" to "parse"))
+            add("parse-components", "https://example.com:8443/search?q=dev+utils&page=2#results",
+                options = mapOf("mode" to "parse-components"))
         },
         examplesOf("html-entity") {
             add(
@@ -42,6 +44,8 @@ internal object EncodingExamples {
                 "Hello\\tWorld\\nCaf\\u00e9",
                 options = mapOf("context" to "JAVA", "direction" to "UNESCAPE")
             )
+            add("escape-unicode", "Caf\u00e9 \uD83D\uDE00", options = mapOf("context" to "UNICODE", "direction" to "ESCAPE"))
+            add("unescape-unicode", "Caf\\u00E9 \\uD83D\\uDE00", options = mapOf("context" to "UNICODE", "direction" to "UNESCAPE"))
         },
         examplesOf("gzip") {
             add(

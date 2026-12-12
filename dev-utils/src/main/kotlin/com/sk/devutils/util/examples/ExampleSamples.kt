@@ -26,6 +26,26 @@ internal object ExampleSamples {
             "3f4d3R4dOXqRfYmMQXAqSSD/FdQ=\n" +
             "-----END CERTIFICATE-----"
 
+    const val CSR =
+        "-----BEGIN NEW CERTIFICATE REQUEST-----\n" +
+            "MIIBIDCBxwIBADAcMRowGAYDVQQDExFEZXYgVXRpbHMgVGVzdCBDQTBZMBMGByqG\n" +
+            "SM49AgEGCCqGSM49AwEHA0IABCVQg4JlRQ/MhwesUnu3SoN5//F5JaFT2zRk3KMG\n" +
+            "wbOn2Jgh5C8vKC9//2fMK7TdxgqCTdjUWOWDZPDZu26xQ7OgSTBHBgkqhkiG9w0B\n" +
+            "CQ4xOjA4MB0GA1UdDgQWBBScthpnJymQ6PVAmzesDlcehdm2hTAXBgNVHREEEDAO\n" +
+            "ggxleGFtcGxlLnRlc3QwCgYIKoZIzj0EAwMDSAAwRQIgR9e9nVai6g8flaqCtFYM\n" +
+            "h2eHP0rGMRfBze/CoJgrSmACIQDP89gX50YKByZyRx8Pm+t5naeO8FR/uMiQb3N4\n" +
+            "N+uBGQ==\n" +
+            "-----END NEW CERTIFICATE REQUEST-----"
+
+    const val CRL =
+        "-----BEGIN X509 CRL-----\n" +
+            "MIHHMG8CAQEwCgYIKoZIzj0EAwMwHDEaMBgGA1UEAxMRRGV2IFV0aWxzIFRlc3Qg\n" +
+            "Q0EXDTI2MTIxMTA2MTQ1MVoXDTI3MDMxMTA2MTQ1MVowIjAgAgEqFw0yNjEyMTEw\n" +
+            "NjE0NTFaMAwwCgYDVR0VBAMKAQEwCgYIKoZIzj0EAwMDSAAwRQIgOdoYldbvZuuF\n" +
+            "lFgmblsBNyMJWKejGz0/A0vUzR4uhhUCIQChLWja1Bn+xLogV/s0IXwuaN8epvxo\n" +
+            "BpeLq/x2BgvR7Q==\n" +
+            "-----END X509 CRL-----"
+
     const val RSA_PUBLIC_KEY =
         "-----BEGIN PUBLIC KEY-----\n" +
             "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwphdk6dGlABuy8YnbOGd\n" +

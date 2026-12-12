@@ -1,9 +1,26 @@
 package com.sk.devutils.ui.tab
 
 import com.sk.devutils.app.UtilityExecutor
+import com.sk.devutils.persist.FilesystemMutationLedger
 import com.sk.devutils.persist.LineEnding
+import com.sk.devutils.persist.StoreTestDatabase
 import com.sk.devutils.ui.shell.UtilityTab
+import com.sk.devutils.ui.editor.PlaceholderTextArea
 import com.sk.devutils.util.spi.InputKind
+import com.sk.devutils.util.inspect.MediaTypeTool
+import com.sk.devutils.util.inspect.CertificateDecoderTool
+import com.sk.devutils.util.inspect.DuplicateFileTool
+import com.sk.devutils.util.inspect.KeystoreTool
+import com.sk.devutils.util.format.XmlFormatterTool
+import com.sk.devutils.util.format.JsonYamlTool
+import com.sk.devutils.util.format.JsonFormatterTool
+import com.sk.devutils.util.format.ResxTranslationTool
+import com.sk.devutils.util.examples.ExampleSamples
+import com.sk.devutils.util.time.ChronometerUtility
+import com.sk.devutils.ui.time.ChronometerPanel
+import com.sk.devutils.ui.convert.ColorPanel
+import com.sk.devutils.util.convert.ColorTool
+import com.sk.devutils.util.convert.FileSplitterTool
 import com.sk.devutils.util.spi.SyntaxStyle
 import com.sk.devutils.util.spi.Utility
 import com.sk.devutils.util.spi.UtilityCategory
@@ -19,7 +36,15 @@ import java.awt.Container
 import java.nio.charset.Charset
 import java.nio.file.Files
 import java.nio.file.Path
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.SocketTimeoutException
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
 import javax.swing.JTextArea
+import javax.swing.JCheckBox
+import javax.swing.JList
 import javax.swing.SwingUtilities
 import kotlin.io.path.readBytes
 import org.junit.jupiter.api.io.TempDir
@@ -32,6 +57,405 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class UtilityTabViewTest {
+    @Test
+    fun keystoreUriInspectionCanRunWithoutBinaryInput() {
+        val tab = UtilityTab(
+            1, KeystoreTool(), "Keystore", "",
+            mapOf("action" to "inspectUri", "uri" to "ftp://example.com/store.p12"),
+            "UTF-8", LineEnding.LF
+        )
+        UtilityExecutor(workerCount = 1).use { executor ->
+            lateinit var view: UtilityTabView
+            onEdt {
+                view = UtilityTabView(tab, executor, settings = UtilityTabSettings(validationDelayMillis = 10))
+                assertTrue(view.run())
+            }
+            awaitIdle { !view.running }
+            onEdt { view.close() }
+        }
+    }
+
+    @Test
+    fun hashDirectoryRecoveryRunsInTheEditorWithoutPrimaryInput() {
+        StoreTestDatabase.open(StoreTestDatabase.newLocation()).use { connection ->
+            val ledger = FilesystemMutationLedger(connection)
+            val utility = CertificateDecoderTool(Clock.systemUTC(), { null }, { ledger })
+            val tab = UtilityTab(
+                1,
+                utility,
+                "Certificate",
+                "",
+                mapOf(
+                    CertificateDecoderTool.DOCUMENT_TYPE to CertificateDecoderTool.HASH_REHASH_RECOVER,
+                    CertificateDecoderTool.REHASH_OPERATION_ID to ""
+                ),
+                "UTF-8",
+                LineEnding.LF
+            )
+            UtilityExecutor(workerCount = 1).use { executor ->
+                lateinit var view: UtilityTabView
+                onEdt {
+                    view = UtilityTabView(tab, executor, settings = UtilityTabSettings(validationDelayMillis = 10))
+                    assertFalse(view.autoRun)
+                    assertTrue(view.run())
+                }
+                awaitIdle { tab.output != null && !view.running }
+                onEdt {
+                    assertEquals("0", view.currentResult?.details?.get("operationCount"))
+                    assertTrue(view.outputEditor.text.contains("\"operations\""))
+                    view.close()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun resxTranslationRunsFromTheExample() {
+        val tab = UtilityTab(1, ResxTranslationTool(), "RESX", "", emptyMap(), "UTF-8", LineEnding.LF)
+        UtilityExecutor(workerCount = 1).use { executor ->
+            lateinit var view: UtilityTabView
+            onEdt {
+                view = UtilityTabView(tab, executor, settings = UtilityTabSettings(validationDelayMillis = 10))
+                assertFalse(view.autoRunAction.isEnabled)
+                assertTrue(view.loadExample("apply"))
+                assertTrue(view.run())
+            }
+            awaitIdle { tab.output != null && !view.running }
+            onEdt {
+                assertTrue(view.outputEditor.text.contains("Bonjour, {0}"))
+                assertEquals("1", view.currentResult?.details?.get("changed"))
+                view.close()
+            }
+        }
+    }
+
+    @Test
+    fun generatedJsonSchemaRunsFromTheExample() {
+        val tab = UtilityTab(1, JsonFormatterTool(), "JSON", "", emptyMap(), "UTF-8", LineEnding.LF)
+        UtilityExecutor(workerCount = 1).use { executor ->
+            lateinit var view: UtilityTabView
+            onEdt {
+                view = UtilityTabView(tab, executor, settings = UtilityTabSettings(validationDelayMillis = 10))
+                assertTrue(view.loadExample("generate-schema"))
+                assertTrue(view.run())
+            }
+            awaitIdle { tab.output != null && !view.running }
+            onEdt {
+                assertEquals("GENERATE_SCHEMA", view.currentResult?.details?.get("mode"))
+                assertTrue(view.outputEditor.text.contains("2020-12"))
+                view.close()
+            }
+        }
+    }
+
+    @Test
+    fun duplicateFileDetectorRunsFromEnteredDirectory(@TempDir root: Path) {
+        Files.writeString(root.resolve("one"), "same")
+        Files.writeString(root.resolve("two"), "same")
+        val tab = UtilityTab(1, DuplicateFileTool(), "Duplicates", root.toString(), emptyMap(), "UTF-8", LineEnding.LF)
+        tab.autoRun = true
+        UtilityExecutor(workerCount = 1).use { executor ->
+            lateinit var view: UtilityTabView
+            onEdt {
+                view = UtilityTabView(tab, executor, settings = UtilityTabSettings(validationDelayMillis = 10))
+                assertFalse(view.autoRunAction.isEnabled)
+                assertFalse(view.autoRun)
+                view.setAutoRun(true)
+                assertFalse(view.autoRun)
+                assertTrue(view.run())
+            }
+            awaitIdle { tab.output != null && !view.running }
+            onEdt {
+                assertEquals("1", view.currentResult?.details?.get("groups"))
+                assertTrue(view.outputEditor.text.contains("duplicateGroups"))
+                view.close()
+            }
+        }
+    }
+
+    @Test
+    fun typedXmlConversionRunsFromTheExample() {
+        val tab = UtilityTab(1, JsonYamlTool(), "Converter", "", emptyMap(), "UTF-8", LineEnding.LF)
+        UtilityExecutor(workerCount = 1).use { executor ->
+            lateinit var view: UtilityTabView
+            onEdt {
+                view = UtilityTabView(tab, executor, settings = UtilityTabSettings(validationDelayMillis = 10))
+                assertTrue(view.loadExample("json-to-xml"))
+                assertTrue(view.run())
+            }
+            awaitIdle { tab.output != null && !view.running }
+            onEdt {
+                assertTrue(view.outputEditor.text.contains("http://www.w3.org/2005/xpath-functions"))
+                assertEquals("JSON_TO_XML", view.currentResult?.details?.get("direction"))
+                view.close()
+            }
+        }
+    }
+
+    @Test
+    fun remoteCertificateInspectionDoesNotAutoConnect() {
+        ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
+            server.soTimeout = 800
+            val tab = UtilityTab(
+                1, CertificateDecoderTool(), "Certificate", "127.0.0.1:${server.localPort}",
+                mapOf("documentType" to "server"), "UTF-8", LineEnding.LF
+            )
+            UtilityExecutor(workerCount = 1).use { executor ->
+                lateinit var view: UtilityTabView
+                onEdt {
+                    view = UtilityTabView(tab, executor, settings = UtilityTabSettings(validationDelayMillis = 10, autoRunDelayMillis = 20))
+                    view.setAutoRun(true)
+                }
+                try {
+                    assertFailsWith<SocketTimeoutException> { server.accept().close() }
+                    onEdt {
+                        assertFalse(view.running)
+                        assertNull(view.currentResult)
+                    }
+                } finally {
+                    onEdt { view.close() }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun xmlSchemaInferenceRunsThroughTheTab() {
+        val tab = UtilityTab(
+            1, XmlFormatterTool(), "XML", "", emptyMap(), "UTF-8", LineEnding.LF
+        )
+        UtilityExecutor(workerCount = 1).use { executor ->
+            lateinit var view: UtilityTabView
+            onEdt {
+                view = UtilityTabView(tab, executor, settings = UtilityTabSettings(validationDelayMillis = 10))
+                assertTrue(view.loadExample("generate-xsd"))
+                assertTrue(view.run())
+            }
+            awaitIdle { tab.output != null && !view.running }
+            onEdt {
+                assertEquals("XSD", view.currentResult?.details?.get("mode"))
+                assertTrue(view.outputEditor.text.contains("xs:schema"))
+                view.close()
+            }
+        }
+    }
+
+    @Test
+    fun multiNamespaceSchemaInferenceShowsBinaryBundleInTheTab() {
+        val xml = """<root xmlns:a="urn:a"><a:item>text</a:item></root>"""
+        val tab = UtilityTab(1, XmlFormatterTool(), "XML", xml, mapOf("mode" to "XSD"), "UTF-8", LineEnding.LF)
+        UtilityExecutor(workerCount = 1).use { executor ->
+            lateinit var view: UtilityTabView
+            onEdt {
+                view = UtilityTabView(tab, executor, settings = UtilityTabSettings(validationDelayMillis = 10))
+                assertTrue(view.run())
+            }
+            awaitIdle { tab.output != null && !view.running }
+            onEdt {
+                assertEquals("zip", view.currentResult?.fileExtension)
+                assertEquals("2", view.currentResult?.details?.get("schemas"))
+                assertEquals(com.sk.devutils.util.spi.OutputKind.BINARY, view.currentResult?.outputKind)
+                view.close()
+            }
+        }
+    }
+
+    @Test
+    fun certificateExpirationWindowRunsThroughTheTab() {
+        val clock = Clock.fixed(Instant.parse("2030-01-01T00:00:00Z"), ZoneOffset.UTC)
+        val tab = UtilityTab(
+            1, CertificateDecoderTool(clock), "Certificate", ExampleSamples.CERTIFICATE,
+            mapOf("checkExpiry" to "true", "expiryDays" to "30"), "UTF-8", LineEnding.LF
+        )
+        UtilityExecutor(workerCount = 1).use { executor ->
+            lateinit var view: UtilityTabView
+            onEdt {
+                view = UtilityTabView(tab, executor, settings = UtilityTabSettings(validationDelayMillis = 10))
+                assertTrue(view.run())
+            }
+            awaitIdle { tab.output != null && !view.running }
+            onEdt {
+                assertEquals("2030-01-31T00:00:00Z", view.currentResult?.details?.get("expiry.cutoff"))
+                assertTrue(view.outputEditor.text.contains("Expiration-window check"))
+                view.close()
+            }
+        }
+    }
+
+    @Test
+    fun certificateDerExportRunsThroughTheTab() {
+        val tab = UtilityTab(
+            1, CertificateDecoderTool(), "Certificate", ExampleSamples.CERTIFICATE,
+            mapOf("output" to "der"), "UTF-8", LineEnding.LF
+        )
+        UtilityExecutor(workerCount = 1).use { executor ->
+            lateinit var view: UtilityTabView
+            onEdt {
+                view = UtilityTabView(tab, executor, settings = UtilityTabSettings(validationDelayMillis = 10))
+                assertTrue(view.run())
+            }
+            awaitIdle { tab.output != null && !view.running }
+            onEdt {
+                assertEquals(OutputKind.BINARY, view.currentResult?.outputKind)
+                assertEquals("application/pkix-cert", view.currentResult?.mediaType)
+                view.close()
+            }
+        }
+    }
+
+    @Test
+    fun certificateTrustVerificationRunsThroughTheTab() {
+        val clock = Clock.fixed(Instant.parse("2030-01-01T00:00:00Z"), ZoneOffset.UTC)
+        val tab = UtilityTab(
+            1, CertificateDecoderTool(clock), "Certificate", ExampleSamples.CERTIFICATE,
+            mapOf("verifyTrust" to "true", "trustAnchors" to ExampleSamples.CERTIFICATE), "UTF-8", LineEnding.LF
+        )
+        UtilityExecutor(workerCount = 1).use { executor ->
+            lateinit var view: UtilityTabView
+            onEdt {
+                view = UtilityTabView(tab, executor, settings = UtilityTabSettings(validationDelayMillis = 10))
+                assertTrue(view.run())
+            }
+            awaitIdle { tab.output != null && !view.running }
+            onEdt {
+                assertEquals(true, view.currentResult?.verdict?.valid)
+                assertTrue(view.outputEditor.text.contains("explicitly trusted"))
+                view.close()
+            }
+        }
+    }
+
+    @Test
+    fun fileSplitterLoadsBinaryExampleAndShowsArchiveOutput() {
+        val tab = UtilityTab(1, FileSplitterTool(), "File splitter", "", emptyMap(), "UTF-8", LineEnding.LF)
+        UtilityExecutor(workerCount = 1).use { executor ->
+            lateinit var view: UtilityTabView
+            onEdt {
+                view = UtilityTabView(tab, executor, settings = UtilityTabSettings(validationDelayMillis = 10))
+                assertTrue(view.loadExample("sample"))
+                assertTrue(view.run())
+            }
+            awaitIdle { tab.output != null && !view.running }
+            onEdt {
+                assertEquals(OutputKind.BINARY, view.currentResult?.outputKind)
+                assertEquals("application/zip", view.currentResult?.mediaType)
+                assertEquals("4", view.currentResult?.details?.get("parts"))
+                view.close()
+            }
+        }
+    }
+
+    @Test
+    fun dedicatedColorPickerLoadsItsExample() {
+        val tab = UtilityTab(1, ColorTool(), "Color", "", emptyMap(), "UTF-8", LineEnding.LF)
+        UtilityExecutor(workerCount = 1).use { executor ->
+            onEdt {
+                val panel = ColorPanel()
+                val view = UtilityTabView(tab, executor, panels = UtilityPanelFactory { panel })
+                assertTrue(view.loadExample("color"))
+                assertEquals("#33669980", panel.input.text)
+                view.close()
+            }
+        }
+    }
+
+    @Test
+    fun dedicatedChronometerLoadsItsExample() {
+        val tab = UtilityTab(1, ChronometerUtility(), "Chronometer", "", emptyMap(), "UTF-8", LineEnding.LF)
+        UtilityExecutor(workerCount = 1).use { executor ->
+            onEdt {
+                val panel = ChronometerPanel()
+                val view = UtilityTabView(tab, executor, panels = UtilityPanelFactory { panel })
+                assertTrue(view.loadExample("duration"))
+                assertEquals("00:02:03.456", panel.display.text)
+                view.close()
+            }
+        }
+    }
+
+    @Test
+    fun mediaTypeDetectsLoadedFileContentAutomatically() {
+        val tab = UtilityTab(1, MediaTypeTool(), "Media type", "", emptyMap(), "UTF-8", LineEnding.LF)
+        UtilityExecutor(workerCount = 1).use { executor ->
+            lateinit var view: UtilityTabView
+            onEdt {
+                view = UtilityTabView(tab, executor, settings = UtilityTabSettings(validationDelayMillis = 10, autoRunDelayMillis = 250))
+                view.loadBinary(BinaryInput("misleading.txt", "%PDF-1.7\n".toByteArray()))
+            }
+            awaitIdle { tab.output != null && !view.running }
+            onEdt {
+                assertEquals("Detected media type: application/pdf", view.outputEditor.text)
+                view.close()
+            }
+        }
+    }
+
+    private class ConfirmedUtility : Utility {
+        override val descriptor = UtilityDescriptor(
+            id = "confirmed",
+            displayName = "Confirmed",
+            category = UtilityCategory.ENCODING,
+            summary = "confirmation",
+            inputKind = InputKind.TEXT,
+            options = listOf(UtilityOption.Toggle("confirm", "Confirm", false, oneShot = true)),
+            syntaxStyle = SyntaxStyle.NONE,
+            isSecurityTool = false
+        )
+
+        override fun validate(request: UtilityRequest): List<UtilityFinding> =
+            if (request.options["confirm"] == "true") emptyList()
+            else listOf(UtilityFinding("confirm", "Confirm first", emptyList(), null))
+
+        override fun run(request: UtilityRequest): UtilityResult {
+            check(request.options["confirm"] == "true")
+            return UtilityResult(request.input, SyntaxStyle.NONE, emptyMap(), emptyList(), null)
+        }
+
+        override fun supportsStreaming(): Boolean = false
+    }
+
+    @Test
+    fun oneShotConfirmationIsClearedAfterRunAndInHistory() {
+        val tab = UtilityTab(1, ConfirmedUtility(), "Confirm", "input", mapOf("confirm" to "true"), "UTF-8", LineEnding.LF)
+        UtilityExecutor(workerCount = 1).use { executor ->
+            lateinit var view: UtilityTabView
+            onEdt {
+                view = UtilityTabView(tab, executor, settings = UtilityTabSettings(validationDelayMillis = 10))
+                val checkbox = view.optionForm.componentFor("confirm") as JCheckBox
+                assertFalse(checkbox.isSelected)
+                checkbox.doClick()
+                assertTrue(view.run())
+                assertFalse(checkbox.isSelected)
+                assertEquals("false", tab.options["confirm"])
+            }
+            awaitIdle { !view.running }
+            awaitIdle { !view.runAction.isEnabled }
+            onEdt {
+                assertEquals(1, view.history.size)
+                assertEquals("false", view.history.entries().single().input.options["confirm"])
+                val checkbox = view.optionForm.componentFor("confirm") as JCheckBox
+                checkbox.doClick()
+                val list = assertNotNull(findList(view.historyPanel))
+                list.selectedIndex = 0
+                list.actionMap.get("dev-utils.history.restore").actionPerformed(null)
+                assertFalse(checkbox.isSelected)
+                assertEquals("false", tab.options["confirm"])
+                checkbox.doClick()
+                assertTrue(view.run())
+            }
+            awaitIdle { !view.running }
+            onEdt {
+                assertEquals(2, view.history.size)
+                assertEquals("false", view.optionForm.state.values["confirm"])
+                view.close()
+            }
+        }
+    }
+
+    private class HoverUtility(id: String) : Utility by PrefixUtility() {
+        override val descriptor = PrefixUtility().descriptor.copy(id = id)
+    }
+
     private class PrefixUtility : Utility {
         override val descriptor = UtilityDescriptor(
             id = "prefix",
@@ -53,6 +477,33 @@ class UtilityTabViewTest {
         }
 
         override fun supportsStreaming(): Boolean = false
+    }
+
+    @Test
+    fun numericDateHoverIsInstalledOnlyForJwtAndJoseEditors() {
+        UtilityExecutor(workerCount = 1).use { executor ->
+            onEdt {
+                for (id in listOf("jwt", "crypto.jwt", "crypto.jwe", "jose-combo", "jwt-inspector", "prefix")) {
+                    val view = UtilityTabView(
+                        UtilityTab(1, HoverUtility(id), id, "", emptyMap(), "UTF-8", LineEnding.LF), executor
+                    )
+                    val input = view.inputEditor.textArea as PlaceholderTextArea
+                    val output = view.outputEditor.textArea as PlaceholderTextArea
+                    input.text = """{"exp":1}"""
+                    output.text = """{"iat":2}"""
+                    if (id == "prefix") {
+                        assertNull(input.hoverTextAt)
+                        assertNull(output.hoverTextAt)
+                    } else {
+                        assertNotNull(input.hoverTextAt).invoke(input.text.indexOf('1')).also { assertNotNull(it) }
+                        assertNotNull(output.hoverTextAt).invoke(output.text.indexOf('2')).also { assertNotNull(it) }
+                    }
+                    view.close()
+                    assertNull(input.hoverTextAt)
+                    assertNull(output.hoverTextAt)
+                }
+            }
+        }
     }
 
     @Test
@@ -300,6 +751,15 @@ class UtilityTabViewTest {
         for (child in container.components) {
             if (child is JTextArea) return child
             if (child is Container) findTextArea(child)?.let { return it }
+        }
+
+        return null
+    }
+
+    private fun findList(container: Container): JList<*>? {
+        for (child in container.components) {
+            if (child is JList<*>) return child
+            if (child is Container) findList(child)?.let { return it }
         }
         return null
     }

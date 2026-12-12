@@ -8,6 +8,7 @@ import tools.jackson.databind.node.ObjectNode
 
 enum class UtilityMcpToolRole {
     RUN_UTILITY,
+    CA_SIDE_EFFECT,
     LIST_TEXT_ACTIONS,
     HTTP_IMPORT_POSTMAN,
     HTTP_CAPTURE_START,

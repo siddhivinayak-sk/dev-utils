@@ -37,7 +37,8 @@ data class JwtCreateRequest(
     val keyManagement: String? = null,
     val contentEncryption: String? = null,
     val keyId: String? = null,
-    val nowEpochSeconds: Long = System.currentTimeMillis() / 1000
+    val nowEpochSeconds: Long = System.currentTimeMillis() / 1000,
+    val includeNestedContentType: Boolean = true
 )
 
 data class JwtValidateRequest(
@@ -128,7 +129,7 @@ class JwtService(
         val header = JweHeaderOptions(
             keyId = request.keyId,
             type = TYPE_JWT,
-            contentType = if (nested) TYPE_JWT else null
+            contentType = if (nested && request.includeNestedContentType) TYPE_JWT else null
         )
         val encryptRequest = JweEncryptRequest(
             keyManagement = keyManagement,

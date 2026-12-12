@@ -74,7 +74,7 @@ class KeyOptionFileReader(
         var alias: String? = null
         try {
             repeat(MAX_ROUNDS) {
-                val result = keyLoader.load(KeySource.File(path), KeyLoadHints(password = password, alias = alias))
+                val result = keyLoader.load(KeySource.File(path), KeyLoadHints(password = password, alias = alias, preservePrivateEncoding = true))
                 result.material?.let { return OptionFileContent.Loaded(toPem(it)) }
                 val kind = result.requiredInteraction?.kind
                 val choices = result.requiredInteraction?.choices.orEmpty()

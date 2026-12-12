@@ -16,6 +16,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import tools.jackson.databind.json.JsonMapper
 
 class UrlToolTest {
     private val tool = UrlTool()
@@ -44,7 +45,7 @@ class UrlToolTest {
         assertEquals(UtilityCategory.ENCODING, descriptor.category)
         assertEquals(listOf("mode", "scope", "charset"), descriptor.options.map { it.key })
         val mode = descriptor.options.first() as UtilityOption.Choice
-        assertEquals(listOf("encode", "decode", "parse", "build-from-pairs"), mode.values)
+        assertEquals(listOf("encode", "decode", "parse", "build-from-pairs", "parse-components"), mode.values)
         assertTrue(descriptor.options.last() is UtilityOption.Charset)
         assertTrue(!tool.supportsStreaming())
     }
@@ -110,6 +111,39 @@ class UrlToolTest {
         assertTrue(tool.run(request("   ", UrlTool.MODE_PARSE)).warnings.isNotEmpty())
         val finding = tool.validate(request("x=1&y=%Z1", UrlTool.MODE_PARSE)).single()
         assertEquals(TextPosition(1, 8), finding.position)
+    }
+
+    @Test
+    fun parseComponentsPreservesRawPartsAndWarnsAboutUserInformation() {
+        val result = tool.run(request("https://user:pass@[2001:db8::1]:8443/a%2Fb?x=1&x=2+#frag", UrlTool.MODE_COMPONENTS))
+        val json = JsonMapper.builder().build().readTree(result.output)
+        assertEquals("https", json.get("scheme").asString())
+        assertTrue(json.get("host").asString().contains("2001:db8::1"))
+        assertEquals(8443, json.get("port").asInt())
+        assertEquals("user:pass", json.get("userInfo").asString())
+        assertEquals("/a%2Fb", json.get("path").asString())
+        assertEquals("x=1&x=2+", json.get("query").asString())
+        assertEquals("frag", json.get("fragment").asString())
+        assertTrue(result.warnings.isNotEmpty())
+    }
+
+    @Test
+    fun parseComponentsHandlesRelativeOpaqueAndUnrecognizedAuthorities() {
+        val mapper = JsonMapper.builder().build()
+        val relative = mapper.readTree(tool.run(request("/path?", UrlTool.MODE_COMPONENTS)).output)
+        assertEquals(false, relative.get("absolute").asBoolean())
+        assertEquals("", relative.get("query").asString())
+        assertTrue(relative.get("fragment").isNull)
+        val opaque = mapper.readTree(tool.run(request("mailto:user@example.com#", UrlTool.MODE_COMPONENTS)).output)
+        assertTrue(opaque.get("opaque").asBoolean())
+        assertEquals("user@example.com", opaque.get("schemeSpecificPart").asString())
+        assertEquals("", opaque.get("fragment").asString())
+        val nonAscii = tool.run(request("https://世界.example/", UrlTool.MODE_COMPONENTS))
+        assertTrue(mapper.readTree(nonAscii.output).get("host").isNull)
+        assertTrue(nonAscii.warnings.isNotEmpty())
+        assertTrue(tool.validate(request("https://example.com/%ZZ", UrlTool.MODE_COMPONENTS)).isNotEmpty())
+        assertTrue(tool.validate(request("", UrlTool.MODE_COMPONENTS)).isNotEmpty())
+        assertTrue(tool.validate(request("x".repeat(1_000_001), UrlTool.MODE_COMPONENTS)).isNotEmpty())
     }
 
     @Test

@@ -8,7 +8,9 @@ import com.sk.cryptoutils.persist.store.ConfigurationRepository
 import com.sk.cryptoutils.persist.store.DatabaseLocation
 import com.sk.cryptoutils.persist.store.NotesRepository
 import com.sk.devutils.persist.DismissedNoticeStore
+import com.sk.devutils.persist.CaIssuanceLedger
 import com.sk.devutils.persist.FavoritesStore
+import com.sk.devutils.persist.FilesystemMutationLedger
 import com.sk.devutils.persist.RecentFilesStore
 import com.sk.devutils.persist.RecipeStore
 import com.sk.devutils.persist.SessionRestore
@@ -55,7 +57,9 @@ class DevUtilsContext internal constructor(
     val notesRepository: NotesRepository? = null,
     val httpSession: HttpClientSession? = null,
     val interceptionCa: InterceptionCa? = null,
-    private val interceptionConnection: Connection? = null
+    private val interceptionConnection: Connection? = null,
+    private val caLedger: CaIssuanceLedger? = null,
+    private val filesystemMutationLedger: FilesystemMutationLedger? = null
 ) : AutoCloseable {
 
     private val closed = AtomicBoolean(false)
@@ -93,6 +97,8 @@ class DevUtilsContext internal constructor(
         quietly("presets") { presetService?.close() }
         quietly("preset-connection") { presetConnection?.close() }
         quietly("interception-connection") { interceptionConnection?.close() }
+        quietly("ca-ledger") { caLedger?.close() }
+        quietly("filesystem-mutation-ledger") { filesystemMutationLedger?.close() }
         quietly("mcp-connection") { mcpConnection?.close() }
         quietly("session-connection") { sessionConnection?.close() }
         quietly("configuration-store") { configurationStore.close() }

@@ -30,7 +30,7 @@ class XmlFormatterTool : Utility {
             UtilityOption.Choice(
                 OPTION_MODE,
                 Messages.text("utility.xml-format.option.mode"),
-                XmlFormatterMode.entries.map { it.name },
+                XmlFormatterMode.entries.map { it.name } + listOf(MODE_XPATH, MODE_PATHS, MODE_XSD),
                 XmlFormatterMode.FORMAT.name
             ),
             UtilityOption.Choice(
@@ -61,11 +61,25 @@ class XmlFormatterTool : Utility {
                 MAX_ATTRIBUTE_THRESHOLD,
                 DEFAULT_ATTRIBUTE_THRESHOLD,
                 OptionCondition.All(FORMATTING, OptionCondition.IsTrue(OPTION_ATTRIBUTE_PER_LINE))
+            ),
+            UtilityOption.TextField(
+                OPTION_XPATH, Messages.text("utility.xml-format.option.xpath"), "//*", false,
+                visibleWhen = OptionCondition.Equals(OPTION_MODE, MODE_XPATH)
+            ),
+            UtilityOption.TextField(
+                OPTION_NAMESPACES, Messages.text("utility.xml-format.option.namespaces"), "", false, rows = 3,
+                visibleWhen = OptionCondition.Equals(OPTION_MODE, MODE_XPATH)
+            ),
+            UtilityOption.Choice(
+                OPTION_XPATH_RESULT, Messages.text("utility.xml-format.option.xpathResult"),
+                listOf("NODES", "STRING", "NUMBER", "BOOLEAN"), "NODES",
+                OptionCondition.Equals(OPTION_MODE, MODE_XPATH)
             )
         ),
         syntaxStyle = SyntaxStyle.XML,
         isSecurityTool = false,
-        autoRunDefault = true
+        autoRunDefault = true,
+        autoRunWhen = OptionCondition.Equals(OPTION_MODE, XmlFormatterMode.FORMAT.name, XmlFormatterMode.MINIFY.name)
     )
 
     override fun validate(request: UtilityRequest): List<UtilityFinding> {
@@ -76,6 +90,8 @@ class XmlFormatterTool : Utility {
         } catch (malformed: CharacterCodingException) {
             return emptyList()
         }
+        val mode = choiceValue(request.options, OPTION_MODE, XmlFormatterMode.FORMAT.name)
+        if (mode == MODE_XPATH || mode == MODE_PATHS || mode == MODE_XSD) return XmlXPathTool.validate(text, mode, request)
         return try {
             XmlFormatterParsing.parse(text, request.cancellation)
             emptyList()
@@ -87,8 +103,10 @@ class XmlFormatterTool : Utility {
     override fun run(request: UtilityRequest): UtilityResult {
         val findings = optionFindings(request.options)
         require(findings.isEmpty()) { findings.joinToString("; ") { "${it.optionKey}: ${it.reason}" } }
-        val settings = settingsOf(request.options)
         val text = decode(request.input, request.charset)
+        val mode = choiceValue(request.options, OPTION_MODE, XmlFormatterMode.FORMAT.name)
+        if (mode == MODE_XPATH || mode == MODE_PATHS || mode == MODE_XSD) return XmlXPathTool.run(text, mode, request)
+        val settings = settingsOf(request.options)
         val document = XmlFormatterParsing.parse(text, request.cancellation)
         val output = XmlFormatterWriter(settings, request.cancellation).write(document)
         val details = linkedMapOf(
@@ -176,6 +194,12 @@ class XmlFormatterTool : Utility {
         const val OPTION_INDENT_WIDTH = "indentWidth"
         const val OPTION_ATTRIBUTE_PER_LINE = "attributePerLine"
         const val OPTION_ATTRIBUTE_THRESHOLD = "attributeThreshold"
+        const val OPTION_XPATH = "xpath"
+        const val OPTION_NAMESPACES = "namespaces"
+        const val OPTION_XPATH_RESULT = "xpathResult"
+        const val MODE_XPATH = "XPATH"
+        const val MODE_PATHS = "PATHS"
+        const val MODE_XSD = "XSD"
         const val DETAIL_MODE = "mode"
         const val DETAIL_ELEMENT_COUNT = "elementCount"
         const val DETAIL_INPUT_LENGTH = "inputLength"

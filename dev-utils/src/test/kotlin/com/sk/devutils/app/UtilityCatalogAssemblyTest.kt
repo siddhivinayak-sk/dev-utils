@@ -28,13 +28,13 @@ class UtilityCatalogAssemblyTest {
     private val assembly = UtilityCatalogAssembly(operationRegistry, engine, clock, SecureRandom())
     private val registry: UtilityRegistry = assembly.assemble()
     private val developerIds = mapOf(
-        UtilityCategory.ENCODING to setOf("base64", "url", "html-entity", "escape", "gzip", "base-convert"),
-        UtilityCategory.FORMATTING to setOf("json-format", "xml-format", "sql-format", "json-yaml"),
-        UtilityCategory.CONVERSION to setOf("image-convert", "image-compress", "timestamp"),
-        UtilityCategory.GENERATION to setOf("uuid", "password", "lorem"),
+        UtilityCategory.ENCODING to setOf("base64", "basic-auth", "url", "html-entity", "escape", "gzip", "base-convert"),
+        UtilityCategory.FORMATTING to setOf("json-format", "xml-format", "sql-format", "json-yaml", "resx-translation"),
+        UtilityCategory.CONVERSION to setOf("image-convert", "image-compress", "file-splitter", "chmod", "color", "semver", "measurement", "chronometer", "timestamp"),
+        UtilityCategory.GENERATION to setOf("uuid", "ulid", "qr-generator", "open-graph", "parameter-export", "password", "lorem"),
         UtilityCategory.INSPECTION to setOf(
-            "yaml-validate", "xml-validate", "cron", "regex", "glob", "markdown",
-            "checksum", "hash-generator", "certificate-decoder", "jwt"
+            "yaml-validate", "xml-validate", "cron", "regex", "glob", "media-type", "duplicate-files", "markdown",
+            "checksum", "hash-generator", "certificate-decoder", "keystore", "jvm-security-audit", "qr-reader", "jwt"
         ),
         UtilityCategory.COMPARISON to setOf("text-compare")
     )
@@ -46,7 +46,7 @@ class UtilityCatalogAssemblyTest {
     private val expansionByCategory = mapOf(
         UtilityCategory.PDF to pdfIds,
         UtilityCategory.TEXT to setOf("text-suite"),
-        UtilityCategory.NETWORK to setOf("http-client"),
+        UtilityCategory.NETWORK to setOf("http-client", "ip-calculator"),
         UtilityCategory.DATA to setOf("notes")
     )
     private val joseIds = setOf("jose-combo", "jwks-convert")
@@ -63,9 +63,9 @@ class UtilityCatalogAssemblyTest {
         val actual = registry.all().map { it.descriptor.id }
         assertEquals(expected, actual.toSet())
         assertEquals(actual.size, actual.toSet().size)
-        assertEquals(27, developerIds.values.sumOf { it.size })
+        assertEquals(44, developerIds.values.sumOf { it.size })
         assertEquals(5, securityIds.size)
-        assertEquals(27 + 5 + cryptoIdList.size + expansionIds.size, registry.size)
+        assertEquals(44 + 5 + cryptoIdList.size + expansionIds.size, registry.size)
     }
     @Test
     fun `utilities are grouped into every catalog category`() {
@@ -76,11 +76,11 @@ class UtilityCatalogAssemblyTest {
         assertTrue(UtilityCategory.entries.all { grouped.getValue(it).isNotEmpty() })
         val counts = v1Categories.associateWith { grouped.getValue(it).size }
         val expected = mapOf(
-            UtilityCategory.ENCODING to 6,
-            UtilityCategory.FORMATTING to 4,
-            UtilityCategory.CONVERSION to 3,
-            UtilityCategory.GENERATION to 3,
-            UtilityCategory.INSPECTION to 10,
+            UtilityCategory.ENCODING to 7,
+            UtilityCategory.FORMATTING to 5,
+            UtilityCategory.CONVERSION to 9,
+            UtilityCategory.GENERATION to 7,
+            UtilityCategory.INSPECTION to 15,
             UtilityCategory.COMPARISON to 1,
             UtilityCategory.SECURITY to 5,
             UtilityCategory.CRYPTO to cryptoIdList.size + joseIds.size
@@ -167,9 +167,9 @@ class UtilityCatalogAssemblyTest {
         assertIs<Base64Tool>(registry.get(id))
     }
     @Test
-    fun `developer utilities list twenty seven tools without crypto adapters`() {
+    fun `developer utilities do not include crypto adapters`() {
         val utilities = assembly.developerUtilities()
-        assertEquals(27, utilities.size)
+        assertEquals(44, utilities.size)
         assertTrue(utilities.none { it.descriptor.isSecurityTool })
         assertTrue(utilities.none { it.descriptor.category in setOf(UtilityCategory.SECURITY, UtilityCategory.CRYPTO) })
     }

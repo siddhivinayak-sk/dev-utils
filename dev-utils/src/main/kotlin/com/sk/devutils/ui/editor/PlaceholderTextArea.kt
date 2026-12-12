@@ -4,10 +4,13 @@ import java.awt.Color
 import java.awt.Graphics
 import java.awt.Graphics2D
 import java.awt.RenderingHints
+import java.awt.event.MouseEvent
 import javax.swing.UIManager
 import org.fife.ui.rsyntaxtextarea.RSyntaxTextArea
 
 class PlaceholderTextArea(rows: Int, columns: Int) : RSyntaxTextArea(rows, columns) {
+
+    internal var hoverTextAt: ((Int) -> String?)? = null
 
     var placeholder: String? = null
         set(value) {
@@ -18,6 +21,22 @@ class PlaceholderTextArea(rows: Int, columns: Int) : RSyntaxTextArea(rows, colum
 
     val showingPlaceholder: Boolean
         get() = placeholder != null && document.length == 0
+
+    override fun getToolTipText(event: MouseEvent): String? {
+        val lookup = hoverTextAt ?: return super.getToolTipText(event)
+        val position = viewToModel2D(event.point)
+        for (offset in listOf(position, position - 1)) {
+            if (offset !in 0 until document.length) continue
+            val start = modelToView2D(offset) ?: continue
+            val end = modelToView2D(offset + 1) ?: continue
+            val right = if (start.y == end.y) end.x else start.x + getFontMetrics(font).charWidth(document.getText(offset, 1)[0])
+            if (event.x >= minOf(start.x, right) && event.x < maxOf(start.x, right) &&
+                event.y >= start.y && event.y < start.y + start.height) {
+                lookup(offset)?.let { return it }
+            }
+        }
+        return super.getToolTipText(event)
+    }
 
     override fun paintComponent(graphics: Graphics) {
         super.paintComponent(graphics)

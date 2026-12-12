@@ -30,11 +30,16 @@ import java.security.interfaces.RSAPublicKey
 import java.util.Base64
 import java.util.Date
 import javax.crypto.spec.SecretKeySpec
+import org.bouncycastle.asn1.ASN1EncodableVector
+import org.bouncycastle.asn1.ASN1Integer
+import org.bouncycastle.asn1.DERSequence
 import org.bouncycastle.asn1.edec.EdECObjectIdentifiers
 import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers
 import org.bouncycastle.asn1.pkcs.PrivateKeyInfo
+import org.bouncycastle.asn1.sec.ECPrivateKey as Asn1EcPrivateKey
 import org.bouncycastle.asn1.x500.X500Name
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo
+import org.bouncycastle.asn1.x509.DSAParameter
 import org.bouncycastle.asn1.x9.X9ObjectIdentifiers
 import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
@@ -169,6 +174,9 @@ class KeyWriter(private val secureRandom: SecureRandom = SecureRandomFactory.sha
     private fun pemBytes(material: KeyMaterial, request: KeyExportRequest): ByteArray {
         val scope = resolveScope(material, request.scope)
         val block = resolvePemBlock(scope, request.pemBlock, request.encryption != null)
+        require(request.encryption == null || block !in setOf(PemBlockType.PKCS1, PemBlockType.SEC1, PemBlockType.DSA_TRADITIONAL)) {
+            "Traditional PEM export does not support an output password"
+        }
         val objects = pemObjects(material, request, block, scope)
         val writer = StringWriter()
         PemWriter(writer).use { pem ->
@@ -206,7 +214,44 @@ class KeyWriter(private val secureRandom: SecureRandom = SecureRandomFactory.sha
         }
         PemBlockType.PKCS1 -> listOf(PemObject("RSA PRIVATE KEY", pkcs1Bytes(requirePrivate(material))))
         PemBlockType.SEC1 -> listOf(PemObject("EC PRIVATE KEY", sec1Bytes(requirePrivate(material))))
+        PemBlockType.DSA_TRADITIONAL -> listOf(PemObject("DSA PRIVATE KEY", dsaBytes(material)))
         PemBlockType.AUTO -> throw IllegalStateException("Block type must be resolved")
+    }
+
+    private fun dsaBytes(material: KeyMaterial): ByteArray {
+        require(material is KeyMaterial.PrivateOnly || material is KeyMaterial.Pair) {
+            "Traditional DSA export requires a DSA private key without a certificate"
+        }
+        val secret = requirePrivate(material)
+        require(secret.bytes.size in 1..16384) { "DSA private-key encoding exceeds the supported size" }
+        val info = PrivateKeyInfo.getInstance(secret.bytes)
+        require(info.privateKeyAlgorithm.algorithm == X9ObjectIdentifiers.id_dsa) { "Traditional DSA export requires a DSA private key" }
+        val params = DSAParameter.getInstance(info.privateKeyAlgorithm.parameters)
+            ?: throw IllegalArgumentException("DSA domain parameters are required")
+        val p = params.p
+        val q = params.q
+        val g = params.g
+        val x = ASN1Integer.getInstance(info.parsePrivateKey()).value
+        require((p.bitLength() to q.bitLength()) in setOf(1024 to 160, 2048 to 224, 2048 to 256, 3072 to 256) &&
+            p.signum() > 0 && q.signum() > 0 && g > BigInteger.ONE && g < p && x.signum() > 0 && x < q
+        ) { "Invalid or unsupported DSA parameters" }
+        val y = g.modPow(x, p)
+        if (info.hasPublicKey()) {
+            require(ASN1Integer.getInstance(info.parsePublicKey()).value == y) { "DSA public and private keys do not match" }
+        }
+        if (material is KeyMaterial.Pair) {
+            require(material.publicKey.encoded.size in 1..16384) { "DSA public-key encoding exceeds the supported size" }
+            val publicInfo = SubjectPublicKeyInfo.getInstance(material.publicKey.encoded)
+            require(publicInfo.algorithm.algorithm == X9ObjectIdentifiers.id_dsa) { "A DSA public key is required" }
+            val publicParams = DSAParameter.getInstance(publicInfo.algorithm.parameters)
+                ?: throw IllegalArgumentException("DSA public-key parameters are required")
+            require(publicParams.p == p && publicParams.q == q && publicParams.g == g &&
+                ASN1Integer.getInstance(publicInfo.parsePublicKey()).value == y
+            ) { "DSA public and private keys do not match" }
+        }
+        val values = ASN1EncodableVector()
+        listOf(BigInteger.ZERO, p, q, g, y, x).forEach { values.add(ASN1Integer(it)) }
+        return DERSequence(values).encoded
     }
 
     private fun pkcs1Bytes(secret: SecretMaterial): ByteArray {
@@ -222,7 +267,13 @@ class KeyWriter(private val secureRandom: SecureRandom = SecureRandomFactory.sha
         if (info.privateKeyAlgorithm.algorithm != X9ObjectIdentifiers.id_ecPublicKey) {
             throw IllegalArgumentException("SEC1 export requires an EC private key")
         }
-        return info.parsePrivateKey().toASN1Primitive().encoded
+        val parameters = info.privateKeyAlgorithm.parameters
+            ?: throw IllegalArgumentException("EC private key has no domain parameters")
+        val key = Asn1EcPrivateKey.getInstance(info.parsePrivateKey())
+        require(key.parametersObject == null || key.parametersObject == parameters.toASN1Primitive()) {
+            "EC private key parameters do not match"
+        }
+        return Asn1EcPrivateKey(key.privateKey, parameters, key.publicKey).encoded
     }
 
     private fun encryptedPkcs8(privateKey: PrivateKey, encryption: KeyEncryption): PemObject {
@@ -230,6 +281,9 @@ class KeyWriter(private val secureRandom: SecureRandom = SecureRandomFactory.sha
             .setProvider(provider)
             .setRandom(secureRandom)
             .setPassword(encryption.password)
+        if (encryption.profile == KeyEncryptionProfile.PBKDF2_SHA256) {
+            builder.setPRF(PKCS8Generator.PRF_HMACSHA256).setIterationCount(600_000)
+        }
         return JcaPKCS8Generator(privateKey, builder.build()).generate()
     }
 

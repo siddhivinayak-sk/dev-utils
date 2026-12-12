@@ -352,7 +352,12 @@ object OptionFormBuilder {
             label.labelFor = binding.labelTarget
             binding.component.accessibleContext.accessibleName = option.label
             if (binding.labelTarget !== binding.component) {
-                binding.labelTarget.accessibleContext.accessibleName = option.label
+                binding.labelTarget.accessibleContext.accessibleName =
+                    if (binding.component is CheckListField && binding.component.filterField === binding.labelTarget) {
+                        Messages.text("option.multiChoice.filter", option.label)
+                    } else {
+                        option.label
+                    }
             }
             val help = OptionLabels.help(utilityId, option)
             val helpIcon = help?.let { helpIcon(option, it, onOptionHelp) }
@@ -457,7 +462,7 @@ object OptionFormBuilder {
         val field = CheckListField(option, { OptionLabels.choice(utilityId, option, it) }) { value ->
             form.controlChanged(option.key, value)
         }
-        return ControlBinding(option, field, field.scrollPane, JLabel()) { value -> field.setValue(value) }
+        return ControlBinding(option, field, field.scrollPane, JLabel(), field.filterField ?: field) { value -> field.setValue(value) }
     }
 
     private fun toggleControl(form: OptionForm, option: UtilityOption.Toggle): ControlBinding {

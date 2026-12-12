@@ -1,6 +1,7 @@
 package com.sk.devutils.util.crypto
 
 import com.sk.cryptoutils.crypto.key.EcKeySpec
+import com.sk.cryptoutils.crypto.key.DsaKeySpec
 import com.sk.cryptoutils.crypto.key.PostQuantumKeySpec
 import com.sk.cryptoutils.crypto.key.RsaKeySpec
 import com.sk.cryptoutils.crypto.key.SymmetricAlgorithm
@@ -31,6 +32,7 @@ object KeyTypeFilter {
         val matched = when (requirement.keyKind) {
             KeyKind.SYMMETRIC -> symmetric(algorithm)
             KeyKind.RSA -> RSA.filter { fits(requirement, (it.spec as RsaKeySpec).bitLength) }
+            KeyKind.DSA -> KeyType.entries.filter { it.spec is DsaKeySpec && fits(requirement, it.spec.bitLength) }
             KeyKind.EC -> ec(algorithm)
             KeyKind.EDWARDS -> named(algorithm.id, EDWARDS)
             KeyKind.MONTGOMERY -> named(algorithm.id, MONTGOMERY)

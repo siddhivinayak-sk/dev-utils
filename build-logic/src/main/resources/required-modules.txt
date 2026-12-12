@@ -14,6 +14,7 @@ java.xml.crypto
 java.security.jgss
 java.prefs
 java.management
+jdk.management
 java.net.http   # HTTP_Client, OAuth, WebSocket, PDF timestamp/OCSP requests
 java.compiler   # javax.lang.model types referenced by error_prone_annotations (found by jdeps)
 jdk.jfr         # JFR event classes referenced by duckdb_jdbc (found by jdeps)

@@ -51,6 +51,18 @@ class CurlCodecTest {
     }
 
     @ParameterizedTest
+    @EnumSource(ShellDialect::class)
+    fun sessionExportsCurrentRequestWithMaskingInEachDialect(dialect: ShellDialect) {
+        val session = HttpClientSession()
+        val masked = session.generateCode(model, CodeLanguage.CURL, dialect)
+        assertFalse(masked.contains("s3cret"))
+        assertTrue(masked.contains("api.example.com"))
+        session.reveal = true
+        val revealed = session.generateCode(model, CodeLanguage.CURL, dialect)
+        assertEquals(model.auth, CurlCodec.parse(revealed, dialect).request.auth)
+    }
+
+    @ParameterizedTest
     @EnumSource(CodeLanguage::class)
     fun generatesCodeWithoutSecretsByDefault(language: CodeLanguage) {
         val bearer = model.copy(auth = HttpAuth.Bearer("tok-123"))

@@ -6,6 +6,7 @@ import com.sk.cryptoutils.crypto.spi.ParameterDefinition
 import com.sk.cryptoutils.crypto.spi.ParameterKind
 import com.sk.cryptoutils.crypto.spi.ParameterValue
 import com.sk.cryptoutils.crypto.spi.SecurityStatus
+import com.sk.cryptoutils.crypto.jose.JwkProvider
 import com.sk.devutils.util.spi.FileLoad
 import com.sk.devutils.util.spi.InputKind
 import com.sk.devutils.util.spi.OptionCondition
@@ -16,7 +17,7 @@ internal object CryptoDescriptorFactory {
     const val ENCODING_LABEL_PREFIX = "crypto.encoding.value"
     const val KEY_ROWS = 6
     private val SECRET_KEY_KINDS = setOf(KeyKind.SYMMETRIC, KeyKind.PASSWORD)
-    val SECRET_PARAMETERS: Set<String> = setOf("password")
+    val SECRET_PARAMETERS: Set<String> = setOf("password", "outputPassword")
     fun describe(tool: CryptoToolSpec, algorithms: List<AlgorithmDescriptor>): UtilityDescriptor =
         UtilityDescriptor(
             id = tool.id,
@@ -29,7 +30,10 @@ internal object CryptoDescriptorFactory {
             isSecurityTool = tool.securityTool,
             sensitiveInput = tool.sensitiveInput,
             listed = tool.listed,
-            actionOption = CryptoOptionKeys.DIRECTION.takeIf { algorithms.any { it.supportsDirection } }
+            actionOption = CryptoOptionKeys.DIRECTION.takeIf { algorithms.any { it.supportsDirection } },
+            autoRunWhen = if (algorithms.any { it.id == JwkProvider.RSA_CHECK }) {
+                OptionCondition.Not(OptionCondition.Equals(CryptoOptionKeys.ALGORITHM, JwkProvider.RSA_CHECK, JwkProvider.EC_CHECK, JwkProvider.DSA_CHECK))
+            } else null
         )
     fun defaultAlgorithm(tool: CryptoToolSpec, algorithms: List<AlgorithmDescriptor>): AlgorithmDescriptor =
         algorithms.firstOrNull { it.id == tool.preferredAlgorithmId }

@@ -9,6 +9,7 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Future
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.ScheduledThreadPoolExecutor
@@ -52,10 +53,20 @@ class UtilityExecutor(
             result.complete(UtilityOutcome.ResourceLimitExceeded(utilityId, 0L, size, limits.maxInputBytes))
             return UtilityExecution(id, utilityId, control, result) { control.cancel() }
         }
-        val tracked = RunningUtility(utilityId, control, result)
+        val sideEffectAware = utility.descriptor.sideEffectAwareExecution ||
+            utility.descriptor.sideEffectAwareWhen?.evaluate(request.options) == true
+        val tracked = RunningUtility(id, utilityId, control, result, sideEffectAware)
         running[id] = tracked
-        result.whenComplete { _, _ -> running.remove(id) }
-        tracked.future = workers.submit { runGuarded(tracked, utility, request, limits) }
+        if (!sideEffectAware) result.whenComplete { _, _ -> running.remove(id, tracked) }
+        try {
+            tracked.future = workers.submit { runGuarded(tracked, utility, request, limits) }
+        } catch (failure: RejectedExecutionException) {
+            running.remove(id, tracked)
+            if (!sideEffectAware) throw failure
+            result.complete(
+                UtilityOutcome.Failed(utilityId, 0L, failure.javaClass.name, failure.message ?: "Execution was rejected", failure)
+            )
+        }
         return UtilityExecution(id, utilityId, control, result) { cancelTracked(tracked) }
     }
 
@@ -76,11 +87,11 @@ class UtilityExecutor(
     fun runningCount(): Int = running.size
 
     override fun close() {
-        timer.shutdownNow()
-        workers.shutdownNow()
         for (tracked in running.values) {
             cancelTracked(tracked)
         }
+        timer.shutdownNow()
+        workers.shutdown()
     }
 
     private fun runGuarded(
@@ -91,19 +102,20 @@ class UtilityExecutor(
     ) {
         tracked.startNanos = System.nanoTime()
         val timeoutMillis = limits.operationTimeoutMillis
-        if (timeoutMillis != null) {
-            tracked.deadline = timer.schedule(
-                { expireTracked(tracked, timeoutMillis) },
-                timeoutMillis,
-                TimeUnit.MILLISECONDS
-            )
-        }
         try {
-            tracked.result.complete(execute(tracked, utility, request, timeoutMillis))
+            if (timeoutMillis != null) {
+                tracked.deadline = timer.schedule(
+                    { expireTracked(tracked, timeoutMillis) },
+                    timeoutMillis,
+                    TimeUnit.MILLISECONDS
+                )
+            }
+            tracked.result.complete(execute(tracked, utility, request, timeoutMillis, tracked.sideEffectAware))
         } catch (error: Throwable) {
-            tracked.result.complete(failure(tracked, error, timeoutMillis))
+            tracked.result.complete(failure(tracked, error, timeoutMillis, tracked.sideEffectAware))
         } finally {
             tracked.deadline?.cancel(false)
+            if (tracked.sideEffectAware) running.remove(tracked.id, tracked)
         }
     }
 
@@ -111,12 +123,14 @@ class UtilityExecutor(
         tracked: RunningUtility,
         utility: Utility,
         request: UtilityRequest,
-        timeoutMillis: Long?
+        timeoutMillis: Long?,
+        sideEffectAware: Boolean
     ): UtilityOutcome {
         val control = tracked.control
         val prepared = request.copy(
             cancellation = control,
-            progress = progressFor(request.progress, control)
+            progress = progressFor(request.progress, control),
+            executionId = tracked.id
         )
         if (control.cancelled) {
             return interrupted(tracked, timeoutMillis)
@@ -129,7 +143,7 @@ class UtilityExecutor(
             return interrupted(tracked, timeoutMillis)
         }
         val utilityResult = utility.run(prepared)
-        if (control.cancelled) {
+        if (control.cancelled && !sideEffectAware) {
             return interrupted(tracked, timeoutMillis)
         }
         return UtilityOutcome.Succeeded(tracked.utilityId, elapsedMillis(tracked), utilityResult)
@@ -138,9 +152,10 @@ class UtilityExecutor(
     private fun failure(
         tracked: RunningUtility,
         error: Throwable,
-        timeoutMillis: Long?
+        timeoutMillis: Long?,
+        sideEffectAware: Boolean
     ): UtilityOutcome {
-        if (tracked.control.cancelled || error is InterruptedException) {
+        if (!sideEffectAware && (tracked.control.cancelled || error is InterruptedException)) {
             return interrupted(tracked, timeoutMillis)
         }
         return UtilityOutcome.Failed(
@@ -164,6 +179,7 @@ class UtilityExecutor(
             return
         }
         tracked.control.expire()
+        if (tracked.sideEffectAware) return
         tracked.future?.cancel(true)
         tracked.result.complete(
             UtilityOutcome.TimedOut(tracked.utilityId, elapsedMillis(tracked), timeoutMillis)
@@ -175,6 +191,7 @@ class UtilityExecutor(
             return
         }
         tracked.control.cancel()
+        if (tracked.sideEffectAware) return
         tracked.future?.cancel(true)
         tracked.deadline?.cancel(false)
         tracked.result.complete(UtilityOutcome.Cancelled(tracked.utilityId, elapsedMillis(tracked)))
@@ -196,9 +213,11 @@ class UtilityExecutor(
     }
 
     private class RunningUtility(
+        val id: String,
         val utilityId: String,
         val control: UtilityCancellation,
-        val result: CompletableFuture<UtilityOutcome>
+        val result: CompletableFuture<UtilityOutcome>,
+        val sideEffectAware: Boolean
     ) {
         @Volatile
         var future: Future<*>? = null

@@ -350,6 +350,9 @@ internal object CryptoExamples {
             examplesOf("crypto.keygen") {
                 add("aes-256-hex", options = mapOf("keyType" to "AES_256", "symmetricFormat" to "HEX"))
                 add("ed25519-pem", options = mapOf("keyType" to "ED25519", "format" to "PEM"))
+                add("ed25519-csr", options = mapOf(
+                    "keyType" to "ED25519", "format" to "PEM", "document" to "CSR", "subject" to "CN=example.test,O=Example"
+                ))
                 add("rsa-2048-jwk", options = mapOf("keyType" to "RSA_2048", "format" to "JWK", "kid" to "sample-key"))
             }
         )

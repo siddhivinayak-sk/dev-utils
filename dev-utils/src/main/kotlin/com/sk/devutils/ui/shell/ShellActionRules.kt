@@ -7,6 +7,8 @@ import com.sk.devutils.util.spi.Utility
 object ShellActionIds {
     const val EXIT: String = "app.exit"
     const val ABOUT: String = "app.about"
+    const val ABOUT_DEVICE: String = "app.aboutDevice"
+    const val CHECK_UPDATES: String = "app.checkUpdates"
     const val SHORTCUTS: String = "app.shortcuts"
     const val GETTING_STARTED: String = "help.gettingStarted"
     const val OPEN_LOG_FOLDER: String = "help.openLogFolder"

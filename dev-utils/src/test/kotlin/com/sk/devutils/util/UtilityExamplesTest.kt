@@ -176,7 +176,7 @@ class UtilityExamplesTest {
 
     private companion object {
         val ID_PATTERN = Regex("[a-z0-9]+(-[a-z0-9]+)*")
-        val OFFLINE_SKIPPED = setOf("http-client")
+        val OFFLINE_SKIPPED = setOf("http-client", "duplicate-files")
         const val WAIT_NANOS = 60_000_000_000L
         const val POLL_MILLIS = 20L
     }

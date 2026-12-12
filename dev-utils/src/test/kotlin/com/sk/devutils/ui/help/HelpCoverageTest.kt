@@ -195,7 +195,7 @@ class HelpCoverageTest {
                     assertTrue(link.utilityId == null || link.utilityId == id, "example link names ${link.utilityId}")
                     val example = utility.descriptor.examples.firstOrNull { it.id == link.exampleId }
                     assertNotNull(example, "example ${link.exampleId} does not exist")
-                    if (id in NETWORK_UTILITIES || utility.readiness() is UtilityReadiness.Unavailable) return@forEach
+                    if (id in EXTERNAL_INPUT_UTILITIES || utility.readiness() is UtilityReadiness.Unavailable) return@forEach
                     val options = OptionValidator.requestValues(utility.descriptor.options, example.options)
                     val request = UtilityRequest(
                         input = example.binaryInput?.bytes ?: example.input.toByteArray(Charsets.UTF_8),
@@ -255,7 +255,7 @@ class HelpCoverageTest {
             "Related utilities"
         )
         const val MAX_ENUMERATED_VALUES = 12
-        val NETWORK_UTILITIES = setOf("http-client")
+        val EXTERNAL_INPUT_UTILITIES = setOf("http-client", "duplicate-files")
         val OUTPUT_TABS = listOf("Output", "Preview", "Details", "History")
         val PLACEHOLDERS = listOf(
             Regex("No help page is available"),

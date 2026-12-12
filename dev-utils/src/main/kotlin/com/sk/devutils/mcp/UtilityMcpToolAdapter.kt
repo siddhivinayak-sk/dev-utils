@@ -14,6 +14,7 @@ import com.sk.devutils.app.UtilityOutcome
 import com.sk.devutils.util.UtilityRegistry
 import com.sk.devutils.util.http.HttpClientUtility
 import com.sk.devutils.util.http.PrivateAddressGuard
+import com.sk.devutils.util.inspect.CertificateDecoderTool
 import com.sk.devutils.util.jwks.JwksConverterUtility
 import com.sk.devutils.util.spi.OutputKind
 import com.sk.devutils.util.spi.Utility
@@ -104,6 +105,7 @@ class UtilityMcpToolAdapter(
         return try {
             when (tool.role) {
                 UtilityMcpToolRole.RUN_UTILITY -> runUtility(tool, args, secrets)
+                UtilityMcpToolRole.CA_SIDE_EFFECT -> runUtility(tool, args, secrets)
                 UtilityMcpToolRole.LIST_TEXT_ACTIONS -> listTextActions(tool, args)
                 UtilityMcpToolRole.HTTP_IMPORT_POSTMAN -> importPostman(tool, args)
                 UtilityMcpToolRole.HTTP_CAPTURE_START -> special(tool, handlers.captureStart)
@@ -132,6 +134,32 @@ class UtilityMcpToolAdapter(
         val inputs = readInputs(tool, args, files, inputLimit, secondary = true)
         val outputPath = resolveOutput(tool, args, files, inputs.path)
         val options = buildOptions(tool, utility, args)
+        if (utility.descriptor.id == CertificateDecoderTool.ID &&
+            options[CertificateDecoderTool.DOCUMENT_TYPE] in setOf(
+                CertificateDecoderTool.HASH_REHASH,
+                CertificateDecoderTool.HASH_REHASH_RECOVER
+            )
+        ) {
+            return toolError("Certificate hash-directory mutation and recovery are available only in the desktop utility")
+        }
+        val caWriteModes = setOf(
+            CertificateDecoderTool.SIGN_CSR_RECORDED,
+            CertificateDecoderTool.CA_REVOKE,
+            CertificateDecoderTool.CA_CRL_CREATE
+        )
+        val caWriteMode = options[CertificateDecoderTool.DOCUMENT_TYPE]
+        if (tool.role == UtilityMcpToolRole.CA_SIDE_EFFECT &&
+            (tool.utilityId != CertificateDecoderTool.ID ||
+                tool.fixedOptions[CertificateDecoderTool.DOCUMENT_TYPE] !in caWriteModes ||
+                tool.fixedOptions[CertificateDecoderTool.DOCUMENT_TYPE] != caWriteMode)
+        ) {
+            return toolError("The fixed CA MCP action is invalid")
+        }
+        if (utility.descriptor.id == CertificateDecoderTool.ID && caWriteMode in caWriteModes &&
+            tool.role != UtilityMcpToolRole.CA_SIDE_EFFECT
+        ) {
+            return toolError("Recorded certificate issuance, local revocation and CRL creation are not available through MCP's general action; use their dedicated MCP tools")
+        }
         val hosts = HostAllowList(access.hostAllowList, access.allowPrivateAddresses, guard)
         val follow = enforceNetwork(tool, utility, args, options, inputs, hosts, access)
         val request = UtilityRequest(

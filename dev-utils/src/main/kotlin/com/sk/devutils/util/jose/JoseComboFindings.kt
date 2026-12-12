@@ -65,6 +65,8 @@ object JoseComboFindings {
 
     fun nestedWithoutContentType(): JoseFinding = info("nestedWithoutCty")
 
+    fun nestedWithoutContentTypeOnWrap(): JoseFinding = warning("nestedWithoutCtyOnWrap")
+
     fun jweOnlyUnsigned(): JoseFinding = info("jweOnlyUnsigned")
 
     fun payloadNotJson(): JoseFinding = warning("payloadNotJson")

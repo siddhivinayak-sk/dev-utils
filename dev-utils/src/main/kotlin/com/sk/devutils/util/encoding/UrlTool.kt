@@ -13,8 +13,11 @@ import com.sk.devutils.util.spi.UtilityFinding
 import com.sk.devutils.util.spi.UtilityOption
 import com.sk.devutils.util.spi.UtilityRequest
 import com.sk.devutils.util.spi.UtilityResult
+import java.net.URI
+import java.net.URISyntaxException
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
+import tools.jackson.databind.json.JsonMapper
 
 class UrlTool : Utility {
     override val descriptor: UtilityDescriptor = UtilityDescriptor(
@@ -44,6 +47,21 @@ class UrlTool : Utility {
         val findings = optionFindings(request.options)
         if (findings.isNotEmpty()) return findings
         val mode = optionValue(request.options, OPTION_MODE, MODE_ENCODE)
+        if (mode == MODE_COMPONENTS) {
+            if (request.input.size > MAX_URI_BYTES) {
+                return listOf(UtilityFinding(null, Messages.text("utility.url.invalid.uriSize"), emptyList(), null))
+            }
+            return try {
+                val value = UrlPercentCodec.decodeStrict(request.input, request.charset)
+                if (value.isBlank()) return listOf(UtilityFinding(null, Messages.text("utility.url.invalid.uri"), emptyList(), null))
+                URI(value)
+                emptyList()
+            } catch (_: URISyntaxException) {
+                listOf(UtilityFinding(null, Messages.text("utility.url.invalid.uri"), emptyList(), null))
+            } catch (_: CharacterCodingException) {
+                listOf(UtilityFinding(null, Messages.text("utility.url.invalid.uri"), emptyList(), null))
+            }
+        }
         if (mode != MODE_DECODE && mode != MODE_PARSE) return emptyList()
         return try {
             transform(request, mode)
@@ -59,6 +77,7 @@ class UrlTool : Utility {
         val findings = optionFindings(request.options)
         require(findings.isEmpty()) { findings.joinToString("; ") { it.reason } }
         val mode = optionValue(request.options, OPTION_MODE, MODE_ENCODE)
+        if (mode == MODE_COMPONENTS) return components(request)
         val transformed = transform(request, mode)
         val details = linkedMapOf(
             "mode" to mode,
@@ -83,6 +102,37 @@ class UrlTool : Utility {
     }
 
     override fun supportsStreaming(): Boolean = false
+
+    private fun components(request: UtilityRequest): UtilityResult {
+        UrlPercentCodec.checkCancelled(request.cancellation)
+        val findings = validate(request)
+        require(findings.isEmpty()) { findings.joinToString("; ") { it.reason } }
+        val uri = URI(UrlPercentCodec.decodeStrict(request.input, request.charset))
+        val fields = linkedMapOf<String, Any?>(
+            "absolute" to uri.isAbsolute,
+            "opaque" to uri.isOpaque,
+            "scheme" to uri.scheme,
+            "authority" to uri.rawAuthority,
+            "userInfo" to uri.rawUserInfo,
+            "host" to uri.host,
+            "port" to uri.port.takeIf { it >= 0 },
+            "path" to uri.rawPath,
+            "query" to uri.rawQuery,
+            "fragment" to uri.rawFragment,
+            "schemeSpecificPart" to uri.rawSchemeSpecificPart
+        )
+        val rows = fields.map { (key, value) ->
+            Messages.text("utility.url.component.$key") to (value?.toString() ?: Messages.text("utility.url.value.undefined"))
+        }
+        val warnings = mutableListOf<String>()
+        if (uri.rawAuthority != null && uri.host == null) warnings += Messages.text("utility.url.warning.unparsedHost")
+        if (uri.rawUserInfo != null || uri.rawAuthority?.contains('@') == true) {
+            warnings += Messages.text("utility.url.warning.userInfo")
+        }
+        val output = MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(fields)
+        return UtilityResult(UrlPercentCodec.encodeStrict(output, request.charset), SyntaxStyle.JSON,
+            mapOf("mode" to MODE_COMPONENTS), warnings, PreviewModel.KeyValueTable(rows))
+    }
 
     private class Transformed(val output: String, val pairs: List<Pair<String, String>>?)
 
@@ -161,11 +211,14 @@ class UrlTool : Utility {
         const val MODE_ENCODE = "encode"
         const val MODE_DECODE = "decode"
         const val MODE_PARSE = "parse"
+        const val MODE_COMPONENTS = "parse-components"
         const val MODE_BUILD = "build-from-pairs"
         const val SCOPE_COMPONENT = "component"
         const val SCOPE_FULL_URL = "full-url"
         const val DEFAULT_CHARSET = "UTF-8"
-        val MODES: List<String> = listOf(MODE_ENCODE, MODE_DECODE, MODE_PARSE, MODE_BUILD)
+        val MODES: List<String> = listOf(MODE_ENCODE, MODE_DECODE, MODE_PARSE, MODE_BUILD, MODE_COMPONENTS)
         val SCOPES: List<String> = listOf(SCOPE_COMPONENT, SCOPE_FULL_URL)
+        private const val MAX_URI_BYTES = 1_000_000
+        private val MAPPER = JsonMapper.builder().build()
     }
 }

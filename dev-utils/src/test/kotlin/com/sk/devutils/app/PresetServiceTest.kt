@@ -19,6 +19,7 @@ import com.sk.devutils.ui.tab.OptionValidator
 import com.sk.devutils.ui.tab.UtilityTabView
 import com.sk.devutils.util.CatalogConsolidation
 import com.sk.devutils.util.format.JsonFormatterTool
+import com.sk.devutils.util.inspect.KeystoreTool
 import com.sk.devutils.util.security.JwtInspectorTool
 import com.sk.devutils.util.spi.InputKind
 import com.sk.devutils.util.spi.SecretOptions
@@ -96,6 +97,20 @@ class PresetServiceTest {
         assertNull(capture.secondaryText)
         assertEquals("UTF-8", capture.charset)
         assertFalse(capture.toString().contains(KEY_SECRET))
+    }
+
+    @Test
+    fun oneShotConfirmationIsNeitherCapturedNorAppliedFromAPreset() = withService { service, _ ->
+        val descriptor = KeystoreTool().descriptor
+        val options = mapOf(KeystoreTool.ACTION to KeystoreTool.DELETE, KeystoreTool.CONFIRM_CHANGE to "true")
+        val target = FakeTarget(descriptor, PresetFields(options, "", null, "UTF-8"))
+        val capture = service.capture(target)
+        assertFalse(KeystoreTool.CONFIRM_CHANGE in capture.options)
+        assertFalse(KeystoreTool.CONFIRM_CHANGE in capture.secrets)
+        val preset = preset(utilityId = descriptor.id, options = options)
+        val report = service.apply(PresetLoad(preset, PresetSecrets.None), target)
+        assertEquals("false", target.fields.options[KeystoreTool.CONFIRM_CHANGE])
+        assertTrue(report.skipped.any { it.key == KeystoreTool.CONFIRM_CHANGE })
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.sk.cryptoutils.crypto.jose
 
 import com.nimbusds.jose.PlainHeader
+import com.nimbusds.jose.JWEObject
 import com.nimbusds.jwt.JWTClaimsSet
 import com.nimbusds.jwt.PlainJWT
 import com.sk.cryptoutils.crypto.key.EcKeySpec
@@ -18,6 +19,7 @@ import com.sk.cryptoutils.crypto.spi.ParameterValues
 import java.nio.charset.StandardCharsets
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -123,6 +125,47 @@ class JoseHeaderDetectionTest {
             assertEquals(OperationDirection.REVERSE, definition?.direction)
             assertEquals(ParameterValue.Bool(false), definition?.defaultValue)
         }
+    }
+
+    @Test
+    fun nestedJwtContentTypeIsOptionalAndExplicitModeStillValidates() {
+        val key = rsaKey()
+        val values = mapOf(
+            "mode" to choice("NESTED"), "signAlgorithm" to choice("RS256"),
+            "alg" to choice("RSA-OAEP-256"), "enc" to choice("A256GCM"), "sub" to text("user-1")
+        )
+        val withoutType = jwt.execute(jwtRequest(OperationDirection.FORWARD, values, key, ByteArray(0)))
+        assertEquals(Outcome.SUCCEEDED, withoutType.outcome, withoutType.details.toString())
+        assertNull(JWEObject.parse(String(withoutType.output, StandardCharsets.UTF_8)).header.contentType)
+        assertTrue(withoutType.warnings.any { it.contains("cty=JWT") })
+        val validated = jwt.execute(jwtRequest(OperationDirection.REVERSE, values, key, withoutType.output))
+        assertEquals(Outcome.SUCCEEDED, validated.outcome, validated.details.toString())
+
+        val withType = jwt.execute(
+            jwtRequest(
+                OperationDirection.FORWARD,
+                values + (JwtProvider.INCLUDE_NESTED_CONTENT_TYPE to ParameterValue.Bool(true)),
+                key,
+                ByteArray(0)
+            )
+        )
+        assertEquals(Outcome.SUCCEEDED, withType.outcome, withType.details.toString())
+        assertEquals("JWT", JWEObject.parse(String(withType.output, StandardCharsets.UTF_8)).header.contentType)
+        assertTrue(withType.warnings.none { it.contains("cty=JWT") })
+        val detected = jwt.execute(
+            jwtRequest(
+                OperationDirection.REVERSE,
+                values + (JwtProvider.DETECT_FROM_HEADER to ParameterValue.Bool(true)),
+                key,
+                withType.output
+            )
+        )
+        assertEquals(Outcome.SUCCEEDED, detected.outcome, detected.details.toString())
+
+        val definition = jwt.algorithms().single().parameterSchema.definition(JwtProvider.INCLUDE_NESTED_CONTENT_TYPE)
+        assertEquals(ParameterKind.BOOLEAN, definition?.kind)
+        assertEquals(ParameterValue.Bool(false), definition?.defaultValue)
+        assertEquals(OperationDirection.FORWARD, definition?.direction)
     }
 
     @Test

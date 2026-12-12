@@ -30,7 +30,7 @@ class JsonYamlToolTest {
         assertEquals(InputKind.TEXT_OR_FILE, descriptor.inputKind)
         assertEquals(SyntaxStyle.JSON, descriptor.syntaxStyle)
         assertEquals(
-            listOf("direction", "jsonIndent", "multiDocument", "documentStartMarker"),
+            listOf("direction", "xmlMapping", "preserveXmlComments", "preserveXmlCdata", "jsonIndent", "multiDocument", "documentStartMarker"),
             descriptor.options.map { it.key }
         )
         assertTrue(!tool.supportsStreaming())

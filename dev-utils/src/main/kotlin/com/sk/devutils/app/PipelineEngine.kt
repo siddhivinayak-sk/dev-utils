@@ -12,6 +12,7 @@ import com.sk.devutils.ui.tab.OutcomeView
 import com.sk.devutils.util.UtilityRegistry
 import com.sk.devutils.util.spi.OptionCondition
 import com.sk.devutils.util.spi.Utility
+import com.sk.devutils.util.spi.UtilityFinding
 import com.sk.devutils.util.spi.UtilityRequest
 import java.nio.charset.Charset
 
@@ -66,6 +67,11 @@ class PipelineEngine(private val catalog: UtilityRegistry, private val executor:
         val options = OptionValidator.requestValues(descriptor.options, step.options, derived)
         val findings = OptionValidator.findings(descriptor.options, options)
         if (findings.isNotEmpty()) return UtilityOutcome.ValidationFailed(descriptor.id, 0L, findings)
+        if (descriptor.pipelineForbiddenWhen?.evaluate(options) == true) {
+            return UtilityOutcome.ValidationFailed(
+                descriptor.id, 0L, listOf(UtilityFinding(null, Messages.text("error.pipeline.sideEffect"), emptyList(), null))
+            )
+        }
         val request = UtilityRequest(
             input = input,
             secondaryInput = null,

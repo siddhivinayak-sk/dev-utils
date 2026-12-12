@@ -299,7 +299,61 @@ object EncodeActions {
     private fun yesNo(key: String, label: String): TextActionParameter =
         TextActionParameter(key, label, "no", TextParameterKind.CHOICE, listOf("no", "yes"))
 
+    private fun obfuscate(context: ActionContext): String {
+        val mask = context.params.text("mask")
+        if (mask.codePointCount(0, mask.length) != 1) {
+            throw TextActionInputException("Mask must be one visible Unicode character", parameter = "mask")
+        }
+        val maskCodePoint = mask.codePointAt(0)
+        val type = Character.getType(maskCodePoint)
+        if (Character.isISOControl(maskCodePoint) || Character.isWhitespace(maskCodePoint) ||
+            Character.isSpaceChar(maskCodePoint) || type in setOf(
+                Character.FORMAT.toInt(), Character.SURROGATE.toInt(), Character.UNASSIGNED.toInt(),
+                Character.NON_SPACING_MARK.toInt(), Character.COMBINING_SPACING_MARK.toInt(), Character.ENCLOSING_MARK.toInt()
+            )) {
+            throw TextActionInputException("Mask must be one visible Unicode character", parameter = "mask")
+        }
+        fun splitsPair(offset: Int): Boolean = offset > 0 && offset < context.text.length &&
+            Character.isHighSurrogate(context.text[offset - 1]) && Character.isLowSurrogate(context.text[offset])
+        if (splitsPair(context.start) || splitsPair(context.end)) {
+            throw TextActionInputException("Selection must not split a Unicode character")
+        }
+        val input = context.segment
+        val total = input.codePointCount(0, input.length)
+        val prefix = context.params.int("visiblePrefix")
+        val suffix = context.params.int("visibleSuffix")
+        if (prefix.toLong() + suffix > total) {
+            throw TextActionInputException("Visible prefix and suffix exceed the selection length")
+        }
+        val preserveWhitespace = context.params.choice("preserveWhitespace") == "yes"
+        val output = StringBuilder(input.length)
+        var index = 0
+        var character = 0
+        while (index < input.length) {
+            val cp = input.codePointAt(index)
+            if (cp in 0xD800..0xDFFF) throw TextActionInputException("Input contains malformed Unicode", index)
+            val visible = character < prefix || character >= total - suffix || cp == '\n'.code ||
+                (preserveWhitespace && (Character.isWhitespace(cp) || Character.isSpaceChar(cp)))
+            if (visible) output.appendCodePoint(cp) else output.append(mask)
+            index += Character.charCount(cp)
+            character++
+        }
+        return output.toString()
+    }
+
     val actions: List<TextAction> = listOf(
+        action(
+            "convert.text.obfuscate", group, "Obfuscate Text",
+            "Mask text; this is not encryption and the original input may be saved",
+            listOf("mask", "obfuscation", "redact"),
+            listOf(
+                TextActionParameter("mask", "Mask character", "*", allowEmpty = false),
+                TextActionParameter("visiblePrefix", "Visible characters at start", "0", TextParameterKind.INTEGER, min = 0),
+                TextActionParameter("visibleSuffix", "Visible characters at end", "0", TextParameterKind.INTEGER, min = 0),
+                TextActionParameter("preserveWhitespace", "Preserve whitespace", "yes", TextParameterKind.CHOICE, listOf("yes", "no"))
+            ),
+            removesContent = true
+        ) { context -> obfuscate(context) },
         action(
             "convert.text.html", group, "Text to HTML", "Escape reserved characters as HTML entities",
             listOf("escape", "entities"),

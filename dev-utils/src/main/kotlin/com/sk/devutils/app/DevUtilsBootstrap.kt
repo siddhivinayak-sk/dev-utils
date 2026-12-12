@@ -17,8 +17,10 @@ import com.sk.cryptoutils.persist.store.StorageDirectory
 import com.sk.cryptoutils.persist.store.UnavailableConfigurationStore
 import com.sk.devutils.i18n.Messages
 import com.sk.devutils.persist.DbSecretVault
+import com.sk.devutils.persist.CaIssuanceLedger
 import com.sk.devutils.persist.DismissedNoticeStore
 import com.sk.devutils.persist.FavoritesStore
+import com.sk.devutils.persist.FilesystemMutationLedger
 import com.sk.devutils.persist.PresetStore
 import com.sk.devutils.persist.RecentFilesStore
 import com.sk.devutils.persist.RecipeStore
@@ -85,6 +87,8 @@ class DevUtilsBootstrap(
             val presetConnection = duplicate(database.connection).also(resources::add)
             val notesConnection = duplicate(database.connection).also(resources::add)
             val interceptionConnection = duplicate(database.connection).also(resources::add)
+            val caConnection = if (database.readOnly) null else duplicate(database.connection).also(resources::add)
+            val filesystemMutationConnection = if (database.readOnly) null else duplicate(database.connection).also(resources::add)
             return assembleServices(
                 StoreWiring(
                     database = database,
@@ -96,6 +100,8 @@ class DevUtilsBootstrap(
                     presetConnection = presetConnection,
                     notesConnection = notesConnection,
                     interceptionConnection = interceptionConnection,
+                    caConnection = caConnection,
+                    filesystemMutationConnection = filesystemMutationConnection,
                     failure = null
                 ),
                 resources
@@ -126,6 +132,8 @@ class DevUtilsBootstrap(
                     presetConnection = null,
                     notesConnection = null,
                     interceptionConnection = null,
+                    caConnection = null,
+                    filesystemMutationConnection = null,
                     failure = cause
                 ),
                 resources
@@ -149,7 +157,12 @@ class DevUtilsBootstrap(
         val interceptionCa = wiring.interceptionConnection?.let { connection ->
             protection?.let { interceptionCa(DbSecretVault(connection, it, readOnlyReason(wiring.database))) }
         }
+        val caLedger = wiring.caConnection?.let { CaIssuanceLedger(it).also(resources::add) }
+        val filesystemMutationLedger =
+            wiring.filesystemMutationConnection?.let { FilesystemMutationLedger(it).also(resources::add) }
         val assembly = UtilityCatalogAssembly(operations, engine, notesRepository = { notes })
+        assembly.useCaLedger(caLedger)
+        assembly.useFilesystemMutationLedger(filesystemMutationLedger)
         val registry = assembly.assemble()
         val sessionService = SessionService(
             wiring.sessionConnection,
@@ -205,7 +218,9 @@ class DevUtilsBootstrap(
             notesRepository = notes,
             httpSession = assembly.httpSession,
             interceptionCa = interceptionCa,
-            interceptionConnection = wiring.interceptionConnection
+            interceptionConnection = wiring.interceptionConnection,
+            caLedger = caLedger,
+            filesystemMutationLedger = filesystemMutationLedger
         )
     }
 
@@ -219,6 +234,8 @@ class DevUtilsBootstrap(
         val presetConnection: Connection?,
         val notesConnection: Connection?,
         val interceptionConnection: Connection?,
+        val caConnection: Connection?,
+        val filesystemMutationConnection: Connection?,
         val failure: Throwable?
     )
 

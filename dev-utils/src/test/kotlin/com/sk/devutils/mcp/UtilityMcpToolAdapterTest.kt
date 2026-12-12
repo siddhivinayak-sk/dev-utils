@@ -9,7 +9,9 @@ import com.sk.cryptoutils.persist.store.StorageDirectory
 import com.sk.devutils.app.UtilityExecutor
 import com.sk.devutils.util.UtilityRegistry
 import com.sk.devutils.util.http.PrivateAddressGuard
+import com.sk.devutils.util.inspect.CertificateDecoderTool
 import com.sk.devutils.util.spi.InputKind
+import com.sk.devutils.util.spi.OptionCondition
 import com.sk.devutils.util.spi.OutputKind
 import com.sk.devutils.util.spi.SyntaxStyle
 import com.sk.devutils.util.spi.Utility
@@ -55,6 +57,7 @@ class UtilityMcpToolAdapterTest {
         kind: InputKind,
         options: List<UtilityOption> = emptyList(),
         sensitive: Boolean = false,
+        sideEffectAwareWhen: OptionCondition? = null,
         private val ready: UtilityReadiness = UtilityReadiness.Ready,
         private val validator: (UtilityRequest) -> List<UtilityFinding> = { emptyList() },
         private val action: (UtilityRequest) -> UtilityResult
@@ -69,7 +72,8 @@ class UtilityMcpToolAdapterTest {
             options = options,
             syntaxStyle = SyntaxStyle.NONE,
             isSecurityTool = false,
-            sensitiveInput = sensitive
+            sensitiveInput = sensitive,
+            sideEffectAwareWhen = sideEffectAwareWhen
         )
 
         override fun validate(request: UtilityRequest): List<UtilityFinding> = validator(request)
@@ -148,6 +152,112 @@ class UtilityMcpToolAdapterTest {
         val result = adapter(listOf(echo())).call("fake_echo", json("""{"input":"abc"}"""), "c")
         assertFalse(result.isError)
         assertEquals("ABC", result.content.first().text)
+    }
+
+    @Test
+    fun recordedCertificateWritesCannotBeInvokedThroughMcp() {
+        val utility = FakeUtility(
+            CertificateDecoderTool.ID, UtilityCategory.INSPECTION, InputKind.TEXT,
+            listOf(UtilityOption.Choice(CertificateDecoderTool.DOCUMENT_TYPE, "Type",
+                listOf(CertificateDecoderTool.CERTIFICATE, CertificateDecoderTool.SIGN_CSR_RECORDED, CertificateDecoderTool.CA_RECOVER, CertificateDecoderTool.CA_INDEX, CertificateDecoderTool.CA_REVOKE, CertificateDecoderTool.CA_CRL_CREATE, CertificateDecoderTool.CA_CRL_RECOVER),
+                CertificateDecoderTool.CERTIFICATE)),
+            action = { error("must not execute") }
+        )
+        val adapter = adapter(listOf(utility))
+        for (mode in listOf(CertificateDecoderTool.SIGN_CSR_RECORDED, CertificateDecoderTool.CA_REVOKE, CertificateDecoderTool.CA_CRL_CREATE)) {
+            val result = adapter.call("certificate_decoder", json("""{"input":"x","documentType":"$mode"}"""), "c")
+            assertTrue(result.isError)
+            assertTrue(result.joined().contains("not available through MCP"))
+        }
+        assertTrue(utility.requests.isEmpty())
+    }
+
+    @Test
+    fun recordedCertificateRecoveryAndIndexAreAvailableThroughMcp() {
+        val utility = FakeUtility(
+            CertificateDecoderTool.ID, UtilityCategory.INSPECTION, InputKind.TEXT,
+            listOf(UtilityOption.Choice(CertificateDecoderTool.DOCUMENT_TYPE, "Type",
+                listOf(CertificateDecoderTool.CA_RECOVER, CertificateDecoderTool.CA_INDEX, CertificateDecoderTool.CA_CRL_RECOVER),
+                CertificateDecoderTool.CA_INDEX)),
+            action = { text(it.options.getValue(CertificateDecoderTool.DOCUMENT_TYPE)) }
+        )
+        val adapter = adapter(listOf(utility))
+        for (mode in listOf(CertificateDecoderTool.CA_RECOVER, CertificateDecoderTool.CA_INDEX, CertificateDecoderTool.CA_CRL_RECOVER)) {
+            val result = adapter.call("certificate_decoder", json("""{"input":"","documentType":"$mode"}"""), "c")
+            assertFalse(result.isError)
+            assertEquals(mode, result.joined())
+        }
+    }
+
+    @Test
+    fun confirmedRevocationUsesItsDedicatedSideEffectAwareMcpTool() {
+        val utility = FakeUtility(
+            CertificateDecoderTool.ID,
+            UtilityCategory.INSPECTION,
+            InputKind.TEXT,
+            options = listOf(
+                UtilityOption.Choice(
+                    CertificateDecoderTool.DOCUMENT_TYPE,
+                    "Type",
+                    listOf(CertificateDecoderTool.CA_REVOKE),
+                    CertificateDecoderTool.CA_REVOKE
+                ),
+                UtilityOption.TextField(CertificateDecoderTool.CA_OPERATION_ID, "Issuance UUID", "", false),
+                UtilityOption.TextField(CertificateDecoderTool.CA_CERTIFICATE, "CA certificate", "", false),
+                UtilityOption.Choice(CertificateDecoderTool.CA_REVOCATION_REASON, "Reason", listOf("KEY_COMPROMISE"), "KEY_COMPROMISE"),
+                UtilityOption.Toggle(CertificateDecoderTool.CA_CONFIRM_REVOCATION, "Confirm revocation", false)
+            ),
+            sideEffectAwareWhen = OptionCondition.Equals(CertificateDecoderTool.DOCUMENT_TYPE, CertificateDecoderTool.CA_REVOKE),
+            action = { text(it.options.getValue(CertificateDecoderTool.DOCUMENT_TYPE)) }
+        )
+        val adapter = adapter(listOf(utility))
+        val result = adapter.call(
+            "ca_mark_revoked",
+            json("""{"caOperationId":"93e5e62f-c07d-4c3a-a0f6-8ca5ec2fbc47","caCertificate":"issuer-cert","caRevocationReason":"KEY_COMPROMISE","caConfirmRevocation":true}"""),
+            "c"
+        )
+        assertFalse(result.isError)
+        assertEquals(CertificateDecoderTool.CA_REVOKE, result.joined())
+        assertTrue(utility.requests.single().executionId != null)
+    }
+
+    @Test
+    fun certificateRehashAndRecoveryAreUnavailableThroughTheGeneralMcpAction() {
+        val utility = FakeUtility(
+            CertificateDecoderTool.ID,
+            UtilityCategory.INSPECTION,
+            InputKind.TEXT,
+            options = listOf(
+                UtilityOption.Choice(
+                    CertificateDecoderTool.DOCUMENT_TYPE,
+                    "Type",
+                    listOf(CertificateDecoderTool.HASH_REHASH, CertificateDecoderTool.HASH_REHASH_RECOVER),
+                    CertificateDecoderTool.HASH_REHASH
+                ),
+                UtilityOption.TextField(CertificateDecoderTool.REHASH_DIRECTORY, "Directory", "", false),
+                UtilityOption.Choice(
+                    CertificateDecoderTool.REHASH_MODE,
+                    "Mode",
+                    listOf("symlink", "copy"),
+                    "symlink"
+                ),
+                UtilityOption.Toggle(CertificateDecoderTool.REHASH_CONFIRM, "Confirm", false),
+                UtilityOption.TextField(CertificateDecoderTool.REHASH_OPERATION_ID, "Operation UUID", "", false)
+            ),
+            sideEffectAwareWhen = OptionCondition.Equals(CertificateDecoderTool.DOCUMENT_TYPE, CertificateDecoderTool.HASH_REHASH),
+            action = { text("unexpected") }
+        )
+        val adapter = adapter(listOf(utility))
+        val arguments = listOf(
+            """{"input":"","documentType":"hash-directory-rehash","rehashDirectory":"C:\\temp","rehashMode":"copy","rehashConfirm":true}""",
+            """{"input":"","documentType":"hash-directory-recovery","rehashOperationId":""}"""
+        )
+        for (request in arguments) {
+            val result = adapter.call("certificate_decoder", json(request), "c")
+            assertTrue(result.isError)
+            assertTrue(result.joined().contains("desktop utility"))
+        }
+        assertTrue(utility.requests.isEmpty())
     }
 
     @Test

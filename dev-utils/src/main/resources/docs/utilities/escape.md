@@ -41,6 +41,7 @@ The character that encloses a quoted CSV field. Quote characters inside the fiel
 Values: on, off. Default: on. Shown: when Context is Unicode (\uXXXX) and Direction is Escape.
 
 When on, only non-ASCII characters and backslashes become `\uXXXX` escapes. When off, every character does.
+Each escape represents one UTF-16 code unit; supplementary characters use a pair of escapes.
 
 ## Output
 | Tab | Shows |
@@ -67,6 +68,16 @@ Input: `Hello\tWorld\nCaf\u00e9` · Options: Context = Java, Direction = Unescap
 Output: `Hello`, a tab, `World`, a line break, and `Café`.
 
 [Try this example](devutils:example/unescape-java)
+
+### Text to Unicode escapes
+Convert text containing a supplementary character into Unicode escapes.
+
+[Try this example](devutils:example/escape-unicode)
+
+### Unicode escapes to text
+Convert Unicode escapes, including a surrogate pair, back into text.
+
+[Try this example](devutils:example/unescape-unicode)
 
 ## Limits and errors
 Unescape reports an incomplete or unknown escape sequence, a missing hexadecimal digit, an undefined entity, an unclosed quote, or an invalid CSV quote with its line and column. Select the Context that matches the input and correct or remove the sequence. CSV delimiter and CSV quote character must each be one character and must differ. Inputs above the size limit of the tab are rejected with a message that names the limit.

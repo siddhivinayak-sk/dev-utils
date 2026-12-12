@@ -256,7 +256,7 @@ jobs:
       # Attaches the 15 Distribution_Artifacts (5 Target_Platforms x portable archive + 2 Native_Installers) and
       # the combined Checksum_File. The per-platform .sha256 files are not attached: Requirement 12.7 asks for one
       # combined Checksum_File, which lists every artifact. A version with a pre-release suffix (for example
-      # 1.1.0-rc.1) is published as a GitHub pre-release.
+      # 1.2.0-rc.1) is published as a GitHub pre-release.
       - name: Create GitHub_Release
         env:
           GH_TOKEN: ${{ github.token }}

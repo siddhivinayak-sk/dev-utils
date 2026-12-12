@@ -47,12 +47,35 @@ class KeyGeneratorFieldTest {
         val format = assertIs<UtilityOption.Choice>(controller.options.first { it.key == KeyGeneratorTool.OPTION_FORMAT })
         assertEquals(listOf("PEM", "JWK"), format.values)
         assertTrue(controller.options.none { it.key == KeyGeneratorTool.OPTION_PRIVATE_KEY_PASSWORD })
+        assertTrue(controller.options.none { it.key in setOf(
+            KeyGeneratorTool.OPTION_DOCUMENT, KeyGeneratorTool.OPTION_SUBJECT, KeyGeneratorTool.OPTION_VALIDITY_DAYS
+        ) })
         assertEquals(KeyType.ED25519, controller.keyTypeOf(mapOf(KeyGeneratorTool.OPTION_KEY_TYPE to "RSA_4096")))
     }
 
     @Test
+    fun documentFieldsFollowTheStandaloneGeneratorChoice() {
+        val form = OptionFormBuilder.build(OptionFormState(KeyGeneratorTool().descriptor.options), KeyGeneratorTool.ID)
+        val subject = assertNotNull(form.componentFor(KeyGeneratorTool.OPTION_SUBJECT))
+        val validity = assertNotNull(form.componentFor(KeyGeneratorTool.OPTION_VALIDITY_DAYS))
+        assertFalse(subject.isVisible)
+        assertFalse(validity.isVisible)
+        form.setValues(mapOf(KeyGeneratorTool.OPTION_KEY_TYPE to "ED25519", KeyGeneratorTool.OPTION_DOCUMENT to "CSR"))
+        assertTrue(subject.isVisible)
+        assertFalse(validity.isVisible)
+        form.setValues(mapOf(KeyGeneratorTool.OPTION_DOCUMENT to "SELF_SIGNED"))
+        assertTrue(subject.isVisible)
+        assertTrue(validity.isVisible)
+        form.setValues(mapOf(KeyGeneratorTool.OPTION_DOCUMENT to "NONE"))
+        assertFalse(subject.isVisible)
+        assertFalse(validity.isVisible)
+    }
+
+    @Test
     fun generatedKeysFillTheHalfTheDirectionNeeds() {
-        val key = KeyGeneratorController(edwards).generate(mapOf(KeyGeneratorTool.OPTION_KEY_TYPE to "ED25519"))
+        val key = KeyGeneratorController(edwards).generate(mapOf(
+            KeyGeneratorTool.OPTION_KEY_TYPE to "ED25519", KeyGeneratorTool.OPTION_DOCUMENT to "CSR"
+        ))
         assertTrue(key.privateText.startsWith("-----BEGIN PRIVATE KEY-----"))
         assertTrue(key.privateText.trimEnd().endsWith("-----END PRIVATE KEY-----"))
         val publicText = assertNotNull(key.publicText)

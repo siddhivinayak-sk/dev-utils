@@ -7,10 +7,16 @@ import com.sk.cryptoutils.app.ExecutionEngine
 import com.sk.cryptoutils.app.OperationRegistry
 import com.sk.cryptoutils.crypto.spi.CancellationToken
 import com.sk.cryptoutils.crypto.spi.ProgressSink
+import com.sk.cryptoutils.crypto.key.KeyLoadHints
+import com.sk.cryptoutils.crypto.key.KeyLoader
+import com.sk.cryptoutils.crypto.key.KeySource
+import com.sk.cryptoutils.crypto.spi.KeyMaterial
 import com.sk.devutils.app.UtilityExecutor
 import com.sk.devutils.app.UtilityOutcome
 import com.sk.devutils.persist.LineEnding
 import com.sk.devutils.ui.shell.UtilityTab
+import com.sk.devutils.ui.key.KeyOptionFileReader
+import com.sk.devutils.ui.tab.OptionFileContent
 import com.sk.devutils.ui.tab.UtilityTabSettings
 import com.sk.devutils.ui.tab.UtilityTabView
 import com.sk.devutils.util.crypto.KeyGeneratorTool.KeyType
@@ -23,6 +29,8 @@ import java.security.interfaces.ECPublicKey
 import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
 import java.util.HexFormat
+import java.nio.file.Files
+import java.nio.file.Path
 import javax.crypto.Cipher
 import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
@@ -36,6 +44,10 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import org.bouncycastle.asn1.ASN1Integer
+import org.bouncycastle.asn1.pkcs.PrivateKeyInfo
+import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo
+import org.junit.jupiter.api.io.TempDir
 
 class CryptoWalkthroughTest {
     private val registry = OperationRegistry.createDefault()
@@ -162,6 +174,137 @@ class CryptoWalkthroughTest {
             )
         )
         assertEquals(normalized(publicPem), normalized(text(back)))
+    }
+
+    @Test
+    fun keyConversionSupportsSeparateWhitespaceOutputPassword() {
+        val privateKey = generate(KeyType.ED25519, KeyGeneratorTool.AsymmetricFormat.PEM.name)[0]
+        val jwk = tool("crypto.jwk")
+        val encrypted = run(jwk, "", mapOf(
+            CryptoOptionKeys.ALGORITHM to JWK_CONVERT,
+            CryptoOptionKeys.KEY to privateKey,
+            CryptoOptionKeys.parameterKey("targetFormat") to "PEM",
+            CryptoOptionKeys.parameterKey("outputPassword") to "   "
+        ))
+        assertTrue(text(encrypted).contains("BEGIN ENCRYPTED PRIVATE KEY"))
+        val loader = KeyLoader()
+        assertTrue(loader.load(KeySource.Text(text(encrypted)), KeyLoadHints(password = "   ".toCharArray())).succeeded)
+        val decrypted = run(jwk, "", mapOf(
+            CryptoOptionKeys.ALGORITHM to JWK_CONVERT,
+            CryptoOptionKeys.KEY to text(encrypted),
+            CryptoOptionKeys.KEY_PASSWORD to "   ",
+            CryptoOptionKeys.parameterKey("targetFormat") to "PEM"
+        ))
+        assertTrue(text(decrypted).contains("BEGIN PRIVATE KEY"))
+    }
+
+    @Test
+    fun ecPrivateKeyConvertsBetweenPkcs8AndTraditionalPem() {
+        val privateKey = generate(KeyType.EC_P256, KeyGeneratorTool.AsymmetricFormat.PEM.name)[0]
+        val jwk = tool("crypto.jwk")
+        val traditional = run(jwk, "", mapOf(
+            CryptoOptionKeys.ALGORITHM to JWK_CONVERT,
+            CryptoOptionKeys.KEY to privateKey,
+            CryptoOptionKeys.parameterKey("targetFormat") to "PEM",
+            CryptoOptionKeys.parameterKey("privateFormat") to "SEC1"
+        ))
+        assertTrue(text(traditional).contains("BEGIN EC PRIVATE KEY"))
+        val standard = run(jwk, "", mapOf(
+            CryptoOptionKeys.ALGORITHM to JWK_CONVERT,
+            CryptoOptionKeys.KEY to text(traditional),
+            CryptoOptionKeys.parameterKey("targetFormat") to "PEM"
+        ))
+        assertTrue(text(standard).contains("BEGIN PRIVATE KEY"))
+        val loader = KeyLoader()
+        val original = loader.load(KeySource.Text(privateKey))
+        val restored = loader.load(KeySource.Text(text(standard)))
+        assertTrue(original.succeeded)
+        assertTrue(restored.succeeded)
+        assertEquals(original.description!!.publicFingerprintSha256, restored.description!!.publicFingerprintSha256)
+    }
+
+    @Test
+    fun rsaConsistencyCheckRunsThroughTheExistingKeyUtility() {
+        val privateKey = generate(KeyType.RSA_3072, KeyGeneratorTool.AsymmetricFormat.PEM.name)[0]
+        val result = run(tool("crypto.jwk"), "", mapOf(
+            CryptoOptionKeys.ALGORITHM to "rsa-key-check",
+            CryptoOptionKeys.KEY to privateKey
+        ))
+        assertTrue(text(result).contains("checks passed"))
+        assertTrue(result.warnings.any { it.contains("do not prove") })
+        assertEquals("3072", result.details["keyBits"])
+    }
+
+    @Test
+    fun ecConsistencyCheckRunsThroughTheExistingKeyUtility() {
+        val privateKey = generate(KeyType.EC_P256, KeyGeneratorTool.AsymmetricFormat.PEM.name)[0]
+        val result = run(tool("crypto.jwk"), "", mapOf(
+            CryptoOptionKeys.ALGORITHM to "ec-key-check",
+            CryptoOptionKeys.KEY to privateKey
+        ))
+        assertTrue(text(result).contains("checks passed"))
+        assertEquals("P-256", result.details["curve"])
+        assertEquals("true", result.details["publicChecked"])
+    }
+
+    @Test
+    fun dsaConsistencyCheckRunsThroughTheExistingKeyUtility() {
+        val privateKey = generate(KeyType.DSA_2048, KeyGeneratorTool.AsymmetricFormat.PEM.name)[0]
+        val result = run(tool("crypto.jwk"), "", mapOf(
+            CryptoOptionKeys.ALGORITHM to "dsa-key-check",
+            CryptoOptionKeys.KEY to privateKey
+        ))
+        assertTrue(text(result).contains("checks passed"))
+        assertEquals("true", result.details["publicChecked"])
+        assertTrue(result.warnings.any { it.contains("legacy") })
+    }
+
+    @Test
+    fun traditionalDsaPrivateKeyExportRunsThroughTheExistingKeyUtility() {
+        val privateKey = generate(KeyType.DSA_2048, KeyGeneratorTool.AsymmetricFormat.PEM.name)[0]
+        val result = run(tool("crypto.jwk"), "", mapOf(
+            CryptoOptionKeys.ALGORITHM to "jwk-convert",
+            CryptoOptionKeys.KEY to privateKey,
+            CryptoOptionKeys.parameterKey("targetFormat") to "PEM",
+            CryptoOptionKeys.parameterKey("privateFormat") to "DSA_TRADITIONAL"
+        ))
+        assertTrue(text(result).contains("-----BEGIN DSA PRIVATE KEY-----"))
+        assertTrue(result.warnings.any { it.contains("unencrypted") })
+    }
+
+    @Test
+    fun traditionalDsaExportRejectsMismatchedOuterPublicKeyFromBinaryFile(@TempDir directory: Path) {
+        val first = generate(KeyType.DSA_2048, KeyGeneratorTool.AsymmetricFormat.PEM.name)[0]
+        val pair = assertIs<KeyMaterial.Pair>(KeyLoader().load(KeySource.Text(first)).material)
+        val info = PrivateKeyInfo.getInstance(pair.privateKey.bytes)
+        val y = ASN1Integer.getInstance(SubjectPublicKeyInfo.getInstance(pair.publicKey.encoded).parsePublicKey()).value
+        val malformed = PrivateKeyInfo(info.privateKeyAlgorithm, info.parsePrivateKey(), null, ASN1Integer(y.add(java.math.BigInteger.ONE)).encoded).encoded
+        val file = Files.write(directory.resolve("inconsistent-dsa.der"), malformed)
+        val text = assertIs<OptionFileContent.Loaded>(KeyOptionFileReader().read(file)).text
+        val request = UtilityRequest(ByteArray(0), null, mapOf(
+            CryptoOptionKeys.ALGORITHM to "jwk-convert", CryptoOptionKeys.KEY to text,
+            CryptoOptionKeys.parameterKey("targetFormat") to "PEM",
+            CryptoOptionKeys.parameterKey("privateFormat") to "DSA_TRADITIONAL"
+        ), Charsets.UTF_8, CancellationToken.NEVER, ProgressSink.IGNORED)
+        assertTrue(executor.run(tool("crypto.jwk"), request) !is UtilityOutcome.Succeeded)
+    }
+
+    @Test
+    fun ecConsistencyRejectsMismatchedOuterPointFromBinaryKeyFile(@TempDir directory: Path) {
+        val first = generate(KeyType.EC_P256, KeyGeneratorTool.AsymmetricFormat.PEM.name)[0]
+        val second = generate(KeyType.EC_P256, KeyGeneratorTool.AsymmetricFormat.PEM.name)[1]
+        val pair = assertIs<KeyMaterial.Pair>(KeyLoader().load(KeySource.Text(first)).material)
+        val other = assertIs<KeyMaterial.PublicOnly>(KeyLoader().load(KeySource.Text(second)).material)
+        val info = PrivateKeyInfo.getInstance(pair.privateKey.bytes)
+        val point = SubjectPublicKeyInfo.getInstance(other.publicKey.encoded).publicKeyData.octets
+        val malformed = PrivateKeyInfo(info.privateKeyAlgorithm, info.parsePrivateKey(), null, point).encoded
+        val file = Files.write(directory.resolve("inconsistent.der"), malformed)
+        val text = assertIs<OptionFileContent.Loaded>(KeyOptionFileReader().read(file)).text
+        val request = UtilityRequest(ByteArray(0), null, mapOf(
+            CryptoOptionKeys.ALGORITHM to "ec-key-check", CryptoOptionKeys.KEY to text
+        ), Charsets.UTF_8, CancellationToken.NEVER, ProgressSink.IGNORED)
+        val outcome = executor.run(tool("crypto.jwk"), request)
+        assertTrue(outcome !is UtilityOutcome.Succeeded, outcome.toString())
     }
 
     private fun generate(type: KeyType, format: String? = null): List<String> {

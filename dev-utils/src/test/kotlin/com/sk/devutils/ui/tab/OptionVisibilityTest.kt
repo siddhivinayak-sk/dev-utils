@@ -2,6 +2,7 @@ package com.sk.devutils.ui.tab
 
 import com.sk.devutils.util.spi.OptionCondition
 import com.sk.devutils.util.spi.UtilityOption
+import com.sk.devutils.util.inspect.CertificateDecoderTool
 import javax.swing.JComboBox
 import javax.swing.JCheckBox
 import kotlin.test.Test
@@ -121,6 +122,60 @@ class OptionVisibilityTest {
         assertFalse(form.setDerived(mapOf(OptionCondition.INPUT_FORMAT to "JPEG")))
         assertTrue(form.setDerived(emptyMap()))
         assertRow(form, "quality", shown = false)
+    }
+
+    @Test
+    fun pkcs7CrlOutputAppearsOnlyForItsDocumentType() {
+        val form = OptionFormBuilder.build(OptionFormState(CertificateDecoderTool().descriptor.options))
+        assertRow(form, CertificateDecoderTool.PKCS7_CRL_OUTPUT, shown = false)
+        form.setValues(mapOf(CertificateDecoderTool.DOCUMENT_TYPE to CertificateDecoderTool.PKCS7_CRLS))
+        assertRow(form, CertificateDecoderTool.PKCS7_CRL_OUTPUT, shown = true)
+        assertRow(form, CertificateDecoderTool.OUTPUT, shown = false)
+        form.setValues(mapOf(CertificateDecoderTool.DOCUMENT_TYPE to CertificateDecoderTool.CRL))
+        assertRow(form, CertificateDecoderTool.PKCS7_CRL_OUTPUT, shown = false)
+        assertRow(form, CertificateDecoderTool.CRL_OUTPUT, shown = true)
+        assertRow(form, CertificateDecoderTool.CRL_CERTIFICATES, shown = false)
+        form.setValues(mapOf(
+            CertificateDecoderTool.DOCUMENT_TYPE to CertificateDecoderTool.CRL,
+            CertificateDecoderTool.CRL_OUTPUT to CertificateDecoderTool.PKCS7_PEM
+        ))
+        assertRow(form, CertificateDecoderTool.CRL_CERTIFICATES, shown = true)
+        form.setValues(mapOf(
+            CertificateDecoderTool.DOCUMENT_TYPE to CertificateDecoderTool.CRL,
+            CertificateDecoderTool.CRL_OUTPUT to CertificateDecoderTool.HASH_DIRECTORY_ZIP
+        ))
+        assertRow(form, CertificateDecoderTool.CRL_CERTIFICATES, shown = true)
+    }
+
+    @Test
+    fun csrSigningShowsProtectedKeyAndExplicitConfirmation() {
+        val form = OptionFormBuilder.build(OptionFormState(CertificateDecoderTool().descriptor.options))
+        assertRow(form, CertificateDecoderTool.CA_PRIVATE_KEY, shown = false)
+        form.setValues(mapOf(CertificateDecoderTool.DOCUMENT_TYPE to CertificateDecoderTool.SIGN_CSR))
+        assertRow(form, CertificateDecoderTool.CA_PRIVATE_KEY, shown = true)
+        assertTrue(form.componentFor(CertificateDecoderTool.CA_PRIVATE_KEY) is SecretBlockField)
+        assertRow(form, CertificateDecoderTool.CA_KEY_PASSWORD, shown = true)
+        assertRow(form, CertificateDecoderTool.CONFIRM_SIGN, shown = true)
+        assertFalse((form.componentFor(CertificateDecoderTool.CONFIRM_SIGN) as JCheckBox).isSelected)
+        assertRow(form, CertificateDecoderTool.OUTPUT, shown = false)
+    }
+
+    @Test
+    fun ocspQueryShowsOptionsOnlyForExplicitQuery() {
+        val form = OptionFormBuilder.build(OptionFormState(CertificateDecoderTool().descriptor.options))
+        val keys = listOf(CertificateDecoderTool.OCSP_ISSUER, CertificateDecoderTool.OCSP_URL,
+            CertificateDecoderTool.OCSP_VERIFY_ISSUER, CertificateDecoderTool.OCSP_CONFIRM)
+        keys.forEach { assertRow(form, it, shown = false) }
+        form.setValues(mapOf(CertificateDecoderTool.DOCUMENT_TYPE to CertificateDecoderTool.OCSP_QUERY))
+        keys.forEach { assertRow(form, it, shown = true) }
+        assertFalse((form.componentFor(CertificateDecoderTool.OCSP_CONFIRM) as JCheckBox).isSelected)
+        assertFalse((form.componentFor(CertificateDecoderTool.OCSP_VERIFY_ISSUER) as JCheckBox).isSelected)
+        assertRow(form, CertificateDecoderTool.OCSP_ALLOW_DELEGATED, shown = false)
+        form.setValues(mapOf(CertificateDecoderTool.DOCUMENT_TYPE to CertificateDecoderTool.OCSP_QUERY,
+            CertificateDecoderTool.OCSP_VERIFY_ISSUER to "true"))
+        assertRow(form, CertificateDecoderTool.OCSP_ALLOW_DELEGATED, shown = true)
+        assertFalse((form.componentFor(CertificateDecoderTool.OCSP_ALLOW_DELEGATED) as JCheckBox).isSelected)
+        assertRow(form, CertificateDecoderTool.OUTPUT, shown = false)
     }
 
     @Test

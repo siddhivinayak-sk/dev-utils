@@ -221,6 +221,7 @@ class JoseComboUtility(
         result.jwe?.let { details["jwe"] = it }
         result.jweHeader?.let { details["jweHeader"] = it }
         val rows = mutableListOf<Pair<String, String>>()
+        if (result.jwe != null) result.jwt?.let { rows += message("preview.innerJwt") to it }
         result.jwtHeader?.let { rows += message("preview.jwtHeader") to it }
         result.jwtPayload?.let { rows += message("preview.jwtPayload") to it }
         result.jweHeader?.let { rows += message("preview.jweHeader") to it }
@@ -260,7 +261,8 @@ class JoseComboUtility(
         apu = options[APU].orEmpty(),
         apv = options[APV].orEmpty(),
         zip = options[ZIP]?.trim().equals(TRUE, ignoreCase = true),
-        p2c = intOf(options, JoseComboCodec.KEY_P2C, JoseComboCodec.DEFAULT_P2C)
+        p2c = intOf(options, JoseComboCodec.KEY_P2C, JoseComboCodec.DEFAULT_P2C),
+        includeContentType = options[INCLUDE_CONTENT_TYPE]?.trim().equals(TRUE, ignoreCase = true)
     )
 
     private fun tokenTypeOf(options: Map<String, String>): TokenType =
@@ -298,6 +300,7 @@ class JoseComboUtility(
         const val APU = "apu"
         const val APV = "apv"
         const val ZIP = "zip"
+        const val INCLUDE_CONTENT_TYPE = "includeContentType"
 
         private const val KEY_PREFIX = "utility.$ID"
         private const val TRUE = "true"
@@ -330,6 +333,8 @@ class JoseComboUtility(
             OptionCondition.All(WRAP_ONLY, OptionCondition.Equals(WRAP_OUTPUT, WrapOutput.BOTH.name, WrapOutput.JWT.name))
         private val ENCRYPTION_SHOWN: OptionCondition =
             OptionCondition.All(WRAP_ONLY, OptionCondition.Equals(WRAP_OUTPUT, WrapOutput.BOTH.name, WrapOutput.JWE.name))
+        private val NESTED_SHOWN: OptionCondition =
+            OptionCondition.All(WRAP_ONLY, OptionCondition.Equals(WRAP_OUTPUT, WrapOutput.BOTH.name))
         private val ECDH_SHOWN: OptionCondition = OptionCondition.All(
             ENCRYPTION_SHOWN,
             OptionCondition.Equals(
@@ -394,6 +399,7 @@ class JoseComboUtility(
             ),
             secretField(ENCRYPTION_KEY, ENCRYPTION_SHOWN),
             textField(JoseComboCodec.KEY_JWE_HEADERS, ENCRYPTION_SHOWN, HEADER_ROWS),
+            UtilityOption.Toggle(INCLUDE_CONTENT_TYPE, label(INCLUDE_CONTENT_TYPE), false, NESTED_SHOWN),
             textField(APU, ECDH_SHOWN),
             textField(APV, ECDH_SHOWN),
             UtilityOption.Toggle(ZIP, label(ZIP), false, ENCRYPTION_SHOWN),

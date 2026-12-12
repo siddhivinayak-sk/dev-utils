@@ -24,8 +24,19 @@ import com.sk.devutils.ui.shell.WindowPlacement
 import com.sk.devutils.ui.shell.WindowState
 import com.sk.devutils.util.crypto.CryptoUtilityCatalog
 import com.sk.devutils.util.http.capture.InterceptionCaException
+import com.sk.devutils.util.inspect.CertificateDecoderTool
+import com.sk.devutils.util.spi.UtilityRequest
 import com.sk.devutils.util.spi.UtilityCategory
+import com.sk.cryptoutils.crypto.spi.CancellationToken
+import com.sk.cryptoutils.crypto.spi.ProgressSink
+import java.math.BigInteger
 import java.nio.file.Files
+import java.security.KeyPairGenerator
+import java.time.Instant
+import java.util.Base64
+import java.util.Date
+import java.util.UUID
+import javax.security.auth.x500.X500Principal
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -35,6 +46,11 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import org.junit.jupiter.api.BeforeAll
+import org.bouncycastle.asn1.x509.BasicConstraints
+import org.bouncycastle.asn1.x509.Extension
+import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
+import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
+import org.bouncycastle.pkcs.jcajce.JcaPKCS10CertificationRequestBuilder
 
 class DevUtilsBootstrapIntegrationTest {
 
@@ -50,6 +66,47 @@ class DevUtilsBootstrapIntegrationTest {
     )
 
     @Test
+    fun `recorded issuance is available through bootstrap and survives application restart`() {
+        val location = newLocation()
+        val keys = KeyPairGenerator.getInstance("EC").apply { initialize(256) }.generateKeyPair()
+        val subject = X500Principal("CN=Bootstrap CA")
+        val now = Instant.now()
+        val ca = JcaX509v3CertificateBuilder(
+            subject, BigInteger.ONE, Date.from(now.minusSeconds(60)), Date.from(now.plusSeconds(86400 * 10)),
+            subject, keys.public
+        ).addExtension(Extension.basicConstraints, true, BasicConstraints(true))
+            .build(JcaContentSignerBuilder("SHA256withECDSA").build(keys.private)).encoded
+        val csr = JcaPKCS10CertificationRequestBuilder(X500Principal("CN=Issued"), keys.public)
+            .build(JcaContentSignerBuilder("SHA256withECDSA").build(keys.private)).encoded
+        fun pem(label: String, bytes: ByteArray): String =
+            "-----BEGIN $label-----\n${Base64.getMimeEncoder(64, byteArrayOf(10)).encodeToString(bytes)}\n-----END $label-----\n"
+        val id = UUID.randomUUID().toString()
+        val request = UtilityRequest(csr, null, mapOf(
+            CertificateDecoderTool.DOCUMENT_TYPE to CertificateDecoderTool.SIGN_CSR_RECORDED,
+            CertificateDecoderTool.CA_CERTIFICATE to pem("CERTIFICATE", ca),
+            CertificateDecoderTool.CA_PRIVATE_KEY to pem("PRIVATE KEY", keys.private.encoded),
+            CertificateDecoderTool.SIGN_VALIDITY_DAYS to "1",
+            CertificateDecoderTool.CONFIRM_SIGN to "true",
+            CertificateDecoderTool.CA_CONFIRM_RECORDING to "true",
+            CertificateDecoderTool.CA_OPERATION_ID to id
+        ), Charsets.UTF_8, CancellationToken.NEVER, ProgressSink.IGNORED)
+        val issued = DevUtilsBootstrap(location).assemble().use { context ->
+            val utility = context.registry.get(CertificateDecoderTool.ID)
+            assertTrue(utility.validate(request).isEmpty())
+            utility.run(request).output
+        }
+        DevUtilsBootstrap(location).assemble().use { context ->
+            val utility = context.registry.get(CertificateDecoderTool.ID)
+            val recovery = request.copy(input = byteArrayOf(), options = mapOf(
+                CertificateDecoderTool.DOCUMENT_TYPE to CertificateDecoderTool.CA_RECOVER,
+                CertificateDecoderTool.CA_OPERATION_ID to id
+            ))
+            assertTrue(utility.validate(recovery).isEmpty())
+            assertTrue(issued.contentEquals(utility.run(recovery).output))
+        }
+    }
+
+    @Test
     fun `bootstrap registry holds every utility and crypto adapter`() {
         DevUtilsBootstrap(newLocation()).assemble().use { context ->
             val reference = OperationRegistry.createDefault()
@@ -63,9 +120,6 @@ class DevUtilsBootstrapIntegrationTest {
                 val registered = context.registry.all().associateBy { it.descriptor.id }
                 val expansion = assembly.expansionUtilities()
                 val expectedIds = (developer + security + expansion).map { it.descriptor.id } + cryptoIds
-                assertEquals(27, developer.size)
-                assertEquals(5, security.size)
-                assertEquals(14, expansion.size)
                 assertEquals(expectedIds.toSet(), registered.keys)
                 assertEquals(expectedIds.size, context.registry.size)
                 assertEquals(

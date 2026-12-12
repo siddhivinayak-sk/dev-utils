@@ -4,7 +4,10 @@ internal object ExpansionToolKeywords {
 
     val all: Map<String, List<String>> = mapOf(
         "jwks-convert" to listOf("jwks", "json web key set", "jwk to pem", "openid discovery", "public key", "spki", "thumbprint"),
-        "text-suite" to listOf("uppercase", "lowercase", "sort lines", "remove duplicates", "trim", "line endings", "text transform"),
+        "text-suite" to listOf(
+            "uppercase", "lowercase", "sort lines", "remove duplicates", "duplicate line detector",
+            "text delimiter", "trim", "line endings", "text transform"
+        ),
         "http-client" to listOf("http", "rest", "api", "request", "curl", "get", "post", "response"),
         "notes" to listOf("note", "notepad", "scratchpad", "memo", "todo", "checklist", "markdown note"),
         "pdf.creator" to listOf("create pdf", "text to pdf", "markdown to pdf", "html to pdf", "images to pdf", "render page", "pdf"),

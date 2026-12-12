@@ -20,6 +20,7 @@ import com.sk.devutils.ui.tab.OptionValidator
 import com.sk.devutils.util.CatalogConsolidation
 import com.sk.devutils.util.LegacyInputMigration
 import com.sk.devutils.util.spi.InputKind
+import com.sk.devutils.util.spi.OneShotOptions
 import com.sk.devutils.util.spi.SecretOptions
 import com.sk.devutils.util.spi.UtilityDescriptor
 import com.sk.devutils.util.spi.UtilityOption
@@ -108,6 +109,7 @@ class PresetService(
         val descriptor = target.descriptor
         val fields = target.readFields()
         val secretKeys = SecretOptions.keys(descriptor)
+        val oneShotKeys = OneShotOptions.keys(descriptor)
         val resolved = OptionValidator.resolve(descriptor.options, fields.options)
         val secrets = LinkedHashMap<String, String>()
         resolved.filterTo(secrets) { (key, value) -> key in secretKeys && value.isNotEmpty() }
@@ -121,7 +123,7 @@ class PresetService(
         }
         return PresetCapture(
             utilityId = descriptor.id,
-            options = resolved.filterKeys { it !in secretKeys },
+            options = resolved.filterKeys { it !in secretKeys && it !in oneShotKeys },
             secrets = secrets,
             inputText = inputText,
             secondaryText = secondaryText,
@@ -183,7 +185,8 @@ class PresetService(
         val shared = descriptor.sharedOptions.flatMap { group -> group.map { it to group } }.toMap()
         val optionsDiffer = descriptor.options.any { option ->
             val key = option.key
-            if (key in unknownRoles || key == descriptor.actionOption) return@any false
+            if (key in unknownRoles || key == descriptor.actionOption ||
+                option is UtilityOption.Toggle && option.oneShot) return@any false
             val saved = plan.options[key]
             val now = currentOptions[key]
             if (saved == now) return@any false
@@ -325,6 +328,8 @@ class PresetService(
             val shown = if (secret) null else value
             when {
                 option == null -> skipped += SkippedOption(key, key, SkipReason.UNKNOWN_OPTION, shown)
+                option is UtilityOption.Toggle && option.oneShot ->
+                    skipped += SkippedOption(key, option.label, SkipReason.INVALID_VALUE, shown)
                 !accepts(option, value) -> skipped += SkippedOption(key, option.label, SkipReason.INVALID_VALUE, shown)
                 secret -> acceptedSecrets[key] = value
                 else -> acceptedOptions[key] = value

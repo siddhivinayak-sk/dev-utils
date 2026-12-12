@@ -48,6 +48,6 @@ Output: `The YAML is well-formed. Documents: 3`
 A syntax error is reported with its line and column. Check the indentation, a missing colon or closing quote, and duplicate keys. A schema that is not valid JSON or cannot be used is reported before the run. Inputs above the size limit of the tab are rejected with a message that names the limit.
 
 ## Related utilities
-- [JSON to YAML Converter](devutils:open/json-yaml)
+- [JSON, YAML, TOML and XML Converter](devutils:open/json-yaml)
 - [JSON Formatter and Validator](devutils:open/json-format)
 - [XML Validator](devutils:open/xml-validate)

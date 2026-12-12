@@ -2,9 +2,14 @@ package com.sk.devutils.util.inspect
 
 import com.sk.devutils.i18n.Messages
 import com.sk.devutils.util.spi.TextPosition
+import java.io.IOException
 import java.nio.charset.Charset
 import java.util.Base64
 import java.util.Locale
+import org.bouncycastle.asn1.ASN1Primitive
+import org.bouncycastle.asn1.cms.CMSObjectIdentifiers
+import org.bouncycastle.asn1.cms.ContentInfo
+import org.bouncycastle.asn1.cms.SignedData
 
 internal enum class CertificateDecoderFormat { PEM, DER, BASE64 }
 
@@ -27,7 +32,7 @@ internal object CertificateDecoderInputReader {
     private const val BYTE_ORDER_MARK = "\uFEFF"
     private const val REPLACEMENT_CHARACTER = '\uFFFD'
     private const val DER_SEQUENCE = 0x30
-    private const val DER_LONG_LENGTH_MIN = 0x81
+    private const val DER_LONG_LENGTH_MIN = 0x80
     private const val DER_LONG_LENGTH_MAX = 0x84
     private const val DER_MIN_SIZE = 4
     private const val BYTE_MASK = 0xFF
@@ -36,6 +41,9 @@ internal object CertificateDecoderInputReader {
     private const val MIN_BARE_LENGTH = 64
     private val BEGIN_LINE = Regex("-----BEGIN ([A-Z0-9 ]+)-----")
     private val CERTIFICATE_LABELS = setOf("CERTIFICATE", "X509 CERTIFICATE")
+    private const val PKCS7_LABEL = "PKCS7"
+    private const val MAX_PKCS7_PEM_CHARS = 8 * 1024 * 1024
+    private val SIGNED_DATA_OID = byteArrayOf(0x06, 0x09, 0x2a, 0x86.toByte(), 0x48, 0x86.toByte(), 0xf7.toByte(), 0x0d, 0x01, 0x07, 0x02)
 
     private sealed interface Body {
         class Decoded(val der: ByteArray) : Body
@@ -43,7 +51,7 @@ internal object CertificateDecoderInputReader {
     }
 
     fun read(bytes: ByteArray, charset: Charset): CertificateDecoderInput {
-        if (looksLikeDer(bytes)) {
+        if (looksLikeDer(bytes) || hasPkcs7Header(bytes)) {
             val block = CertificateDecoderBlock(bytes, 0, null)
             return CertificateDecoderInput.Blocks(CertificateDecoderFormat.DER, listOf(block), emptyList())
         }
@@ -80,10 +88,21 @@ internal object CertificateDecoderInputReader {
             val end = text.indexOf(endLine, bodyStart)
             val nested = text.indexOf(BEGIN_MARKER, bodyStart)
             if (end < 0 || nested in bodyStart until end) return invalid(text, begin, "invalid.unterminated", label)
-            if (label in CERTIFICATE_LABELS) {
+            if (label in CERTIFICATE_LABELS || label == PKCS7_LABEL) {
+                if (label == PKCS7_LABEL && text.length > MAX_PKCS7_PEM_CHARS) {
+                    return invalid(text, begin, "invalid.pkcs7PemLimit")
+                }
                 when (val body = decodePemBody(text, label, begin, bodyStart, end)) {
                     is Body.Failed -> return body.invalid
-                    is Body.Decoded -> blocks += CertificateDecoderBlock(body.der, begin, positionAt(text, begin))
+                    is Body.Decoded -> {
+                        if (label == PKCS7_LABEL && !hasPkcs7Header(body.der)) {
+                            return invalid(text, begin, "invalid.pkcs7Label")
+                        }
+                        if (label in CERTIFICATE_LABELS && hasPkcs7Header(body.der)) {
+                            return invalid(text, begin, "invalid.certificateLabel")
+                        }
+                        blocks += CertificateDecoderBlock(body.der, begin, positionAt(text, begin))
+                    }
                 }
             } else {
                 if (firstSkipped < 0) firstSkipped = begin
@@ -123,7 +142,7 @@ internal object CertificateDecoderInputReader {
             } catch (malformed: IllegalArgumentException) {
                 return@mapNotNull null
             }
-            if (!looksLikeDer(der)) return@mapNotNull null
+            if (!looksLikeDer(der) && !hasPkcs7Header(der)) return@mapNotNull null
             CertificateDecoderBlock(der, range.first, positionAt(text, range.first))
         }
 
@@ -181,6 +200,30 @@ internal object CertificateDecoderInputReader {
     private fun isStandardBase64(character: Char): Boolean =
         character in 'A'..'Z' || character in 'a'..'z' || character in '0'..'9' ||
             character == '+' || character == '/' || character == PADDING
+
+    fun hasPkcs7Header(bytes: ByteArray): Boolean {
+        if (bytes.size < 2 || bytes[0].toInt() and BYTE_MASK != DER_SEQUENCE) return false
+        val length = bytes[1].toInt() and BYTE_MASK
+        val offset = if (length <= 0x80) 2 else 2 + (length and 0x7f)
+        if (offset > bytes.size - SIGNED_DATA_OID.size) return false
+        return SIGNED_DATA_OID.indices.all { bytes[offset + it] == SIGNED_DATA_OID[it] }
+    }
+
+    fun pkcs7CertificateCount(bytes: ByteArray): Int? = try {
+        val content = ContentInfo.getInstance(ASN1Primitive.fromByteArray(bytes))
+        if (content.contentType != CMSObjectIdentifiers.signedData) null
+        else content.content?.let { SignedData.getInstance(it).certificates?.size() ?: 0 }
+    } catch (failure: IOException) {
+        null
+    } catch (failure: IllegalArgumentException) {
+        null
+    } catch (failure: ClassCastException) {
+        null
+    } catch (failure: IndexOutOfBoundsException) {
+        null
+    } catch (failure: NoSuchElementException) {
+        null
+    }
 
     private fun firstContentOffset(text: String, start: Int): Int {
         var index = start

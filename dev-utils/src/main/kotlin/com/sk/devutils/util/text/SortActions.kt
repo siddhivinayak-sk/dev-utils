@@ -171,6 +171,19 @@ object SortActions {
         lineAction("lines.sort.random", group, "Sort Randomly", "Put the lines in random order", listOf("shuffle", "random"), listOf(SEED_PARAMETER)) { lines, params ->
             lines.shuffled(params.random())
         },
+        action(
+            "lines.sample", group, "Pick Random Lines", "Pick line occurrences without replacement",
+            listOf("randomizer", "sample", "picker"),
+            listOf(TextActionParameter("count", "Number of lines", "1", TextParameterKind.INTEGER, min = 1, max = 10_000), SEED_PARAMETER),
+            removesContent = true, span = Span.LINES
+        ) { context ->
+            val block = LineBlock.of(context.segment)
+            val count = context.params.int("count")
+            if (context.text.isEmpty() || count > block.lines.size) {
+                throw TextActionInputException("Number of lines exceeds the available input lines", parameter = "count")
+            }
+            block.with(block.lines.shuffled(context.params.random()).take(count))
+        },
         lineAction("lines.unique", group, "Unique Lines", "Keep the first occurrence of each line", listOf("dedupe", "distinct", "duplicates"), removesContent = true) { lines, _ ->
             lines.distinct()
         },

@@ -3,6 +3,7 @@ package com.sk.devutils.app
 import com.sk.devutils.persist.PipelineStep
 import com.sk.devutils.ui.error.FailureKind
 import com.sk.devutils.util.UtilityRegistry
+import com.sk.devutils.util.inspect.CertificateDecoderTool
 import com.sk.devutils.util.spi.InputKind
 import com.sk.devutils.util.spi.SyntaxStyle
 import com.sk.devutils.util.spi.Utility
@@ -141,6 +142,35 @@ class PipelineEngineTest {
         assertEquals(1, failure.index)
         assertEquals(listOf("mark"), failure.findings.map { it.optionKey })
         assertEquals(0, suffix.runs.get())
+    }
+
+    @Test
+    fun `recorded CA mutations are rejected before execution but inspection remains available`() {
+        val runs = AtomicInteger()
+        val certificate = object : Utility {
+            override val descriptor = CertificateDecoderTool().descriptor
+            override fun validate(request: UtilityRequest): List<UtilityFinding> = emptyList()
+            override fun run(request: UtilityRequest): UtilityResult {
+                runs.incrementAndGet()
+                return UtilityResult(request.input, SyntaxStyle.NONE, emptyMap(), emptyList(), null)
+            }
+            override fun supportsStreaming(): Boolean = false
+        }
+        withEngine(certificate, echo) { engine ->
+            for (mode in listOf(CertificateDecoderTool.SIGN_CSR_RECORDED, CertificateDecoderTool.CA_REVOKE, CertificateDecoderTool.CA_CRL_CREATE)) {
+                val options = mapOf(
+                    CertificateDecoderTool.DOCUMENT_TYPE to mode,
+                    CertificateDecoderTool.CA_CONFIRM_RECORDING to "true",
+                    CertificateDecoderTool.CA_CONFIRM_REVOCATION to "true"
+                )
+                val failed = assertIs<PipelineOutcome.StepFailed>(engine.run(listOf(step(certificate, options), step(echo)), "input".toByteArray()))
+                assertTrue(failed.failure.findings.single().reason.contains("cannot run in a pipeline"))
+                assertEquals(0, runs.get())
+                assertEquals(0, echo.runs.get())
+            }
+            assertIs<PipelineOutcome.Completed>(engine.run(listOf(step(certificate)), "input".toByteArray()))
+            assertEquals(1, runs.get())
+        }
     }
 
     @Test

@@ -3,19 +3,23 @@ package com.sk.devutils.ui.shell
 import com.sk.cryptoutils.persist.store.NotesRepository
 import com.sk.devutils.persist.SessionService
 import com.sk.devutils.ui.http.HttpClientPanel
+import com.sk.devutils.ui.convert.ColorPanel
 import com.sk.devutils.ui.notes.NotesPanel
 import com.sk.devutils.ui.pipeline.OutputForwarder
 import com.sk.devutils.ui.tab.UtilityPanelFactory
 import com.sk.devutils.ui.text.TextSuitePanel
+import com.sk.devutils.ui.time.ChronometerPanel
 import com.sk.devutils.util.UtilityRegistry
 import com.sk.devutils.util.http.HttpClientSession
 import com.sk.devutils.util.http.HttpClientUtility
 import com.sk.devutils.util.http.capture.InterceptionCa
+import com.sk.devutils.util.convert.ColorTool
 import com.sk.devutils.util.notes.NotesUtility
 import com.sk.devutils.util.text.TextActionFavoritesStore
 import com.sk.devutils.util.text.TextActionRecentStore
 import com.sk.devutils.util.text.TextSuiteSession
 import com.sk.devutils.util.text.TextSuiteUtility
+import com.sk.devutils.util.time.ChronometerUtility
 import javax.swing.JComponent
 
 class ShellPanels(
@@ -32,6 +36,8 @@ class ShellPanels(
             NotesUtility.ID -> notes?.let { NotesPanel(it, registry, forwarder) }
             TextSuiteUtility.ID -> textSuite()
             HttpClientUtility.ID -> httpSession?.let { HttpClientPanel(it, interceptionCa) }
+            ChronometerUtility.ID -> ChronometerPanel()
+            ColorTool.ID -> ColorPanel()
             else -> null
         }
 

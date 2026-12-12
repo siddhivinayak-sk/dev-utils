@@ -17,6 +17,8 @@ Use it to build an encrypted token for a test, to read a JWE you received when y
 ## Inputs
 The payload text when encrypting, or the JWE token when decrypting. The Key is the recipient's public key or a shared secret to encrypt, and the private key or the same shared secret to decrypt. For the dir algorithm and the AES key wrap algorithms the key is raw bytes, so set Key encoding to Hex or Base64. For PBES2 the key is the password. Key and Key password are secret options. They are masked, never written to the saved session, and kept only in Presets, which are encrypted under the Master Password when one is set.
 
+In an input or output editor containing a complete JSON object, hover over a top-level numeric `iat`, `nbf` or `exp` value to see its UTC time. This does not establish that the payload is a JWT or validate it. Hover is unavailable for compact tokens, reports, duplicate JSON keys, documents over 65,536 UTF-16 code units, numeric tokens over 128 characters and values outside the supported time range.
+
 ## Options
 ### Algorithm
 Values: jwe. Default: jwe. Shown: always.

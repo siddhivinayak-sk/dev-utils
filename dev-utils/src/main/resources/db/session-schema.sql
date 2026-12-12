@@ -10,6 +10,11 @@ CREATE TABLE IF NOT EXISTS session_state (
   saved_at TIMESTAMP NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS application_preference (
+  preference_key VARCHAR PRIMARY KEY,
+  preference_value VARCHAR NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS session_tab (
   ordinal INTEGER PRIMARY KEY,
   utility_id VARCHAR NOT NULL,

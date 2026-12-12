@@ -72,6 +72,7 @@ class RichEditor(
 ) : JPanel(BorderLayout()), AutoCloseable {
 
     private val placeholderArea = PlaceholderTextArea(DEFAULT_ROWS, DEFAULT_COLUMNS)
+    private var numericDateHover: JwtNumericDateHover? = null
     val textArea: RSyntaxTextArea = placeholderArea
     private val scrollPane = RTextScrollPane(textArea, true)
     private val metricsLabel = JLabel()
@@ -330,10 +331,16 @@ class RichEditor(
     }
 
     override fun close() {
+        numericDateHover?.close()
+        numericDateHover = null
         unsubscribeAppearance()
         search.close()
         statusListeners.clear()
         noticeListeners.clear()
+    }
+
+    internal fun enableJwtNumericDateHover() {
+        if (numericDateHover == null) numericDateHover = JwtNumericDateHover(placeholderArea)
     }
 
     private fun applySyntaxStyle(style: SyntaxStyle) {

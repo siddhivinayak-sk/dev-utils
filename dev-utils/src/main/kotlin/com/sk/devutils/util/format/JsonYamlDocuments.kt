@@ -54,15 +54,30 @@ object JsonYamlDocuments {
         .build()
     private val plainYamlMapper: YAMLMapper = yamlMapper(false)
     private val markedYamlMapper: YAMLMapper = yamlMapper(true)
+    private val exactJsonMapper: JsonMapper = jsonMapper.rebuild()
+        .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+        .build()
+    private val exactYamlMapper: YAMLMapper = plainYamlMapper.rebuild()
+        .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+        .build()
     fun readJson(text: String): JsonNode {
         val node = parse { jsonMapper.readTree(text) }
         if (node == null || node is MissingNode) throw SyntaxFailure(SyntaxError(TextPosition(1, 1), "No JSON content"), null)
         return node
     }
-    fun readYaml(text: String, cancellation: CancellationToken = CancellationToken.NEVER): List<JsonNode> = parse {
+    fun readJsonExact(text: String): JsonNode {
+        val node = parse { exactJsonMapper.readTree(text) }
+        if (node == null || node is MissingNode) throw SyntaxFailure(SyntaxError(TextPosition(1, 1), "No JSON content"), null)
+        return node
+    }
+    fun readYaml(text: String, cancellation: CancellationToken = CancellationToken.NEVER): List<JsonNode> =
+        readYamlWith(plainYamlMapper, text, cancellation)
+    fun readYamlExact(text: String, cancellation: CancellationToken = CancellationToken.NEVER): List<JsonNode> =
+        readYamlWith(exactYamlMapper, text, cancellation)
+    private fun readYamlWith(mapper: YAMLMapper, text: String, cancellation: CancellationToken): List<JsonNode> = parse {
         val documents = ArrayList<JsonNode>()
-        plainYamlMapper.createParser(text).use { parser ->
-            plainYamlMapper.readerFor(JsonNode::class.java).readValues<JsonNode>(parser).use { iterator ->
+        mapper.createParser(text).use { parser ->
+            mapper.readerFor(JsonNode::class.java).readValues<JsonNode>(parser).use { iterator ->
                 while (iterator.hasNextValue()) {
                     checkCancelled(cancellation)
                     documents.add(iterator.nextValue() ?: NullNode.instance)

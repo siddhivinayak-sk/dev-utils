@@ -25,6 +25,7 @@ import com.sk.devutils.ui.tab.UtilityTabView
 import com.sk.devutils.util.UtilityRegistry
 import com.sk.devutils.util.crypto.CryptoOptionKeys
 import com.sk.devutils.util.crypto.CryptoUtilityCatalog
+import com.sk.devutils.util.inspect.KeystoreTool
 import com.sk.devutils.util.spi.InputKind
 import com.sk.devutils.util.spi.SecretOptions
 import com.sk.devutils.util.spi.SyntaxStyle
@@ -168,6 +169,51 @@ class SessionSecretsTest {
             assertEquals(TabContent.Stored("in"), state.tabs[0].inputContent)
             assertEquals(TabContent.Stored(""), state.tabs[1].inputContent)
             assertEquals(mapOf(MODE to "m"), RecipeStore(service).load("Sign")?.steps?.single()?.options)
+        }
+    }
+
+    @Test
+    fun `one shot keystore confirmation is not persisted in tabs or recipes`() {
+        val tool = KeystoreTool()
+        val registry = UtilityRegistry(listOf(tool))
+        val options = mapOf(
+            KeystoreTool.ACTION to KeystoreTool.CHANGE_STORE_PASSWORD, KeystoreTool.CONFIRM_CHANGE to "true",
+            KeystoreTool.NEW_PASSWORD to SECRET, KeystoreTool.REPEAT_PASSWORD to SECRET,
+            KeystoreTool.IMPORT_VALUE to SECRET, KeystoreTool.REPEAT_IMPORT_VALUE to SECRET,
+            KeystoreTool.CONFIRM_EXTRACT to "true", KeystoreTool.EXTRACT_PASSWORD to SECRET,
+            KeystoreTool.REPEAT_EXTRACT_PASSWORD to SECRET, KeystoreTool.CONFIRM_BUNDLE to "true",
+            KeystoreTool.BUNDLE_INPUT_PASSWORD to SECRET, KeystoreTool.BUNDLE_PASSWORD to SECRET,
+            KeystoreTool.REPEAT_BUNDLE_PASSWORD to SECRET
+        )
+        val tab = UtilityTab(1, tool, "Keystore", "", options, "UTF-8", LineEnding.LF)
+        assertFalse(KeystoreTool.CONFIRM_CHANGE in tab.toPersisted().options)
+        assertFalse(KeystoreTool.NEW_PASSWORD in tab.toPersisted().options)
+        assertFalse(KeystoreTool.REPEAT_PASSWORD in tab.toPersisted().options)
+        assertFalse(KeystoreTool.IMPORT_VALUE in tab.toPersisted().options)
+        assertFalse(KeystoreTool.REPEAT_IMPORT_VALUE in tab.toPersisted().options)
+        assertFalse(KeystoreTool.CONFIRM_EXTRACT in tab.toPersisted().options)
+        assertFalse(KeystoreTool.EXTRACT_PASSWORD in tab.toPersisted().options)
+        assertFalse(KeystoreTool.REPEAT_EXTRACT_PASSWORD in tab.toPersisted().options)
+        assertFalse(KeystoreTool.CONFIRM_BUNDLE in tab.toPersisted().options)
+        assertFalse(KeystoreTool.BUNDLE_INPUT_PASSWORD in tab.toPersisted().options)
+        assertFalse(KeystoreTool.BUNDLE_PASSWORD in tab.toPersisted().options)
+        assertFalse(KeystoreTool.REPEAT_BUNDLE_PASSWORD in tab.toPersisted().options)
+        StoreTestDatabase.open(StoreTestDatabase.newLocation()).use { connection ->
+            val service = SessionService(connection, secretFields = SessionSecrets.lookup(registry))
+            val stored = PersistedTab(tool.descriptor.id, "Keystore", options, TabContent.Stored(""), "UTF-8", LineEnding.LF)
+            assertTrue(service.update { it.copy(tabs = listOf(stored), activeTabIndex = 0) })
+            RecipeStore(service).save("Delete", listOf(PipelineStep(tool.descriptor.id, options)))
+            assertFalse(KeystoreTool.CONFIRM_CHANGE in service.load().state.tabs.single().options)
+            assertFalse(KeystoreTool.CONFIRM_CHANGE in RecipeStore(service).load("Delete")!!.steps.single().options)
+            assertFalse(KeystoreTool.NEW_PASSWORD in service.load().state.tabs.single().options)
+            assertFalse(KeystoreTool.REPEAT_PASSWORD in RecipeStore(service).load("Delete")!!.steps.single().options)
+            assertFalse(KeystoreTool.CONFIRM_EXTRACT in service.load().state.tabs.single().options)
+            assertFalse(KeystoreTool.EXTRACT_PASSWORD in service.load().state.tabs.single().options)
+            assertFalse(KeystoreTool.REPEAT_EXTRACT_PASSWORD in RecipeStore(service).load("Delete")!!.steps.single().options)
+            assertFalse(KeystoreTool.CONFIRM_BUNDLE in service.load().state.tabs.single().options)
+            assertFalse(KeystoreTool.BUNDLE_INPUT_PASSWORD in service.load().state.tabs.single().options)
+            assertFalse(KeystoreTool.BUNDLE_PASSWORD in RecipeStore(service).load("Delete")!!.steps.single().options)
+            assertFalse(KeystoreTool.REPEAT_BUNDLE_PASSWORD in RecipeStore(service).load("Delete")!!.steps.single().options)
         }
     }
 

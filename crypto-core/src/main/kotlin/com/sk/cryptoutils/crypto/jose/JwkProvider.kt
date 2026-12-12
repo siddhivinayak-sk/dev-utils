@@ -1,10 +1,14 @@
 package com.sk.cryptoutils.crypto.jose
 
 import com.sk.cryptoutils.crypto.key.JwkParameters
+import com.sk.cryptoutils.crypto.key.KeyEncryption
+import com.sk.cryptoutils.crypto.key.KeyEncryptionProfile
+import com.sk.cryptoutils.crypto.key.PemBlockType
 import com.sk.cryptoutils.crypto.provider.CryptoProviderRegistry
 import com.sk.cryptoutils.crypto.spi.AlgorithmDescriptor
 import com.sk.cryptoutils.crypto.spi.KeyFormat
 import com.sk.cryptoutils.crypto.spi.KeyKind
+import com.sk.cryptoutils.crypto.spi.KeyMaterial
 import com.sk.cryptoutils.crypto.spi.KeyRequirement
 import com.sk.cryptoutils.crypto.spi.OperationCategory
 import com.sk.cryptoutils.crypto.spi.OperationProvider
@@ -18,6 +22,7 @@ import com.sk.cryptoutils.crypto.spi.ParameterValue
 import com.sk.cryptoutils.crypto.spi.SecurityStatus
 import com.sk.cryptoutils.crypto.spi.ValidationFinding
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.CancellationException
 
 class JwkProvider(private val converter: JwkConverter = JwkConverter()) : OperationProvider {
 
@@ -30,6 +35,9 @@ class JwkProvider(private val converter: JwkConverter = JwkConverter()) : Operat
     override fun algorithms(): List<AlgorithmDescriptor> = listOf(
         descriptor(CONVERT, "JWK Key Format Conversion", requiresKey = true, convertSchema()),
         descriptor(THUMBPRINT, "JWK Thumbprint (RFC 7638)", requiresKey = true, hashSchema()),
+        descriptor(RSA_CHECK, "RSA Private Key Consistency Check", requiresKey = true, ParameterSchema.EMPTY),
+        descriptor(EC_CHECK, "EC Private Key Consistency Check", requiresKey = true, ParameterSchema.EMPTY),
+        descriptor(DSA_CHECK, "DSA Private Key Consistency Check", requiresKey = true, ParameterSchema.EMPTY),
         descriptor(LIST, "JWK Set Listing", requiresKey = false, hashSchema()),
         descriptor(OPENSSH, "OpenSSH Public Key Fingerprint", requiresKey = false, ParameterSchema.EMPTY)
     )
@@ -39,7 +47,7 @@ class JwkProvider(private val converter: JwkConverter = JwkConverter()) : Operat
     override fun validate(request: OperationRequest): List<ValidationFinding> {
         val findings = mutableListOf<ValidationFinding>()
         when (request.algorithmId) {
-            CONVERT, THUMBPRINT -> {
+            CONVERT, THUMBPRINT, RSA_CHECK, EC_CHECK, DSA_CHECK -> {
                 if (request.keyMaterial == null) {
                     findings.add(ValidationFinding("keyMaterial", "A key is required for this operation"))
                 }
@@ -56,6 +64,38 @@ class JwkProvider(private val converter: JwkConverter = JwkConverter()) : Operat
             if (target != null && runCatching { KeyFormat.valueOf(target) }.isFailure) {
                 findings.add(ValidationFinding(TARGET_FORMAT, "Unsupported target format '$target'", TARGET_CHOICES))
             }
+            if (!request.parameters.textValue(OUTPUT_PASSWORD).isNullOrEmpty()) {
+                if (target !in listOf(KeyFormat.PEM.name, KeyFormat.DER.name) ||
+                    request.parameters.boolValue(PUBLIC_ONLY) == true
+                ) {
+                    findings.add(ValidationFinding(OUTPUT_PASSWORD, "Output password requires PEM or DER private-key output"))
+                }
+                val privateAvailable = when (val material = request.keyMaterial) {
+                    is KeyMaterial.PrivateOnly, is KeyMaterial.Pair -> true
+                    is KeyMaterial.Certificate -> material.privateKey != null
+                    else -> false
+                }
+                if (request.keyMaterial != null && !privateAvailable) {
+                    findings.add(ValidationFinding(OUTPUT_PASSWORD, "Output password requires a private key"))
+                }
+            }
+            val privateFormat = request.parameters.choiceValue(PRIVATE_FORMAT) ?: PemBlockType.AUTO.name
+            if (privateFormat !in PRIVATE_FORMAT_CHOICES) {
+                findings.add(ValidationFinding(PRIVATE_FORMAT, "Unsupported private-key format '$privateFormat'", PRIVATE_FORMAT_CHOICES))
+            } else if (privateFormat != PemBlockType.AUTO.name) {
+                if (target != KeyFormat.PEM.name || request.parameters.boolValue(PUBLIC_ONLY) == true ||
+                    !request.parameters.textValue(OUTPUT_PASSWORD).isNullOrEmpty()) {
+                    findings.add(ValidationFinding(PRIVATE_FORMAT, "Traditional private-key output requires unencrypted PEM without public-only mode"))
+                }
+                val privateAvailable = when (val material = request.keyMaterial) {
+                    is KeyMaterial.PrivateOnly, is KeyMaterial.Pair -> true
+                    is KeyMaterial.Certificate -> material.privateKey != null
+                    else -> false
+                }
+                if (request.keyMaterial != null && !privateAvailable) {
+                    findings.add(ValidationFinding(PRIVATE_FORMAT, "Traditional output requires a private key"))
+                }
+            }
         }
         return findings
     }
@@ -69,10 +109,15 @@ class JwkProvider(private val converter: JwkConverter = JwkConverter()) : Operat
             when (request.algorithmId) {
                 CONVERT -> convert(request)
                 THUMBPRINT -> thumbprint(request)
+                RSA_CHECK -> rsaCheck(request)
+                EC_CHECK -> ecCheck(request)
+                DSA_CHECK -> dsaCheck(request)
                 LIST -> list(request)
                 OPENSSH -> openssh(request)
                 else -> OperationResult(ByteArray(0), Outcome.FAILED, mapOf("algorithmId" to "Unknown operation"))
             }
+        } catch (error: CancellationException) {
+            throw error
         } catch (error: Exception) {
             OperationResult(
                 ByteArray(0),
@@ -82,15 +127,57 @@ class JwkProvider(private val converter: JwkConverter = JwkConverter()) : Operat
         }
     }
 
+    private fun rsaCheck(request: OperationRequest): OperationResult {
+        val bits = RsaKeyConsistency.check(request.keyMaterial!!, request.cancellation)
+        return OperationResult(
+            "RSA private-key consistency checks passed ($bits bits).".toByteArray(StandardCharsets.UTF_8),
+            Outcome.SUCCEEDED,
+            mapOf("keyBits" to bits.toString()),
+            listOf("Probable-prime and mathematical checks do not prove key strength, randomness, provenance or trust.")
+        )
+    }
+
+    private fun ecCheck(request: OperationRequest): OperationResult {
+        val result = EcKeyConsistency.check(request.keyMaterial!!, request.cancellation)
+        return OperationResult(
+            "EC private-key consistency checks passed (${result.curve}).".toByteArray(StandardCharsets.UTF_8),
+            Outcome.SUCCEEDED,
+            mapOf("curve" to result.curve, "keyBits" to result.bits.toString(), "publicChecked" to result.publicChecked.toString()),
+            listOf("These checks do not prove key strength, randomness, provenance or trust. A derived public key is not independent evidence.")
+        )
+    }
+
+    private fun dsaCheck(request: OperationRequest): OperationResult {
+        val result = DsaKeyConsistency.check(request.keyMaterial!!, request.cancellation)
+        return OperationResult(
+            "DSA private-key consistency checks passed (${result.bits} bits).".toByteArray(StandardCharsets.UTF_8),
+            Outcome.SUCCEEDED,
+            mapOf("keyBits" to result.bits.toString(), "publicChecked" to result.publicChecked.toString()),
+            listOf("DSA is legacy. These checks do not prove key strength, randomness, provenance or trust. A derived public key is not independent evidence.")
+        )
+    }
+
     private fun convert(request: OperationRequest): OperationResult {
         val target = request.parameters.choiceValue(TARGET_FORMAT)?.let { KeyFormat.valueOf(it) } ?: KeyFormat.JWK
         val publicOnly = request.parameters.boolValue(PUBLIC_ONLY) ?: false
         val params = jwkParameters(request)
-        val result = converter.export(request.keyMaterial!!, target, params, publicOnly)
+        val password = request.parameters.textValue(OUTPUT_PASSWORD)?.takeIf { it.isNotEmpty() }?.toCharArray()
+        val result = try {
+            converter.export(
+                request.keyMaterial!!, target, params, publicOnly,
+                password?.let { KeyEncryption(it, KeyEncryptionProfile.PBKDF2_SHA256) },
+                request.parameters.choiceValue(PRIVATE_FORMAT)?.let { PemBlockType.valueOf(it) } ?: PemBlockType.AUTO
+            )
+        } finally {
+            password?.fill('\u0000')
+        }
         return OperationResult(
             result.bytes,
             Outcome.SUCCEEDED,
-            mapOf("format" to result.format.name, "textual" to result.textual.toString())
+            mapOf("format" to result.format.name, "textual" to result.textual.toString()),
+            if (request.parameters.choiceValue(PRIVATE_FORMAT) == PemBlockType.DSA_TRADITIONAL.name)
+                listOf("DSA is legacy. Traditional PEM output contains an unencrypted private key.")
+            else emptyList()
         )
     }
 
@@ -174,6 +261,11 @@ class JwkProvider(private val converter: JwkConverter = JwkConverter()) : Operat
                 choices = TARGET_CHOICES
             ),
             ParameterDefinition(PUBLIC_ONLY, "Public only", ParameterKind.BOOLEAN, required = false),
+            ParameterDefinition(OUTPUT_PASSWORD, "Output private key password", ParameterKind.TEXT, required = false),
+            ParameterDefinition(
+                PRIVATE_FORMAT, "PEM private-key format", ParameterKind.CHOICE, required = false,
+                defaultValue = ParameterValue.Choice(PemBlockType.AUTO.name), choices = PRIVATE_FORMAT_CHOICES
+            ),
             ParameterDefinition(KID, "Key id (kid)", ParameterKind.TEXT, required = false),
             ParameterDefinition(USE, "Public key use (use)", ParameterKind.TEXT, required = false),
             ParameterDefinition(ALG, "Algorithm (alg)", ParameterKind.TEXT, required = false),
@@ -197,8 +289,13 @@ class JwkProvider(private val converter: JwkConverter = JwkConverter()) : Operat
     companion object {
         const val CONVERT = "jwk-convert"
         const val THUMBPRINT = "jwk-thumbprint"
+        const val RSA_CHECK = "rsa-key-check"
+        const val EC_CHECK = "ec-key-check"
+        const val DSA_CHECK = "dsa-key-check"
         const val LIST = "jwk-set-list"
         const val OPENSSH = "openssh-fingerprint"
+        const val OUTPUT_PASSWORD = "outputPassword"
+        const val PRIVATE_FORMAT = "privateFormat"
 
         private const val TARGET_FORMAT = "targetFormat"
         private const val PUBLIC_ONLY = "publicOnly"
@@ -214,5 +311,6 @@ class JwkProvider(private val converter: JwkConverter = JwkConverter()) : Operat
             KeyFormat.JWK.name,
             KeyFormat.JWK_SET.name
         )
+        private val PRIVATE_FORMAT_CHOICES = listOf(PemBlockType.AUTO.name, PemBlockType.PKCS1.name, PemBlockType.SEC1.name, PemBlockType.DSA_TRADITIONAL.name)
     }
 }

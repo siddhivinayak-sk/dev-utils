@@ -5,6 +5,7 @@ enum class KeyKind {
     SYMMETRIC,
     PASSWORD,
     RSA,
+    DSA,
     EC,
     EDWARDS,
     MONTGOMERY,

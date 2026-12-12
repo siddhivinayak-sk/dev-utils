@@ -53,6 +53,16 @@ class KeywordSearchTest {
         assertTrue("base64" in ids("encode"))
         assertTrue("crypto.symmetric" in ids("aes"))
         assertTrue("crypto.password-hash" in ids("argon2"))
+        assertTrue("text-suite" in ids("duplicate line detector"))
+        assertTrue("text-suite" in ids("text delimiter"))
+        assertTrue("xml-format" in ids("xsd generator"))
+        assertTrue("json-format" in ids("json schema generator"))
+        assertTrue("resx-translation" in ids("resource translation"))
+        assertTrue("image-compress" in ids("png compressor"))
+        assertTrue("escape" in ids("text to unicode"))
+        assertTrue("escape" in ids("unicode to text"))
+        assertTrue("crypto.keygen" in ids("csr generator"))
+        assertTrue("crypto.keygen" in ids("self-signed certificate"))
     }
 
     @Test

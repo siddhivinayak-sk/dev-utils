@@ -1,25 +1,57 @@
 package com.sk.cryptoutils.crypto.jose
 
 import com.sk.cryptoutils.crypto.key.EcKeySpec
+import com.sk.cryptoutils.crypto.key.DsaKeySpec
+import com.sk.cryptoutils.crypto.key.EdwardsAlgorithm
+import com.sk.cryptoutils.crypto.key.EdwardsKeySpec
+import com.sk.cryptoutils.crypto.key.KeyLoadHints
+import com.sk.cryptoutils.crypto.key.KeyLoader
+import com.sk.cryptoutils.crypto.key.KeySource
 import com.sk.cryptoutils.crypto.key.KeyGenerationSpec
 import com.sk.cryptoutils.crypto.key.KeyGenerator
 import com.sk.cryptoutils.crypto.key.RsaKeySpec
 import com.sk.cryptoutils.crypto.key.SymmetricAlgorithm
 import com.sk.cryptoutils.crypto.key.SymmetricKeySpec
 import com.sk.cryptoutils.crypto.spi.KeyMaterial
+import com.sk.cryptoutils.crypto.spi.KeyFormat
+import com.sk.cryptoutils.crypto.spi.SecretMaterial
+import com.sk.cryptoutils.crypto.spi.CancellationToken
 import com.sk.cryptoutils.crypto.spi.OperationDirection
 import com.sk.cryptoutils.crypto.spi.OperationRequest
 import com.sk.cryptoutils.crypto.spi.Outcome
 import com.sk.cryptoutils.crypto.spi.ParameterValue
 import com.sk.cryptoutils.crypto.spi.ParameterValues
 import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.Path
+import java.math.BigInteger
 import java.util.Base64
 import kotlin.test.assertContentEquals
+import kotlin.test.assertFailsWith
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import org.bouncycastle.asn1.pkcs.EncryptedPrivateKeyInfo
+import org.bouncycastle.asn1.pkcs.PBES2Parameters
+import org.bouncycastle.asn1.pkcs.PBKDF2Params
+import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers
+import org.bouncycastle.asn1.pkcs.PrivateKeyInfo
+import org.bouncycastle.asn1.pkcs.RSAPrivateKey
+import org.bouncycastle.asn1.ASN1EncodableVector
+import org.bouncycastle.asn1.ASN1Integer
+import org.bouncycastle.asn1.ASN1Sequence
+import org.bouncycastle.asn1.DERSequence
+import org.bouncycastle.asn1.DEROctetString
+import org.bouncycastle.asn1.x9.ECNamedCurveTable
+import org.bouncycastle.asn1.x509.AlgorithmIdentifier
+import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo
+import org.bouncycastle.asn1.x509.DSAParameter
+import org.bouncycastle.asn1.sec.ECPrivateKey as Asn1EcPrivateKey
+import org.bouncycastle.asn1.sec.SECObjectIdentifiers
+import java.util.concurrent.CancellationException
 
 class JoseProviderBranchTest {
 
@@ -60,6 +92,283 @@ class JoseProviderBranchTest {
         assertEquals(Outcome.SUCCEEDED, result.outcome)
         val text = String(result.output, StandardCharsets.UTF_8)
         assertTrue(text.contains("PUBLIC KEY"), text)
+    }
+
+    @Test
+    fun rsaConsistencyChecksPrivateParametersAndRejectsMismatches() {
+        val pair = rsaKey as KeyMaterial.Pair
+        val request = OperationRequest(JwkProvider.RSA_CHECK, OperationDirection.FORWARD, ParameterValues.EMPTY, pair, ByteArray(0))
+        val valid = jwkProvider.execute(request)
+        assertEquals(Outcome.SUCCEEDED, valid.outcome)
+        assertTrue(valid.warnings.any { it.contains("do not prove") })
+        assertEquals("2048", valid.details["keyBits"])
+        val info = PrivateKeyInfo.getInstance(pair.privateKey.bytes)
+        val original = RSAPrivateKey.getInstance(info.parsePrivateKey())
+        val brokenCrt = RSAPrivateKey(original.modulus, original.publicExponent, original.privateExponent,
+            original.prime1, original.prime2, original.exponent1 + BigInteger.ONE, original.exponent2, original.coefficient)
+        val badSecret = SecretMaterial(PrivateKeyInfo(info.privateKeyAlgorithm, brokenCrt).encoded, KeyFormat.DER)
+        val broken = jwkProvider.execute(request.copy(keyMaterial = KeyMaterial.Pair(pair.publicKey, badSecret)))
+        assertEquals(Outcome.FAILED, broken.outcome)
+        assertTrue(broken.details.getValue("error").contains("CRT"))
+        assertTrue(broken.output.isEmpty())
+        val composite = original.prime1.multiply(BigInteger.valueOf(3))
+        val brokenPrime = RSAPrivateKey(composite.multiply(original.prime2), original.publicExponent, original.privateExponent,
+            composite, original.prime2, original.exponent1, original.exponent2, original.coefficient)
+        val compositeSecret = SecretMaterial(PrivateKeyInfo(info.privateKeyAlgorithm, brokenPrime).encoded, KeyFormat.DER)
+        val badPrimeResult = jwkProvider.execute(request.copy(keyMaterial = KeyMaterial.PrivateOnly(compositeSecret)))
+        assertEquals(Outcome.FAILED, badPrimeResult.outcome)
+        assertTrue(badPrimeResult.details.getValue("error").contains("not probably prime"))
+        val oversized = RSAPrivateKey(BigInteger.ONE.shiftLeft(8192).add(BigInteger.ONE), original.publicExponent,
+            original.privateExponent, original.prime1, original.prime2, original.exponent1, original.exponent2, original.coefficient)
+        val oversizedSecret = SecretMaterial(PrivateKeyInfo(info.privateKeyAlgorithm, oversized).encoded, KeyFormat.DER)
+        assertEquals(Outcome.FAILED, jwkProvider.execute(request.copy(keyMaterial = KeyMaterial.PrivateOnly(oversizedSecret))).outcome)
+        val multiPrime = ASN1EncodableVector()
+        multiPrime.add(ASN1Integer(BigInteger.ONE))
+        val originalSequence = ASN1Sequence.getInstance(original.toASN1Primitive())
+        for (index in 1 until originalSequence.size()) multiPrime.add(originalSequence.getObjectAt(index))
+        multiPrime.add(DERSequence())
+        val multiPrimeSecret = SecretMaterial(PrivateKeyInfo(info.privateKeyAlgorithm, DERSequence(multiPrime)).encoded, KeyFormat.DER)
+        val unsupported = jwkProvider.execute(request.copy(keyMaterial = KeyMaterial.PrivateOnly(multiPrimeSecret)))
+        assertEquals(Outcome.FAILED, unsupported.outcome)
+        assertTrue(unsupported.details.getValue("error").contains("two-prime"))
+        val otherPublic = (KeyGenerator().generate(RsaKeySpec(2048)).keyMaterial as KeyMaterial.Pair).publicKey
+        val mismatch = jwkProvider.execute(request.copy(keyMaterial = KeyMaterial.Pair(otherPublic, pair.privateKey)))
+        assertEquals(Outcome.FAILED, mismatch.outcome)
+        assertTrue(mismatch.details.getValue("error").contains("do not match"))
+        assertEquals(Outcome.FAILED, jwkProvider.execute(request.copy(keyMaterial = KeyMaterial.PublicOnly(pair.publicKey))).outcome)
+        assertEquals(Outcome.FAILED, jwkProvider.execute(request.copy(keyMaterial = ecKey)).outcome)
+        assertEquals(Outcome.FAILED, jwkProvider.execute(request.copy(keyMaterial = KeyMaterial.PrivateOnly(
+            SecretMaterial(ByteArray(16385), KeyFormat.DER)))).outcome)
+        val cancelled = object : CancellationToken { override val cancelled = true }
+        assertFailsWith<CancellationException> { jwkProvider.execute(request.copy(cancellation = cancelled)) }
+    }
+
+    @Test
+    fun ecConsistencyChecksNamedCurvesAndRejectsMismatches() {
+        val generator = KeyGenerator()
+        val pairs = listOf("P-256", "P-384", "P-521", "secp256k1").map {
+            it to (generator.generate(EcKeySpec(it)).keyMaterial as KeyMaterial.Pair)
+        }
+        val base = OperationRequest(JwkProvider.EC_CHECK, OperationDirection.FORWARD, ParameterValues.EMPTY, pairs[0].second, ByteArray(0))
+        for ((name, pair) in pairs) {
+            val result = jwkProvider.execute(base.copy(keyMaterial = pair))
+            assertEquals(Outcome.SUCCEEDED, result.outcome, "$name: ${result.details}")
+            assertEquals(name, result.details["curve"])
+            assertEquals("true", result.details["publicChecked"])
+            assertTrue(result.warnings.any { it.contains("not independent evidence") })
+        }
+        val pair = pairs[0].second
+        val another = generator.generate(EcKeySpec("P-256")).keyMaterial as KeyMaterial.Pair
+        val mismatch = jwkProvider.execute(base.copy(keyMaterial = KeyMaterial.Pair(another.publicKey, pair.privateKey)))
+        assertEquals(Outcome.FAILED, mismatch.outcome)
+        assertTrue(mismatch.details.getValue("error").contains("do not match"))
+        val info = PrivateKeyInfo.getInstance(pair.privateKey.bytes)
+        val key = Asn1EcPrivateKey.getInstance(info.parsePrivateKey())
+        val scalarOnly = Asn1EcPrivateKey(key.privateKey, info.privateKeyAlgorithm.parameters, null)
+        val scalarSecret = SecretMaterial(PrivateKeyInfo(info.privateKeyAlgorithm, scalarOnly).encoded, KeyFormat.DER)
+        val scalarResult = jwkProvider.execute(base.copy(keyMaterial = KeyMaterial.PrivateOnly(scalarSecret)))
+        assertEquals(Outcome.SUCCEEDED, scalarResult.outcome)
+        assertEquals("false", scalarResult.details["publicChecked"])
+        val ownPoint = SubjectPublicKeyInfo.getInstance(pair.publicKey.encoded).publicKeyData.octets
+        val validOuter = SecretMaterial(PrivateKeyInfo(info.privateKeyAlgorithm, scalarOnly, null, ownPoint).encoded, KeyFormat.DER)
+        assertEquals("true", jwkProvider.execute(base.copy(keyMaterial = KeyMaterial.PrivateOnly(validOuter))).details["publicChecked"])
+        val anotherPoint = SubjectPublicKeyInfo.getInstance(another.publicKey.encoded).publicKeyData.octets
+        val badEmbedded = Asn1EcPrivateKey(key.privateKey, info.privateKeyAlgorithm.parameters, org.bouncycastle.asn1.DERBitString(anotherPoint))
+        val badEmbeddedSecret = SecretMaterial(PrivateKeyInfo(info.privateKeyAlgorithm, badEmbedded).encoded, KeyFormat.DER)
+        assertEquals(Outcome.FAILED, jwkProvider.execute(base.copy(keyMaterial = KeyMaterial.PrivateOnly(badEmbeddedSecret))).outcome)
+        val badOuterSecret = SecretMaterial(PrivateKeyInfo(info.privateKeyAlgorithm, key, null, anotherPoint).encoded, KeyFormat.DER)
+        assertEquals(Outcome.FAILED, jwkProvider.execute(base.copy(keyMaterial = KeyMaterial.PrivateOnly(badOuterSecret))).outcome)
+        val pem = "-----BEGIN PRIVATE KEY-----\n${java.util.Base64.getMimeEncoder(64, byteArrayOf(10)).encodeToString(badOuterSecret.bytes)}\n-----END PRIVATE KEY-----\n"
+        val loaded = KeyLoader().load(KeySource.Text(pem), com.sk.cryptoutils.crypto.key.KeyLoadHints(preservePrivateEncoding = true))
+        assertTrue(loaded.succeeded)
+        assertEquals(Outcome.FAILED, jwkProvider.execute(base.copy(keyMaterial = loaded.material)).outcome)
+        val publicPem = "-----BEGIN PUBLIC KEY-----\n${java.util.Base64.getMimeEncoder(64, byteArrayOf(10)).encodeToString(pair.publicKey.encoded)}\n-----END PUBLIC KEY-----\n"
+        val ambiguous = KeyLoader().load(KeySource.Text(pem + publicPem + publicPem),
+            com.sk.cryptoutils.crypto.key.KeyLoadHints(preservePrivateEncoding = true))
+        assertFalse(ambiguous.succeeded)
+        val wrongCurve = Asn1EcPrivateKey(key.privateKey, SECObjectIdentifiers.secp384r1, key.publicKey)
+        val mismatchParams = SecretMaterial(PrivateKeyInfo(info.privateKeyAlgorithm, wrongCurve).encoded, KeyFormat.DER)
+        assertEquals(Outcome.FAILED, jwkProvider.execute(base.copy(keyMaterial = KeyMaterial.PrivateOnly(mismatchParams))).outcome)
+        val zero = Asn1EcPrivateKey(DEROctetString(ByteArray(32)), info.privateKeyAlgorithm.parameters, key.publicKey)
+        val zeroSecret = SecretMaterial(PrivateKeyInfo(info.privateKeyAlgorithm, zero).encoded, KeyFormat.DER)
+        assertEquals(Outcome.FAILED, jwkProvider.execute(base.copy(keyMaterial = KeyMaterial.PrivateOnly(zeroSecret))).outcome)
+        val unsupported = generator.generate(EcKeySpec("brainpoolP256r1")).keyMaterial
+        assertEquals(Outcome.FAILED, jwkProvider.execute(base.copy(keyMaterial = unsupported)).outcome)
+        val explicit = AlgorithmIdentifier(info.privateKeyAlgorithm.algorithm, ECNamedCurveTable.getByOID(info.privateKeyAlgorithm.parameters as org.bouncycastle.asn1.ASN1ObjectIdentifier))
+        val explicitSecret = SecretMaterial(PrivateKeyInfo(explicit, key).encoded, KeyFormat.DER)
+        assertEquals(Outcome.FAILED, jwkProvider.execute(base.copy(keyMaterial = KeyMaterial.PrivateOnly(explicitSecret))).outcome)
+        assertEquals(Outcome.FAILED, jwkProvider.execute(base.copy(keyMaterial = KeyMaterial.PrivateOnly(SecretMaterial(ByteArray(16385), KeyFormat.DER)))).outcome)
+        assertEquals(Outcome.FAILED, jwkProvider.execute(base.copy(keyMaterial = KeyMaterial.PrivateOnly(SecretMaterial(byteArrayOf(0x30, 0), KeyFormat.DER)))).outcome)
+        assertEquals(Outcome.FAILED, jwkProvider.execute(base.copy(keyMaterial = KeyMaterial.Certificate(emptyList(), pair.privateKey))).outcome)
+        assertEquals(Outcome.FAILED, jwkProvider.execute(base.copy(keyMaterial = rsaKey)).outcome)
+        assertEquals(Outcome.FAILED, jwkProvider.execute(base.copy(keyMaterial = KeyMaterial.PublicOnly(pair.publicKey))).outcome)
+        val cancelled = object : CancellationToken { override val cancelled = true }
+        assertFailsWith<CancellationException> { jwkProvider.execute(base.copy(cancellation = cancelled)) }
+    }
+
+    @Test
+    fun dsaConsistencyChecksParametersAndAllSuppliedPublicKeys() {
+        val pair = KeyGenerator().generate(DsaKeySpec(2048)).keyMaterial as KeyMaterial.Pair
+        val request = OperationRequest(JwkProvider.DSA_CHECK, OperationDirection.FORWARD, ParameterValues.EMPTY, pair, ByteArray(0))
+        val valid = jwkProvider.execute(request)
+        assertEquals(Outcome.SUCCEEDED, valid.outcome, valid.details.toString())
+        assertEquals("true", valid.details["publicChecked"])
+        assertTrue(valid.warnings.any { it.contains("legacy") })
+        val info = PrivateKeyInfo.getInstance(pair.privateKey.bytes)
+        val params = DSAParameter.getInstance(info.privateKeyAlgorithm.parameters)
+        val x = ASN1Integer.getInstance(info.parsePrivateKey())
+        val y = ASN1Integer.getInstance(SubjectPublicKeyInfo.getInstance(pair.publicKey.encoded).parsePublicKey())
+        val scalarOnly = jwkProvider.execute(request.copy(keyMaterial = KeyMaterial.PrivateOnly(pair.privateKey)))
+        assertEquals(Outcome.SUCCEEDED, scalarOnly.outcome)
+        assertEquals("false", scalarOnly.details["publicChecked"])
+        val privatePem = "-----BEGIN PRIVATE KEY-----\n${java.util.Base64.getMimeEncoder(64, byteArrayOf(10)).encodeToString(pair.privateKey.bytes)}\n-----END PRIVATE KEY-----\n"
+        val preserved = KeyLoader().load(KeySource.Text(privatePem), KeyLoadHints(preservePrivateEncoding = true))
+        assertTrue(preserved.material is KeyMaterial.Pair)
+        assertTrue(KeyLoader().load(KeySource.Text(privatePem)).material is KeyMaterial.Pair)
+        val oversizedDomain = DSAParameter(params.p.shiftLeft(2048).add(BigInteger.ONE), params.q, params.g)
+        val oversized = PrivateKeyInfo(AlgorithmIdentifier(info.privateKeyAlgorithm.algorithm, oversizedDomain), x).encoded
+        val oversizedPem = "-----BEGIN PRIVATE KEY-----\n${java.util.Base64.getMimeEncoder(64, byteArrayOf(10)).encodeToString(oversized)}\n-----END PRIVATE KEY-----\n"
+        val oversizedLoaded = KeyLoader().load(KeySource.Text(oversizedPem), KeyLoadHints(preservePrivateEncoding = true))
+        assertTrue(oversizedLoaded.material is KeyMaterial.PrivateOnly)
+        assertEquals(Outcome.FAILED, jwkProvider.execute(request.copy(keyMaterial = oversizedLoaded.material)).outcome)
+        val wrongPublic = SubjectPublicKeyInfo(info.privateKeyAlgorithm, ASN1Integer(y.value + BigInteger.ONE)).encoded
+        val mismatch = KeyMaterial.Pair(pair.publicKey.copy(encoded = wrongPublic), pair.privateKey)
+        assertEquals(Outcome.FAILED, jwkProvider.execute(request.copy(keyMaterial = mismatch)).outcome)
+        val differentParams = DSAParameter(params.p, params.q, params.g.add(BigInteger.ONE))
+        val wrongDomain = SubjectPublicKeyInfo(AlgorithmIdentifier(info.privateKeyAlgorithm.algorithm, differentParams), y).encoded
+        assertEquals(Outcome.FAILED, jwkProvider.execute(request.copy(
+            keyMaterial = KeyMaterial.Pair(pair.publicKey.copy(encoded = wrongDomain), pair.privateKey)
+        )).outcome)
+        val badOuter = SecretMaterial(PrivateKeyInfo(info.privateKeyAlgorithm, x, null, ASN1Integer(y.value + BigInteger.ONE).encoded).encoded, KeyFormat.DER)
+        assertEquals(Outcome.FAILED, jwkProvider.execute(request.copy(keyMaterial = KeyMaterial.PrivateOnly(badOuter))).outcome)
+        val pem = "-----BEGIN PRIVATE KEY-----\n${java.util.Base64.getMimeEncoder(64, byteArrayOf(10)).encodeToString(badOuter.bytes)}\n-----END PRIVATE KEY-----\n"
+        val loaded = KeyLoader().load(KeySource.Text(pem), KeyLoadHints(preservePrivateEncoding = true))
+        assertTrue(loaded.succeeded)
+        assertEquals(Outcome.FAILED, jwkProvider.execute(request.copy(keyMaterial = loaded.material)).outcome)
+        val zero = SecretMaterial(PrivateKeyInfo(info.privateKeyAlgorithm, ASN1Integer(BigInteger.ZERO)).encoded, KeyFormat.DER)
+        val badGenerator = DSAParameter(params.p, params.q, BigInteger.ONE)
+        val badParams = SecretMaterial(PrivateKeyInfo(AlgorithmIdentifier(info.privateKeyAlgorithm.algorithm, badGenerator), x).encoded, KeyFormat.DER)
+        for (invalid in listOf(
+            KeyMaterial.PrivateOnly(zero), KeyMaterial.PrivateOnly(badParams),
+            KeyMaterial.PrivateOnly(SecretMaterial(ByteArray(16385), KeyFormat.DER)),
+            KeyMaterial.PrivateOnly(SecretMaterial(byteArrayOf(0x30, 0), KeyFormat.DER)),
+            KeyMaterial.PublicOnly(pair.publicKey), KeyMaterial.Certificate(emptyList(), pair.privateKey), rsaKey
+        )) assertEquals(Outcome.FAILED, jwkProvider.execute(request.copy(keyMaterial = invalid)).outcome)
+        val cancelled = object : CancellationToken { override val cancelled = true }
+        assertFailsWith<CancellationException> { jwkProvider.execute(request.copy(cancellation = cancelled)) }
+    }
+
+    @Test
+    fun jwkConvertExportsTraditionalPrivateKeysAndRejectsIncompatibleChoices() {
+        val loader = KeyLoader()
+        val dsa = KeyGenerator().generate(DsaKeySpec(2048)).keyMaterial as KeyMaterial.Pair
+        for ((key, format, label) in listOf(
+            Triple(rsaKey, "PKCS1", "RSA PRIVATE KEY"),
+            Triple(ecKey, "SEC1", "EC PRIVATE KEY"),
+            Triple(dsa, "DSA_TRADITIONAL", "DSA PRIVATE KEY")
+        )) {
+            val parameters = ParameterValues(mapOf(
+                "targetFormat" to ParameterValue.Choice("PEM"),
+                JwkProvider.PRIVATE_FORMAT to ParameterValue.Choice(format)
+            ))
+            val result = jwkProvider.execute(convertRequest(key, parameters))
+            assertEquals(Outcome.SUCCEEDED, result.outcome, format)
+            val pem = String(result.output, StandardCharsets.UTF_8)
+            assertTrue(pem.contains("-----BEGIN $label-----"), pem)
+            val loaded = loader.load(KeySource.Text(pem))
+            assertTrue(loaded.succeeded, "$format: ${loaded.attemptsOnFailure}")
+            assertContentEquals((key as KeyMaterial.Pair).publicKey.encoded, (loaded.material as KeyMaterial.Pair).publicKey.encoded)
+            if (format == "DSA_TRADITIONAL") assertTrue(result.warnings.any { it.contains("unencrypted") && it.contains("legacy") })
+        }
+        val invalid = listOf(
+            mapOf("targetFormat" to ParameterValue.Choice("DER"), JwkProvider.PRIVATE_FORMAT to ParameterValue.Choice("PKCS1")),
+            mapOf("targetFormat" to ParameterValue.Choice("PEM"), JwkProvider.PRIVATE_FORMAT to ParameterValue.Choice("PKCS1"),
+                "publicOnly" to ParameterValue.Bool(true)),
+            mapOf("targetFormat" to ParameterValue.Choice("PEM"), JwkProvider.PRIVATE_FORMAT to ParameterValue.Choice("PKCS1"),
+                JwkProvider.OUTPUT_PASSWORD to ParameterValue.Text("password")),
+            mapOf("targetFormat" to ParameterValue.Choice("DER"), JwkProvider.PRIVATE_FORMAT to ParameterValue.Choice("DSA_TRADITIONAL")),
+            mapOf("targetFormat" to ParameterValue.Choice("PEM"), JwkProvider.PRIVATE_FORMAT to ParameterValue.Choice("DSA_TRADITIONAL"),
+                JwkProvider.OUTPUT_PASSWORD to ParameterValue.Text("password")),
+            mapOf("targetFormat" to ParameterValue.Choice("PEM"), JwkProvider.PRIVATE_FORMAT to ParameterValue.Choice("UNKNOWN"))
+        )
+        invalid.forEach { values ->
+            val result = jwkProvider.execute(convertRequest(rsaKey, ParameterValues(values)))
+            assertEquals(Outcome.FAILED, result.outcome, values.toString())
+            assertTrue(result.output.isEmpty())
+        }
+        for (key in listOf(ecKey, KeyMaterial.PublicOnly((rsaKey as KeyMaterial.Pair).publicKey))) {
+            val result = jwkProvider.execute(convertRequest(key, ParameterValues(mapOf(
+                "targetFormat" to ParameterValue.Choice("PEM"),
+                JwkProvider.PRIVATE_FORMAT to ParameterValue.Choice("PKCS1")
+            ))))
+            assertEquals(Outcome.FAILED, result.outcome)
+            assertTrue(result.output.isEmpty())
+        }
+        val info = PrivateKeyInfo.getInstance(dsa.privateKey.bytes)
+        val publicInfo = SubjectPublicKeyInfo.getInstance(dsa.publicKey.encoded)
+        val wrongValue = ASN1Integer(ASN1Integer.getInstance(publicInfo.parsePublicKey()).value.add(BigInteger.ONE))
+        val wrongPublic = SubjectPublicKeyInfo(publicInfo.algorithm, wrongValue).encoded
+        val wrongOuter = PrivateKeyInfo(info.privateKeyAlgorithm, info.parsePrivateKey(), null, wrongValue.encoded).encoded
+        val dsaFormat = ParameterValues(mapOf("targetFormat" to ParameterValue.Choice("PEM"),
+            JwkProvider.PRIVATE_FORMAT to ParameterValue.Choice("DSA_TRADITIONAL")))
+        for (invalidKey in listOf(
+            KeyMaterial.Pair(dsa.publicKey.copy(encoded = wrongPublic), dsa.privateKey),
+            KeyMaterial.PrivateOnly(SecretMaterial(wrongOuter, KeyFormat.DER)),
+            ecKey, KeyMaterial.Certificate(emptyList(), dsa.privateKey)
+        )) {
+            val result = jwkProvider.execute(convertRequest(invalidKey, dsaFormat))
+            assertEquals(Outcome.FAILED, result.outcome)
+            assertTrue(result.output.isEmpty())
+        }
+    }
+
+    @Test
+    fun jwkConvertEncryptsPrivatePkcs8AndRejectsIncompatibleRequests(@TempDir temp: Path) {
+        val keys = listOf(rsaKey, ecKey, KeyGenerator().generate(EdwardsKeySpec(EdwardsAlgorithm.ED25519)).keyMaterial)
+        val loader = KeyLoader()
+        for ((index, key) in keys.withIndex()) {
+            for (format in listOf("PEM", "DER")) {
+                val parameters = ParameterValues(mapOf(
+                    "targetFormat" to ParameterValue.Choice(format),
+                    JwkProvider.OUTPUT_PASSWORD to ParameterValue.Text("test password")
+                ))
+                val result = jwkProvider.execute(convertRequest(key, parameters))
+                assertEquals(Outcome.SUCCEEDED, result.outcome, "$index $format")
+                if (format == "PEM") assertTrue(String(result.output, StandardCharsets.UTF_8).contains("ENCRYPTED PRIVATE KEY"))
+                if (format == "DER") {
+                    val encrypted = EncryptedPrivateKeyInfo.getInstance(result.output)
+                    val pbes2 = PBES2Parameters.getInstance(encrypted.encryptionAlgorithm.parameters)
+                    val pbkdf = PBKDF2Params.getInstance(pbes2.keyDerivationFunc.parameters)
+                    assertEquals(BigInteger.valueOf(600_000), pbkdf.iterationCount)
+                    assertEquals(PKCSObjectIdentifiers.id_hmacWithSHA256, pbkdf.prf.algorithm)
+                    assertTrue(pbkdf.salt.size >= 16)
+                }
+                val path = temp.resolve("$index-$format")
+                Files.write(path, result.output)
+                val loaded = loader.load(KeySource.File(path), KeyLoadHints(password = "test password".toCharArray()))
+                val expected = key as KeyMaterial.Pair
+                assertTrue(loaded.succeeded, "$index $format")
+                val actual = loaded.material as KeyMaterial.Pair
+                assertContentEquals(expected.privateKey.bytes, actual.privateKey.bytes)
+                assertFalse(loader.load(KeySource.File(path), KeyLoadHints(password = "wrong".toCharArray())).succeeded)
+            }
+        }
+        val invalid = listOf(
+            convertRequest(rsaKey, ParameterValues(mapOf("targetFormat" to ParameterValue.Choice("JWK"),
+                JwkProvider.OUTPUT_PASSWORD to ParameterValue.Text("x")))),
+            convertRequest(rsaKey, ParameterValues(mapOf("targetFormat" to ParameterValue.Choice("PEM"),
+                "publicOnly" to ParameterValue.Bool(true), JwkProvider.OUTPUT_PASSWORD to ParameterValue.Text("x")))),
+            convertRequest(hmacKey, ParameterValues(mapOf("targetFormat" to ParameterValue.Choice("PEM"),
+                JwkProvider.OUTPUT_PASSWORD to ParameterValue.Text("x")))),
+            convertRequest(KeyMaterial.PublicOnly((rsaKey as KeyMaterial.Pair).publicKey), ParameterValues(mapOf(
+                "targetFormat" to ParameterValue.Choice("DER"), JwkProvider.OUTPUT_PASSWORD to ParameterValue.Text("x"))))
+        )
+        invalid.forEach { request ->
+            val result = jwkProvider.execute(request)
+            assertEquals(Outcome.FAILED, result.outcome)
+            assertTrue(result.output.isEmpty())
+            assertNotNull(result.details[JwkProvider.OUTPUT_PASSWORD])
+        }
     }
 
     @Test

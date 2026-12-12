@@ -59,7 +59,7 @@ To import, choose **Import Presets...** and select a bundle file. A preview list
 
 Auto-run runs the utility 400 ms after your last change to the input or options, so you do not need to click Run.
 
-- It is on by default for quick text utilities: encoders and decoders such as [Base64 Encoder/Decoder](devutils:open/base64), formatters and validators such as [JSON Formatter and Validator](devutils:open/json-format), converters such as [JSON to YAML Converter](devutils:open/json-yaml), plus [Regex Tester](devutils:open/regex), [Text Compare](devutils:open/text-compare), [Magic Decoder](devutils:open/magic-decoder), and Unix Timestamp Converter. [JWT Builder and Decoder](devutils:open/jwt) auto-runs only in Decode mode.
+- It is on by default for quick text utilities: encoders and decoders such as [Base64 Encoder/Decoder](devutils:open/base64), formatters and validators such as [JSON Formatter and Validator](devutils:open/json-format), converters such as [JSON, YAML, TOML and XML Converter](devutils:open/json-yaml), plus [Regex Tester](devutils:open/regex), [Text Compare](devutils:open/text-compare), [Magic Decoder](devutils:open/magic-decoder), and Unix Timestamp Converter. [JWT Builder and Decoder](devutils:open/jwt) auto-runs only in Decode mode.
 - It is off for generators, image tools, and crypto tools. Click **Run** for those.
 - Turn it on or off for a tab with the **Auto-run** toggle in the toolbar or **Tools > Auto-run**. Errors found during auto-run appear only in the notice strip above the output. They are not added to History.
 
@@ -93,6 +93,6 @@ The Master_Password is an optional password that encrypts the secrets stored in 
 ## Getting help
 
 - Click the `?` button at the right end of the toolbar, or press F1, to open the help page of the current utility beside the tab. Click `?` or press F1 again to close it. The panel has a search box that searches all help pages.
-- The **Help** menu has Help for Current Utility (F1), Getting Started (this page), Keyboard Shortcuts, Open Log Folder, and About Dev Utils.
+- The **Help** menu has Help for Current Utility (F1), Getting Started (this page), Keyboard Shortcuts, Open Log Folder, Check for Updates, About Your Device, and About Dev Utils. About Your Device shows information available to the Java runtime; values can reflect container limits. Update checks use the public GitHub release API. Automatic checks run in the background and can be suppressed permanently in the update popup; manual checks remain available. The release page opens in your browser and installation remains your choice.
 - Each help page ends with related utilities and runnable examples. For a first try, load [a Base64 example](devutils:example/base64/encode-text), [a JSON example](devutils:example/json-format/pretty-print), or [a JWT example](devutils:example/jwt/decode-token).
 - Other places to start: [Hash Generator](devutils:open/hash-generator), [Key Generator](devutils:open/crypto.keygen), and [Symmetric Encryption](devutils:open/crypto.symmetric).

@@ -1,5 +1,8 @@
 package com.sk.devutils.util.spi
 
+import java.time.Instant
+import java.time.ZoneId
+
 sealed interface PreviewModel {
 
     data class Image(
@@ -38,6 +41,12 @@ sealed interface PreviewModel {
     data class HtmlDocument(val html: String) : PreviewModel
 
     data class KeyValueTable(val rows: List<Pair<String, String>>) : PreviewModel
+
+    data class TimeZoneTimeline(
+        val instant: Instant,
+        val zones: List<ZoneId>,
+        val rows: List<Pair<String, String>>
+    ) : PreviewModel
 
     data class Table(val headers: List<String>, val rows: List<List<String>>) : PreviewModel {
         init {

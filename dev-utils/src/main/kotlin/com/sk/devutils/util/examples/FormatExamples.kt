@@ -35,6 +35,8 @@ internal object FormatExamples {
                 STORE_JSON,
                 options = mapOf("mode" to "JSONPATH", "jsonPath" to "$.store.book[*].title")
             )
+            add("generate-paths", STORE_JSON, options = mapOf("mode" to "GENERATE_PATHS"))
+            add("generate-schema", STORE_JSON, options = mapOf("mode" to "GENERATE_SCHEMA"))
             add(
                 "validate-against-schema",
                 "{\"name\":\"Ada\",\"age\":36}",
@@ -46,6 +48,9 @@ internal object FormatExamples {
         examplesOf("xml-format") {
             add("format-orders", ORDERS_XML, options = mapOf("mode" to "FORMAT", "indentStyle" to "SPACES", "indentWidth" to "2"))
             add("minify-orders", "<orders>\n  <order id=\"1\">\n    <item>Pen</item>\n  </order>\n</orders>", options = mapOf("mode" to "MINIFY"))
+            add("xpath-orders", ORDERS_XML, options = mapOf("mode" to "XPATH", "xpath" to "//order/item", "xpathResult" to "NODES"))
+            add("element-paths", ORDERS_XML, options = mapOf("mode" to "PATHS"))
+            add("generate-xsd", ORDERS_XML, options = mapOf("mode" to "XSD"))
         },
         examplesOf("sql-format") {
             add(
@@ -66,6 +71,17 @@ internal object FormatExamples {
                 "service: api\nreplicas: 3\nports:\n  - 80\n  - 443\nenv:\n  MODE: prod\n",
                 options = mapOf("direction" to "YAML_TO_JSON", "jsonIndent" to "2")
             )
+            add(
+                "json-to-toml",
+                "{\"service\":\"api\",\"ports\":[80,443],\"settings\":{\"enabled\":true}}",
+                options = mapOf("direction" to "JSON_TO_TOML")
+            )
+            add(
+                "toml-to-yaml",
+                "service = \"api\"\nports = [80, 443]\n[settings]\nenabled = true\n",
+                options = mapOf("direction" to "TOML_TO_YAML")
+            )
+            add("json-to-xml", "{\"service\":\"api\",\"ports\":[80,443]}", options = mapOf("direction" to "JSON_TO_XML"))
         },
         examplesOf("yaml-validate") {
             add(

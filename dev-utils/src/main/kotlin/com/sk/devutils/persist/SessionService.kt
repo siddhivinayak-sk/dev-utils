@@ -29,6 +29,31 @@ class SessionService(
 
     val inMemory: Boolean get() = database == null
 
+    fun preference(key: String): String? = synchronized(lock) {
+        require(key.isNotBlank())
+        if (database == null) return@synchronized null
+        ensureSchema()
+        connection.prepareStatement("SELECT preference_value FROM application_preference WHERE preference_key = ?").use { statement ->
+            statement.setString(1, key)
+            statement.executeQuery().use { rows -> if (rows.next()) rows.getString(1) else null }
+        }
+    }
+
+    fun savePreference(key: String, value: String): Boolean = synchronized(lock) {
+        require(key.isNotBlank())
+        if (database == null) return@synchronized false
+        ensureSchema()
+        connection.prepareStatement(
+            "INSERT INTO application_preference (preference_key, preference_value) VALUES (?, ?) " +
+                "ON CONFLICT (preference_key) DO UPDATE SET preference_value = excluded.preference_value"
+        ).use { statement ->
+            statement.setString(1, key)
+            statement.setString(2, value)
+            statement.executeUpdate()
+        }
+        true
+    }
+
     fun load(): SessionRestore =
         synchronized(lock) {
             if (database == null) return@synchronized loadFromMemory()

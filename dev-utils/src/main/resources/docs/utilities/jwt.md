@@ -16,6 +16,8 @@ Use it to read a token from a log or a request, to check that a token was signed
 ## Inputs
 In Decode and Verify modes, a JWT of three Base64URL segments separated by dots: `header.payload.signature`. Surrounding whitespace is ignored. In Build mode, a JSON object with the claims, for example `{"sub":"1234567890","name":"John Doe"}`.
 
+In an input or output editor containing a complete JSON object, hover over a top-level numeric `iat`, `nbf` or `exp` value to see its UTC time. This does not validate the token. Hover is unavailable for compact tokens, reports, duplicate JSON keys, documents over 65,536 UTF-16 code units, numeric tokens over 128 characters and values outside the supported time range.
+
 ## Options
 ### Mode
 Values: Decode, Verify, Build. Default: Decode. Shown: always.

@@ -1,6 +1,7 @@
 package com.sk.devutils.util.crypto
 
 import com.sk.cryptoutils.crypto.key.EcKeySpec
+import com.sk.cryptoutils.crypto.key.DsaKeySpec
 import com.sk.cryptoutils.crypto.key.KeyLoadHints
 import com.sk.cryptoutils.crypto.key.KeyLoadResult
 import com.sk.cryptoutils.crypto.key.KeyLoader
@@ -29,6 +30,22 @@ import java.nio.file.Path
 import java.util.Base64
 import java.util.HexFormat
 import java.util.Locale
+import java.io.ByteArrayInputStream
+import java.io.StringReader
+import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
+import java.security.interfaces.DSAPublicKey
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
+import java.util.concurrent.CancellationException
+import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo
+import org.bouncycastle.asn1.x509.DSAParameter
+import org.bouncycastle.openssl.PEMParser
+import org.bouncycastle.openssl.jcajce.JcaPEMKeyConverter
+import org.bouncycastle.operator.jcajce.JcaContentVerifierProviderBuilder
+import org.bouncycastle.pkcs.PKCS10CertificationRequest
+import org.bouncycastle.util.io.pem.PemReader
 import org.junit.jupiter.api.io.TempDir
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -65,8 +82,55 @@ class KeyGeneratorToolTest {
         assertEquals(EcKeySpec("P-384"), KeyGeneratorTool.specOf("EC_P384"))
         assertEquals(PostQuantumKeySpec(PostQuantumFamily.ML_KEM, "ML-KEM-768"), KeyGeneratorTool.specOf("ML_KEM_768"))
         assertEquals(PostQuantumKeySpec(PostQuantumFamily.ML_DSA, "ML-DSA-65"), KeyGeneratorTool.specOf("ML_DSA_65"))
-        assertEquals(17, KeyType.entries.size)
+        assertEquals(DsaKeySpec(2048), KeyGeneratorTool.specOf("DSA_2048"))
+        assertEquals(18, KeyType.entries.size)
         assertFailsWith<IllegalArgumentException> { KeyGeneratorTool.specOf("RSA_1024") }
+    }
+
+    @Test
+    fun dsaGenerationWarnsAndRejectsUnsupportedOutputs() {
+        val options = mapOf(
+            KeyGeneratorTool.OPTION_KEY_TYPE to KeyType.DSA_2048.name,
+            KeyGeneratorTool.OPTION_PRIVATE_KEY_PASSWORD to "test password"
+        )
+        val result = run(options)
+        assertTrue(result.warnings.any { it.contains("legacy") })
+        val blocks = text(result).trim().split(KeyGeneratorTool.BLOCK_SEPARATOR)
+        assertTrue(blocks.first().startsWith("-----BEGIN ENCRYPTED PRIVATE KEY-----"))
+        val loaded = loader.load(KeySource.Text(blocks.first()), KeyLoadHints(password = "test password".toCharArray()))
+        assertTrue(loaded.succeeded)
+        assertEquals(result.details[KeyGeneratorTool.DETAIL_PUBLIC_FINGERPRINT], loaded.description?.publicFingerprintSha256)
+        val jwk = options + (KeyGeneratorTool.OPTION_FORMAT to AsymmetricFormat.JWK.name)
+        assertTrue(tool.validate(request(jwk)).isNotEmpty())
+        val csr = options + mapOf(
+            KeyGeneratorTool.OPTION_DOCUMENT to KeyGeneratorTool.Document.CSR.name,
+            KeyGeneratorTool.OPTION_SUBJECT to "CN=example.test"
+        )
+        assertTrue(tool.validate(request(csr)).isEmpty())
+        assertEquals(KeyGeneratorTool.OPTION_DOCUMENT,
+            tool.validate(request(csr + (KeyGeneratorTool.OPTION_FORMAT to AsymmetricFormat.DER_BASE64.name))).single().optionKey)
+    }
+
+    @Test
+    fun dsaParameterExportMatchesTheGeneratedPublicKey() {
+        val options = mapOf(
+            KeyGeneratorTool.OPTION_KEY_TYPE to KeyType.DSA_2048.name,
+            KeyGeneratorTool.OPTION_DSA_PARAMETERS to "true"
+        )
+        val result = run(options)
+        val blocks = text(result).trim().split(KeyGeneratorTool.BLOCK_SEPARATOR)
+        assertEquals(3, blocks.size)
+        val publicInfo = PEMParser(StringReader(blocks[1])).use { it.readObject() as SubjectPublicKeyInfo }
+        val publicKey = JcaPEMKeyConverter().getPublicKey(publicInfo) as DSAPublicKey
+        val pem = PemReader(StringReader(blocks[2])).use { it.readPemObject() }
+        assertEquals("DSA PARAMETERS", pem.type)
+        val parameters = DSAParameter.getInstance(pem.content)
+        assertEquals(publicKey.params.p, parameters.p)
+        assertEquals(publicKey.params.q, parameters.q)
+        assertEquals(publicKey.params.g, parameters.g)
+        assertTrue(result.warnings.any { it.contains("private key") })
+        assertEquals(KeyGeneratorTool.OPTION_DSA_PARAMETERS,
+            tool.validate(request(options + (KeyGeneratorTool.OPTION_DSA_PARAMETERS to "invalid"))).single().optionKey)
     }
 
     @Test
@@ -252,19 +316,89 @@ class KeyGeneratorToolTest {
     }
 
     @Test
+    fun createsMatchingSignedRequestsAndCertificatesForSigningKeys() {
+        val now = Instant.parse("2025-01-02T03:04:05Z")
+        val fixedTool = KeyGeneratorTool(clock = Clock.fixed(now, ZoneOffset.UTC))
+        for (type in listOf(KeyType.RSA_2048, KeyType.DSA_2048, KeyType.EC_P256, KeyType.ED25519, KeyType.ED448)) {
+            for (document in listOf("CSR", "SELF_SIGNED")) {
+                val options = mapOf(
+                    KeyGeneratorTool.OPTION_KEY_TYPE to type.name,
+                    KeyGeneratorTool.OPTION_DOCUMENT to document,
+                    KeyGeneratorTool.OPTION_SUBJECT to "CN=example.test,O=Example",
+                    KeyGeneratorTool.OPTION_VALIDITY_DAYS to "30",
+                    KeyGeneratorTool.OPTION_PRIVATE_KEY_PASSWORD to "correct horse"
+                )
+                val result = fixedTool.run(request(options))
+                val blocks = text(result).trim().split(KeyGeneratorTool.BLOCK_SEPARATOR)
+                assertEquals(3, blocks.size)
+                assertTrue(blocks[0].startsWith("-----BEGIN ENCRYPTED PRIVATE KEY-----"))
+                val publicInfo = PEMParser(StringReader(blocks[1])).use { it.readObject() as SubjectPublicKeyInfo }
+                val publicKey = JcaPEMKeyConverter().getPublicKey(publicInfo)
+                if (document == "CSR") {
+                    val csr = PEMParser(StringReader(blocks[2])).use { it.readObject() as PKCS10CertificationRequest }
+                    assertTrue(csr.isSignatureValid(JcaContentVerifierProviderBuilder().build(publicKey)))
+                    assertEquals(publicInfo, csr.subjectPublicKeyInfo)
+                    assertTrue(csr.subject.toString().contains("CN=example.test"))
+                } else {
+                    val certificate = CertificateFactory.getInstance("X.509")
+                        .generateCertificate(ByteArrayInputStream(blocks[2].toByteArray())) as X509Certificate
+                    certificate.verify(publicKey)
+                    assertTrue(certificate.publicKey.encoded.contentEquals(publicKey.encoded))
+                    assertEquals(certificate.subjectX500Principal, certificate.issuerX500Principal)
+                    assertEquals(now, certificate.notBefore.toInstant())
+                    assertEquals(now.plusSeconds(30 * 86400L), certificate.notAfter.toInstant())
+                }
+                assertTrue(result.warnings.any { it.contains("private key") })
+                if (type == KeyType.DSA_2048) assertTrue(result.warnings.any { it.contains("legacy") })
+            }
+        }
+    }
+
+    @Test
+    fun rejectsInvalidCertificateGenerationOptionsAndHonorsCancellation() {
+        val base = mapOf(
+            KeyGeneratorTool.OPTION_KEY_TYPE to "ED25519",
+            KeyGeneratorTool.OPTION_DOCUMENT to "SELF_SIGNED",
+            KeyGeneratorTool.OPTION_SUBJECT to "CN=example.test"
+        )
+        for (options in listOf(
+            base + (KeyGeneratorTool.OPTION_KEY_TYPE to "X25519"),
+            base + (KeyGeneratorTool.OPTION_KEY_TYPE to "AES_256"),
+            base + (KeyGeneratorTool.OPTION_FORMAT to "JWK")
+        )) assertEquals(KeyGeneratorTool.OPTION_DOCUMENT, tool.validate(request(options)).single().optionKey)
+        for (subject in listOf("", "not-a-name", "CN=", "CN=bad\nname")) {
+            assertEquals(KeyGeneratorTool.OPTION_SUBJECT,
+                tool.validate(request(base + (KeyGeneratorTool.OPTION_SUBJECT to subject))).single().optionKey)
+        }
+        for (days in listOf("0", "36501", "oops")) {
+            assertEquals(KeyGeneratorTool.OPTION_VALIDITY_DAYS,
+                tool.validate(request(base + (KeyGeneratorTool.OPTION_VALIDITY_DAYS to days))).single().optionKey)
+        }
+        val cancelled = object : CancellationToken { override val cancelled = true }
+        assertFailsWith<CancellationException> { tool.run(request(base).copy(cancellation = cancelled)) }
+    }
+
+    @Test
     fun visibilityFollowsTheKeyTypeAndFormat() {
         val type = KeyGeneratorTool.OPTION_KEY_TYPE
         val format = KeyGeneratorTool.OPTION_FORMAT
         val symmetricFormat = KeyGeneratorTool.OPTION_SYMMETRIC_FORMAT
         val password = KeyGeneratorTool.OPTION_PRIVATE_KEY_PASSWORD
         val kid = KeyGeneratorTool.OPTION_KID
-        assertEquals(setOf(type, symmetricFormat), visible())
-        assertEquals(setOf(type, symmetricFormat), visible(format to "JWK"))
-        assertEquals(setOf(type, symmetricFormat, kid), visible(symmetricFormat to "JWK"))
-        assertEquals(setOf(type, format, password), visible(type to "RSA_2048"))
-        assertEquals(setOf(type, format, password), visible(type to "ML_DSA_65", symmetricFormat to "JWK"))
-        assertEquals(setOf(type, format, kid), visible(type to "ED25519", format to "JWK"))
-        assertEquals(setOf(type, format), visible(type to "X448", format to "DER_BASE64"))
+        val document = KeyGeneratorTool.OPTION_DOCUMENT
+        assertEquals(setOf(type, symmetricFormat, document), visible())
+        assertEquals(setOf(type, symmetricFormat, document), visible(format to "JWK"))
+        assertEquals(setOf(type, symmetricFormat, kid, document), visible(symmetricFormat to "JWK"))
+        assertEquals(setOf(type, format, password, document), visible(type to "RSA_2048"))
+        assertEquals(setOf(type, format, password, document, KeyGeneratorTool.OPTION_DSA_PARAMETERS), visible(type to "DSA_2048"))
+        assertEquals(setOf(type, format, document), visible(type to "DSA_2048", format to "DER_BASE64"))
+        assertEquals(setOf(type, format, password, document), visible(type to "ML_DSA_65", symmetricFormat to "JWK"))
+        assertEquals(setOf(type, format, kid, document), visible(type to "ED25519", format to "JWK"))
+        assertEquals(setOf(type, format, document), visible(type to "X448", format to "DER_BASE64"))
+        assertEquals(setOf(type, format, password, document, KeyGeneratorTool.OPTION_SUBJECT),
+            visible(type to "ED25519", document to "CSR"))
+        assertEquals(setOf(type, format, password, document, KeyGeneratorTool.OPTION_SUBJECT, KeyGeneratorTool.OPTION_VALIDITY_DAYS),
+            visible(type to "ED25519", document to "SELF_SIGNED"))
     }
 
     @Test

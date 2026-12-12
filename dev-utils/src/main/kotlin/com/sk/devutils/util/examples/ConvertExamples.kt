@@ -30,6 +30,11 @@ internal object ConvertExamples {
                     options = mapOf("quality" to "60", "stripMetadata" to "true", "keepOriginal" to "true"),
                     binaryInput = ExampleImages.jpeg()
                 )
+                add(
+                    "compress-png",
+                    options = mapOf("stripMetadata" to "false", "keepOriginal" to "true"),
+                    binaryInput = ExampleImages.png()
+                )
             },
             examplesOf("timestamp") {
                 add(

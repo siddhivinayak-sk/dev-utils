@@ -50,6 +50,7 @@ import com.sk.devutils.ui.preset.UnlockPrompt
 import com.sk.devutils.ui.preset.UnlockPrompts
 import com.sk.devutils.ui.settings.AboutDialog
 import com.sk.devutils.ui.settings.AppearanceService
+import com.sk.devutils.ui.settings.DeviceInfoDialog
 import com.sk.devutils.ui.settings.KeyboardShortcutScheme
 import com.sk.devutils.ui.settings.McpStatusText
 import com.sk.devutils.ui.settings.SettingsArea
@@ -130,6 +131,7 @@ class ShellWindow(
 ) : JFrame(Messages.text("shell.title")) {
 
     private val registry = services.registry
+    private val updates = ReleaseUpdateController(this, services.sessionService)
     private val tabManager = services.tabManager
     private val scheme = services.shortcutScheme
     private val releasedKeys = RELEASED_ACTIONS.mapNotNull(scheme::keyStroke)
@@ -281,6 +283,7 @@ class ShellWindow(
         restoreWindowState()
         isVisible = true
         focusActiveInput()
+        updates.check(manual = false)
     }
 
     fun showNotice(notice: ErrorNotice) = noticePanel.showNotice(notice)
@@ -545,6 +548,8 @@ class ShellWindow(
         define(ShellActionIds.GETTING_STARTED) { HelpDialog.show(this, helpSupport) }
         define(ShellActionIds.SHORTCUTS) { showShortcuts() }
         define(ShellActionIds.OPEN_LOG_FOLDER) { openLogFolder() }
+        define(ShellActionIds.CHECK_UPDATES) { updates.check(manual = true) }
+        define(ShellActionIds.ABOUT_DEVICE) { DeviceInfoDialog.show(this) }
         define(ShellActionIds.ABOUT) { AboutDialog.show(this) }
         if (services.mcpController != null) {
             define(ShellActionIds.MCP_START) { startMcp() }

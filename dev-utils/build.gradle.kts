@@ -15,6 +15,9 @@ val cronUtilsVersion = providers.gradleProperty("cronUtilsVersion").get()
 val sqlFormatterVersion = providers.gradleProperty("sqlFormatterVersion").get()
 val jsonSchemaValidatorVersion = providers.gradleProperty("jsonSchemaValidatorVersion").get()
 val jsonPathVersion = providers.gradleProperty("jsonPathVersion").get()
+val jacksonVersion = providers.gradleProperty("jacksonVersion").get()
+val zxingVersion = providers.gradleProperty("zxingVersion").get()
+val tikaVersion = providers.gradleProperty("tikaVersion").get()
 val webpImageioVersion = providers.gradleProperty("webpImageioVersion").get()
 val twelveMonkeysVersion = providers.gradleProperty("twelveMonkeysVersion").get()
 val pdfboxVersion = providers.gradleProperty("pdfboxVersion").get()
@@ -41,6 +44,9 @@ dependencies {
     implementation("com.github.vertical-blank:sql-formatter:$sqlFormatterVersion")
     implementation("com.networknt:json-schema-validator:$jsonSchemaValidatorVersion")
     implementation("com.jayway.jsonpath:json-path:$jsonPathVersion")
+    implementation("tools.jackson.dataformat:jackson-dataformat-toml:$jacksonVersion")
+    implementation("com.google.zxing:core:$zxingVersion")
+    implementation("org.apache.tika:tika-core:$tikaVersion")
     implementation("com.github.usefulness:webp-imageio:$webpImageioVersion")
     implementation("com.twelvemonkeys.imageio:imageio-tiff:$twelveMonkeysVersion")
     implementation("com.twelvemonkeys.imageio:imageio-bmp:$twelveMonkeysVersion")
@@ -147,7 +153,7 @@ tasks.register<Test>("shadedJarLaunchTest") {
 val newLibraryPrefixes = listOf(
     "org.apache.pdfbox:", "io.github.openhtmltopdf:", "org.verapdf:", "net.sf.saxon:", "org.mozilla:rhino",
     "com.sun.xml.bind:", "javax.xml.bind:", "javax.activation:", "org.xmlresolver:", "com.github.jai-imageio:",
-    "com.github.jbig2dec:", "org.jbig2", "org.apache.commons:commons-logging", "org.brotli:"
+    "com.github.jbig2dec:", "org.jbig2", "org.apache.commons:commons-logging", "org.brotli:", "com.google.zxing:"
 )
 val runtimeArtifactEntries: Provider<List<String>> = configurations.named("runtimeClasspath").flatMap { configuration ->
     configuration.incoming.artifacts.resolvedArtifacts.map { artifacts ->

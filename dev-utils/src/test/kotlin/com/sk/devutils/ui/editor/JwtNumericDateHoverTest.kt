@@ -1,0 +1,80 @@
+package com.sk.devutils.ui.editor
+
+import java.awt.event.MouseEvent
+import javax.swing.SwingUtilities
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class JwtNumericDateHoverTest {
+    @Test
+    fun `identifies only top-level numeric claims and invalidates on edits`() {
+        SwingUtilities.invokeAndWait {
+            val area = PlaceholderTextArea(5, 50)
+            val hover = JwtNumericDateHover(area)
+            try {
+                area.text = """{"sub":"alice","exp":-0.1,"iat":1.5,"nbf":0,"other":3,"nested":{"exp":7}}"""
+                assertEquals("JWT exp (UTC): 1969-12-31T23:59:59.900Z", hover.tooltipAt(area.text.indexOf("-0.1")))
+                assertEquals("JWT iat (UTC): 1970-01-01T00:00:01.500Z", hover.tooltipAt(area.text.indexOf("1.5") + 2))
+                assertEquals("JWT nbf (UTC): 1970-01-01T00:00:00Z", hover.tooltipAt(area.text.indexOf(":0") + 1))
+                assertNull(hover.tooltipAt(area.text.indexOf("other")))
+                assertNull(hover.tooltipAt(area.text.lastIndexOf('7')))
+                area.text = """{"exp":2}"""
+                assertEquals("JWT exp (UTC): 1970-01-01T00:00:02Z", hover.tooltipAt(area.text.indexOf('2')))
+                area.text = "{\"emoji\":\"\uD83D\uDE00\",\"nbf\":1e+1}"
+                assertEquals("JWT nbf (UTC): 1970-01-01T00:00:10Z", hover.tooltipAt(area.text.indexOf("1e+1") + 2))
+            } finally {
+                hover.close()
+            }
+        }
+    }
+
+    @Test
+    fun `does not interpret malformed ambiguous oversized or nonnumeric claims`() {
+        SwingUtilities.invokeAndWait {
+            val area = PlaceholderTextArea(5, 50)
+            val hover = JwtNumericDateHover(area)
+            try {
+                for (text in listOf(
+                    """{"exp":"123"}""", """{"exp":123""", """{"exp":1,"exp":2}""",
+                    """{"exp":1} {"exp":2}""", """[{"exp":1}]""", """{"exp":1e2147483647}""",
+                    """{"exp":${"1".repeat(129)}}""", """{"exp":1,"padding":"${"x".repeat(65_536)}"}"""
+                )) {
+                    area.text = text
+                    assertNull(hover.tooltipAt(text.indexOf('1').coerceAtLeast(0)), text.take(100))
+                }
+            } finally {
+                hover.close()
+            }
+        }
+    }
+
+    @Test
+    fun `dispatches real mouse hover only inside a numeric character`() {
+        SwingUtilities.invokeAndWait {
+            val area = PlaceholderTextArea(5, 50)
+            val hover = JwtNumericDateHover(area)
+            try {
+                area.setSize(600, 150)
+                area.text = """{"exp":123}"""
+                val offset = area.text.indexOf('2')
+                val start = area.modelToView2D(offset)
+                val end = area.modelToView2D(offset + 1)
+                val event = MouseEvent(area, MouseEvent.MOUSE_MOVED, 0, 0,
+                    ((start.x + end.x) / 2).toInt(), (start.y + start.height / 2).toInt(), 0, false)
+                assertEquals("JWT exp (UTC): 1970-01-01T00:02:03Z", area.getToolTipText(event))
+                val unrelated = area.modelToView2D(0)
+                val otherEvent = MouseEvent(area, MouseEvent.MOUSE_MOVED, 0, 0,
+                    unrelated.x.toInt(), (unrelated.y + unrelated.height / 2).toInt(), 0, false)
+                assertNull(area.getToolTipText(otherEvent))
+                val afterLine = MouseEvent(area, MouseEvent.MOUSE_MOVED, 0, 0,
+                    500, (start.y + start.height / 2).toInt(), 0, false)
+                assertNull(area.getToolTipText(afterLine))
+                assertTrue(area.text == """{"exp":123}""")
+            } finally {
+                hover.close()
+            }
+        }
+    }
+}

@@ -266,6 +266,7 @@ class HttpClientPanel(
         auth.add(revealBox)
         val tools = JPanel(WrapLayout(FlowLayout.LEFT))
         tools.add(button("http.tools.curl") { importCurl() })
+        tools.add(button("http.tools.exportCurl") { showCode(CodeLanguage.CURL) })
         tools.add(button("http.tools.code") { showCode() })
         tools.add(button("http.tools.save") { saveToCollection() })
         tools.add(button("http.tools.importFile") { importFile() })
@@ -529,9 +530,10 @@ class HttpClientPanel(
         }
     }
 
-    private fun showCode() {
+    private fun showCode(initialLanguage: CodeLanguage? = null) {
         val model = currentModel()
         val language = JComboBox(CodeLanguage.entries.toTypedArray())
+        if (initialLanguage != null) language.selectedItem = initialLanguage
         val shell = JComboBox(ShellDialect.entries.toTypedArray())
         val area = HttpUi.readOnlyArea(Messages.text("http.tools.code"))
         val render = {

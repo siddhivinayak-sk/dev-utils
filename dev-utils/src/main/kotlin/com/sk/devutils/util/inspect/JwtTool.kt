@@ -36,7 +36,7 @@ import com.sk.devutils.util.spi.UtilityOption
 import com.sk.devutils.util.spi.UtilityRequest
 import com.sk.devutils.util.spi.UtilityResult
 import com.sk.devutils.util.spi.Verdict
-import java.math.RoundingMode
+import com.sk.devutils.util.jose.JwtNumericDate
 import java.time.Clock
 import java.time.DateTimeException
 import java.time.Duration
@@ -662,16 +662,7 @@ class JwtTool(
 
     private fun instantOf(node: JsonNode): Instant? {
         if (!node.isNumber) return null
-        return try {
-            val decimal = node.decimalValue()
-            val seconds = decimal.setScale(0, RoundingMode.FLOOR)
-            val nanos = decimal.subtract(seconds).movePointRight(NANO_DIGITS).setScale(0, RoundingMode.FLOOR)
-            Instant.ofEpochSecond(seconds.longValueExact(), nanos.longValueExact())
-        } catch (overflow: ArithmeticException) {
-            null
-        } catch (outside: DateTimeException) {
-            null
-        }
+        return JwtNumericDate.toInstant(node.decimalValue())
     }
 
     private fun relative(instant: Instant, now: Instant): String {
@@ -935,7 +926,6 @@ class JwtTool(
         private const val HEADER_INDEX = 0
         private const val PAYLOAD_INDEX = 1
         private const val SIGNATURE_INDEX = 2
-        private const val NANO_DIGITS = 9
         private const val SECONDS_PER_MINUTE = 60L
         private const val SECONDS_PER_HOUR = 3_600L
         private const val SECONDS_PER_DAY = 86_400L

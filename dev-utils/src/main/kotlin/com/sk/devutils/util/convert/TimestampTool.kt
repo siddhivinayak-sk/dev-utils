@@ -47,7 +47,7 @@ class TimestampTool(
         NANOSECONDS(UNIT_NANOSECONDS, 1L)
     }
 
-    private data class Settings(val direction: String, val unit: String, val zone: ZoneId)
+    private data class Settings(val direction: String, val unit: String, val zone: ZoneId, val additionalZones: List<ZoneId>)
 
     private data class Conversion(
         val instant: Instant,
@@ -58,6 +58,13 @@ class TimestampTool(
     )
 
     val defaultZoneId: String = defaultZone.id.takeIf { it in ZONE_ID_SET } ?: ZONE_UTC
+    private val additionalZonesOption = UtilityOption.MultiChoice(
+        OPTION_ADDITIONAL_ZONES,
+        Messages.text("utility.timestamp.option.additionalZones"),
+        ZONE_IDS,
+        emptyList(),
+        rawLabels = true
+    )
 
     override val descriptor: UtilityDescriptor = UtilityDescriptor(
         id = ID,
@@ -79,7 +86,8 @@ class TimestampTool(
                 ZONE_IDS,
                 defaultZoneId,
                 rawLabels = true
-            )
+            ),
+            additionalZonesOption
         ),
         syntaxStyle = SyntaxStyle.NONE,
         isSecurityTool = false,
@@ -108,16 +116,26 @@ class TimestampTool(
         val settings = settingsOf(request.options)
         val conversion = convert(String(request.input, request.charset), settings)
         val values = detailsOf(conversion, settings.zone)
-        val rows = LINE_KEYS.map { key -> labelFor(key, conversion, settings.zone) to values.getValue(key) }
+        val rows = LINE_KEYS.map { key -> labelFor(key, conversion, settings.zone) to values.getValue(key) }.toMutableList()
+        val additionalZones = settings.additionalZones.filterNot { it == settings.zone }
+        for (zone in additionalZones) {
+            if (request.cancellation.cancelled) throw java.util.concurrent.CancellationException(ID)
+            val value = DISPLAY_FORMAT.format(conversion.instant.atZone(zone))
+            values["zone.${zone.id}"] = value
+            rows += Messages.text("utility.timestamp.row.additionalZone", zone.id) to value
+        }
         val lines = rows.map { (label, value) -> Messages.text("utility.timestamp.line", label, value) }
         val sourceRow = Messages.text("utility.timestamp.row.source") to
             Messages.text("utility.timestamp.source.${conversion.source}")
+        val previewRows = listOf(sourceRow) + rows
+        val preview = if (additionalZones.isEmpty()) PreviewModel.KeyValueTable(previewRows)
+            else PreviewModel.TimeZoneTimeline(conversion.instant, listOf(settings.zone) + additionalZones, previewRows)
         return UtilityResult(
             output = lines.joinToString("\n").toByteArray(request.charset),
             outputSyntax = SyntaxStyle.NONE,
             details = values,
             warnings = conversion.warnings,
-            preview = PreviewModel.KeyValueTable(listOf(sourceRow) + rows)
+            preview = preview
         )
     }
 
@@ -314,11 +332,24 @@ class TimestampTool(
     private fun optionFindings(options: Map<String, String>): List<UtilityFinding> =
         descriptor.options.mapNotNull { option ->
             val value = options[option.key]?.trim() ?: return@mapNotNull null
-            if (option !is UtilityOption.Choice || value in option.values) return@mapNotNull null
-            if (option.key == OPTION_ZONE) {
-                UtilityFinding(option.key, Messages.text("utility.timestamp.invalid.zone", value), zoneSuggestions(value), null)
-            } else {
-                UtilityFinding(option.key, Messages.text("option.invalid.choice"), option.values, null)
+            when (option) {
+                is UtilityOption.Choice -> if (value in option.values) null else if (option.key == OPTION_ZONE) {
+                    UtilityFinding(option.key, Messages.text("utility.timestamp.invalid.zone", value), zoneSuggestions(value), null)
+                } else {
+                    UtilityFinding(option.key, Messages.text("option.invalid.choice"), option.values, null)
+                }
+                is UtilityOption.MultiChoice -> {
+                    when {
+                        value.length > MAX_ZONE_INPUT_LENGTH ->
+                            UtilityFinding(option.key, Messages.text("utility.timestamp.invalid.zones"), emptyList(), null)
+                        option.unknownEntries(value).isNotEmpty() ->
+                            UtilityFinding(option.key, Messages.text("utility.timestamp.invalid.zones"), emptyList(), null)
+                        option.selectionOf(value).size > MAX_ADDITIONAL_ZONES ->
+                            UtilityFinding(option.key, Messages.text("utility.timestamp.invalid.zones"), emptyList(), null)
+                        else -> null
+                    }
+                }
+                else -> null
             }
         }
 
@@ -330,7 +361,8 @@ class TimestampTool(
     private fun settingsOf(options: Map<String, String>): Settings = Settings(
         direction = options[OPTION_DIRECTION]?.trim() ?: DIRECTION_AUTO,
         unit = options[OPTION_UNIT]?.trim() ?: UNIT_AUTO,
-        zone = ZoneId.of(options[OPTION_ZONE]?.trim() ?: defaultZoneId)
+        zone = ZoneId.of(options[OPTION_ZONE]?.trim() ?: defaultZoneId),
+        additionalZones = additionalZonesOption.selectionOf(options[OPTION_ADDITIONAL_ZONES]).map(ZoneId::of)
     )
 
     companion object {
@@ -338,6 +370,7 @@ class TimestampTool(
         const val OPTION_DIRECTION = "direction"
         const val OPTION_UNIT = "unit"
         const val OPTION_ZONE = "zone"
+        const val OPTION_ADDITIONAL_ZONES = "additionalZones"
         const val DIRECTION_AUTO = "auto"
         const val DIRECTION_TO_DATE_TIME = "timestampToDateTime"
         const val DIRECTION_TO_TIMESTAMP = "dateTimeToTimestamp"
@@ -399,6 +432,8 @@ class TimestampTool(
         private val MAX_NANOS: BigInteger = nanosOf(MAX_INSTANT)
         private const val MAX_INTEGER_DIGITS = 40
         private const val MAX_ZONE_SUGGESTIONS = 8
+        private const val MAX_ADDITIONAL_ZONES = 16
+        private const val MAX_ZONE_INPUT_LENGTH = 4096
         private val DISPLAY_FORMAT: DateTimeFormatter = DateTimeFormatterBuilder()
             .append(DateTimeFormatter.ISO_LOCAL_DATE)
             .appendLiteral(' ')

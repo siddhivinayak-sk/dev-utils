@@ -30,14 +30,16 @@ class TimestampToolTest {
         text: String,
         direction: String = TimestampTool.DIRECTION_AUTO,
         unit: String = TimestampTool.UNIT_AUTO,
-        zone: String = "Asia/Kolkata"
+        zone: String = "Asia/Kolkata",
+        additionalZones: String = ""
     ) = UtilityRequest(
         input = text.toByteArray(Charsets.UTF_8),
         secondaryInput = null,
         options = mapOf(
             TimestampTool.OPTION_DIRECTION to direction,
             TimestampTool.OPTION_UNIT to unit,
-            TimestampTool.OPTION_ZONE to zone
+            TimestampTool.OPTION_ZONE to zone,
+            TimestampTool.OPTION_ADDITIONAL_ZONES to additionalZones
         ),
         charset = Charsets.UTF_8,
         cancellation = CancellationToken.NEVER,
@@ -49,7 +51,7 @@ class TimestampToolTest {
         val descriptor = tool.descriptor
         assertEquals("timestamp", descriptor.id)
         assertEquals(UtilityCategory.CONVERSION, descriptor.category)
-        assertEquals(listOf("direction", "unit", "zone"), descriptor.options.map { it.key })
+        assertEquals(listOf("direction", "unit", "zone", "additionalZones"), descriptor.options.map { it.key })
         val zone = descriptor.options[2] as UtilityOption.Choice
         assertEquals("UTC", zone.default)
         assertTrue("Asia/Kolkata" in zone.values)
@@ -114,6 +116,49 @@ class TimestampToolTest {
         assertEquals("in 1 day", future.details[TimestampTool.DETAIL_RELATIVE])
         val gap = tool.run(request("2024-03-10T02:30", zone = "America/New_York"))
         assertEquals(1, gap.warnings.size)
+    }
+
+    @Test
+    fun additionalZonesShowTheSameInstantAcrossDatesAndDstTransitions() {
+        val result = tool.run(request(
+            "2024-03-10T02:30",
+            zone = "America/New_York",
+            additionalZones = "America/New_York,Asia/Tokyo,America/Los_Angeles"
+        ))
+        assertEquals(1, result.warnings.size)
+        assertEquals("2024-03-10 03:30:00 -04:00", result.details[TimestampTool.DETAIL_ZONED])
+        assertEquals("2024-03-09 23:30:00 -08:00", result.details["zone.America/Los_Angeles"])
+        assertEquals("2024-03-10 16:30:00 +09:00", result.details["zone.Asia/Tokyo"])
+        assertNull(result.details["zone.America/New_York"])
+        val timeline = result.preview as PreviewModel.TimeZoneTimeline
+        assertEquals(Instant.parse("2024-03-10T07:30:00Z"), timeline.instant)
+        assertEquals(3, timeline.zones.size)
+        val rows = timeline.rows
+        assertTrue(("Time zone Asia/Tokyo" to "2024-03-10 16:30:00 +09:00") in rows)
+        assertTrue(result.output.toString(Charsets.UTF_8).contains("Time zone America/Los_Angeles: 2024-03-09 23:30:00 -08:00"))
+        val fractional = tool.run(request(
+            "0.123456789",
+            unit = TimestampTool.UNIT_SECONDS,
+            zone = "UTC",
+            additionalZones = "Pacific/Kiritimati,Pacific/Pago_Pago"
+        ))
+        assertEquals("1969-12-31 13:00:00.123456789 -11:00", fractional.details["zone.Pacific/Pago_Pago"])
+        assertEquals("1969-12-31 13:20:00.123456789 -10:40", fractional.details["zone.Pacific/Kiritimati"])
+        val sameZone = tool.run(request("0", zone = "UTC", additionalZones = "UTC"))
+        assertTrue(sameZone.preview is PreviewModel.KeyValueTable)
+    }
+
+    @Test
+    fun additionalZonesRejectUnknownAndTooManyValues() {
+        val invalid = request("0", additionalZones = "UTC,Mars/Olympus")
+        assertEquals(TimestampTool.OPTION_ADDITIONAL_ZONES, tool.validate(invalid).single().optionKey)
+        assertFailsWith<IllegalArgumentException> { tool.run(invalid) }
+        val zones = ZoneId.getAvailableZoneIds().sorted()
+        val max = request("0", additionalZones = zones.take(16).joinToString(","))
+        assertTrue(tool.validate(max).isEmpty())
+        val excessive = request("0", additionalZones = zones.take(17).joinToString(","))
+        assertEquals(TimestampTool.OPTION_ADDITIONAL_ZONES, tool.validate(excessive).single().optionKey)
+        assertFailsWith<IllegalArgumentException> { tool.run(excessive) }
     }
 
     @Test

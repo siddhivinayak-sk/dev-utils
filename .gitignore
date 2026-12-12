@@ -41,3 +41,4 @@ out/
 
 .cert-core**
 .kiro
+specs/

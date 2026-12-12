@@ -15,10 +15,10 @@ internal object CryptoToolKeywords {
         "crypto.jwe" to listOf("json web encryption", "encrypt token", "decrypt token", "a128gcm", "rsa-oaep", "jose", "token"),
         "crypto.jws" to listOf("json web signature", "sign token", "verify token", "hs256", "rs256", "es256", "eddsa", "jose"),
         "crypto.jwt" to listOf("json web token", "token", "claims", "bearer", "sign token", "validate token", "hs256", "rs256"),
-        "crypto.jwk" to listOf("json web key", "jwks", "key set", "pem to jwk", "convert key", "public key", "thumbprint"),
+        "crypto.jwk" to listOf("json web key", "jwks", "key set", "pem to jwk", "convert key", "public key", "thumbprint", "pkcs8", "pkcs#8", "rsa key check", "rsa private key consistency", "ec key check", "ec private key consistency", "dsa key check", "dsa private key consistency"),
         "crypto.jose-decode" to listOf("decode token", "jws", "jwe", "jwt", "token", "header", "payload", "no key"),
         "crypto.encoding" to listOf("hex", "base32", "base58", "base64", "base85", "ascii85", "quoted-printable", "uuencode", "encode", "decode"),
         "crypto.random" to listOf("random bytes", "csprng", "secure random", "entropy", "key material", "nonce", "iv", "random key"),
-        "crypto.keygen" to listOf("generate key", "aes", "rsa", "ecdsa", "ed25519", "x25519", "ml-kem", "ml-dsa", "pem", "jwk", "key pair")
+        "crypto.keygen" to listOf("generate key", "aes", "rsa", "ecdsa", "ed25519", "x25519", "ml-kem", "ml-dsa", "pem", "jwk", "key pair", "genpkey", "certificate signing request", "csr generator", "self-signed certificate")
     )
 }

@@ -110,7 +110,9 @@ internal object InspectExamples {
             )
         },
         examplesOf("certificate-decoder") {
-            add("pem-certificate", ExampleSamples.CERTIFICATE)
+            add("pem-certificate", ExampleSamples.CERTIFICATE, options = mapOf("documentType" to "certificate"))
+            add("pem-csr", ExampleSamples.CSR, options = mapOf("documentType" to "csr"))
+            add("pem-crl", ExampleSamples.CRL, options = mapOf("documentType" to "crl"))
         },
         examplesOf("jwt") {
             add("decode-token", ExampleSamples.TOKEN, options = mapOf("mode" to "DECODE"))

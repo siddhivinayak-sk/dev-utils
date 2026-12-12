@@ -18,6 +18,8 @@ data class SymmetricKeySpec(val algorithm: SymmetricAlgorithm, val bitLength: In
 
 data class RsaKeySpec(val bitLength: Int) : KeyGenerationSpec
 
+data class DsaKeySpec(val bitLength: Int) : KeyGenerationSpec
+
 data class EcKeySpec(val curve: String) : KeyGenerationSpec
 
 data class EdwardsKeySpec(val algorithm: EdwardsAlgorithm) : KeyGenerationSpec

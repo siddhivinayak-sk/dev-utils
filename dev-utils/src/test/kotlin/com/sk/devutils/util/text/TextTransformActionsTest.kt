@@ -56,6 +56,39 @@ class TextTransformActionsTest {
     }
 
     @Test
+    fun `slugify normalizes unicode and limits transformations to the selection`() {
+        assertEquals("café-42\n東京-a", output("case.slugify", " Café!!! 42 \n 東京,ａ"))
+        assertEquals("left hello-world right", output("case.slugify", "left Hello, World right", selection = 5..16))
+        assertEquals("", output("case.slugify", "!?"))
+        assertTrue(assertNotNull(catalog.find("case.slugify")).removesContent)
+    }
+
+    @Test
+    fun `obfuscation masks unicode scalars and preserves scope and line endings`() {
+        val id = "convert.text.obfuscate"
+        assertEquals("** *\r\n*", output(id, "a\uD83D\uDE00 b\r\nC"))
+        assertEquals("h**** 1234", output(id, "hello 1234", mapOf("visiblePrefix" to "1", "visibleSuffix" to "4")))
+        assertEquals("#####", output(id, "ab cd", mapOf("mask" to "#", "preserveWhitespace" to "no")))
+        assertEquals("left *** right", output(id, "left a\uD83D\uDE00b right", selection = 5..8))
+        val action = assertNotNull(catalog.find(id))
+        assertTrue(runner.requiresWholeTextConfirmation(action, "secret", null))
+        assertFalse(runner.requiresWholeTextConfirmation(action, "secret", 1..3))
+    }
+
+    @Test
+    fun `obfuscation rejects invalid masks reveal counts and split surrogate pairs`() {
+        val id = "convert.text.obfuscate"
+        for (params in listOf(
+            mapOf("mask" to "ab"), mapOf("mask" to "\u200D"), mapOf("mask" to " "),
+            mapOf("visiblePrefix" to "3", "visibleSuffix" to "3")
+        )) {
+            assertIs<TextRunOutcome.InvalidInput>(run(id, "test", params))
+        }
+        assertIs<TextRunOutcome.InvalidInput>(run(id, "a\uD83D\uDE00b", selection = 2..2))
+        assertIs<TextRunOutcome.InvalidInput>(run(id, "a\uD800b"))
+    }
+
+    @Test
     fun `line actions work on selected lines and whole text`() {
         assertEquals("a\nb\nb\nc", output("lines.duplicate", "a\nb\nc", mapOf("line" to "2")))
         assertEquals("b\na\nc", output("lines.move.up", "a\nb\nc", mapOf("line" to "2")))
@@ -101,6 +134,26 @@ class TextTransformActionsTest {
         assertEquals("a\na", output("lines.duplicates.keep", "a\nb\na"))
         assertEquals("2\ta\n1\tb", output("lines.count", "a\nb\na"))
         assertEquals("bb\nc\na", output("lines.sort.length.desc", "a\nbb\nc"))
+    }
+
+    @Test
+    fun `random line selection respects counts duplicates seeds and scope`() {
+        val id = "lines.sample"
+        val options = mapOf("count" to "3", "seed" to "42")
+        val first = output(id, "a\nb\na\nc", options)
+        assertEquals(first, output(id, "a\nb\na\nc", options))
+        assertEquals(3, first.lines().size)
+        assertEquals(listOf("a", "a", "b", "c"), output(id, "a\nb\na\nc", options + ("count" to "4")).lines().sorted())
+        assertIs<TextRunOutcome.InvalidInput>(run(id, "", options))
+        assertEquals("\n", output(id, "\n"))
+        assertEquals("a\r\n", output(id, "a\r\n", mapOf("seed" to "42")))
+        assertIs<TextRunOutcome.InvalidInput>(run(id, "a\nb", options))
+        assertIs<TextRunOutcome.InvalidInput>(run(id, "a", mapOf("count" to "0")))
+        val selected = output(id, "head\na\nb\ntail", mapOf("seed" to "42"), 5..7)
+        assertTrue(selected == "head\na\ntail" || selected == "head\nb\ntail")
+        val action = assertNotNull(catalog.find(id))
+        assertTrue(runner.requiresWholeTextConfirmation(action, "a\nb", null))
+        assertFalse(runner.requiresWholeTextConfirmation(action, "a\nb", 0..0))
     }
 
     @Test

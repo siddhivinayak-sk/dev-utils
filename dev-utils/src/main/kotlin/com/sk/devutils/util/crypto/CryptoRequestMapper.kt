@@ -4,6 +4,8 @@ import com.sk.cryptoutils.crypto.key.InteractionKind
 import com.sk.cryptoutils.crypto.key.KeyLoadHints
 import com.sk.cryptoutils.crypto.key.KeyLoader
 import com.sk.cryptoutils.crypto.key.KeySource
+import com.sk.cryptoutils.crypto.key.PemBlockType
+import com.sk.cryptoutils.crypto.jose.JwkProvider
 import com.sk.cryptoutils.crypto.spi.AlgorithmDescriptor
 import com.sk.cryptoutils.crypto.spi.DataEncoding
 import com.sk.cryptoutils.crypto.spi.KeyFormat
@@ -183,7 +185,9 @@ internal class CryptoRequestMapper(
         val resolved = LinkedHashMap<String, ParameterValue>()
         for (definition in definitions) {
             val key = CryptoOptionKeys.parameterKey(definition.name)
-            val raw = request.options[key]?.takeIf { it.isNotBlank() }?.takeUnless { untouchedSharedDefault(definition, it) }
+            val raw = request.options[key]
+                ?.takeIf { if (definition.name == JwkProvider.OUTPUT_PASSWORD) it.isNotEmpty() else it.isNotBlank() }
+                ?.takeUnless { untouchedSharedDefault(definition, it) }
             val value = if (raw == null) {
                 definition.defaultValue ?: missingParameter(definition, key, findings)
             } else {
@@ -305,15 +309,18 @@ internal class CryptoRequestMapper(
         }
         val encoding = encodingOption(request.options, CryptoOptionKeys.KEY_ENCODING, CryptoTextEncoding.AUTO, findings)
             ?: return null
+        val preservePrivateEncoding = algorithm.id in setOf(JwkProvider.EC_CHECK, JwkProvider.DSA_CHECK) ||
+            (algorithm.id == JwkProvider.CONVERT &&
+                request.options[CryptoOptionKeys.parameterKey(JwkProvider.PRIVATE_FORMAT)] == PemBlockType.DSA_TRADITIONAL.name)
         return when {
             requirement.keyKind == KeyKind.PASSWORD && encoding == CryptoTextEncoding.AUTO ->
                 KeyMaterial.Password(SecretMaterial(text.toByteArray(request.charset), KeyFormat.RAW_BASE64))
-            encoding == CryptoTextEncoding.AUTO -> loadKey(text, request.options[CryptoOptionKeys.KEY_PASSWORD], findings)
+            encoding == CryptoTextEncoding.AUTO -> loadKey(text, request.options[CryptoOptionKeys.KEY_PASSWORD], findings, preservePrivateEncoding)
                 ?: textSecretFallback(requirement.keyKind, text, request.charset, findings)
             requirement.keyKind == KeyKind.SYMMETRIC || requirement.keyKind == KeyKind.PASSWORD ->
                 decodeSecretKey(requirement.keyKind, text, encoding, request.charset, findings)
             requirement.keyKind == KeyKind.NONE -> decodeSecretKey(KeyKind.SYMMETRIC, text, encoding, request.charset, findings)
-            else -> loadKey(text, request.options[CryptoOptionKeys.KEY_PASSWORD], findings)
+            else -> loadKey(text, request.options[CryptoOptionKeys.KEY_PASSWORD], findings, preservePrivateEncoding)
         }
     }
     private fun decodeSecretKey(
@@ -349,10 +356,10 @@ internal class CryptoRequestMapper(
         return KeyMaterial.Symmetric(SecretMaterial(bytes, KeyFormat.RAW_BASE64), bytes.size * BITS_PER_BYTE)
     }
 
-    private fun loadKey(text: String, password: String?, findings: MutableList<UtilityFinding>): KeyMaterial? {
+    private fun loadKey(text: String, password: String?, findings: MutableList<UtilityFinding>, preservePrivateEncoding: Boolean): KeyMaterial? {
         val passwordChars = password?.takeIf { it.isNotEmpty() }?.toCharArray()
         val result = try {
-            keyLoader().load(KeySource.Text(text), KeyLoadHints(password = passwordChars))
+            keyLoader().load(KeySource.Text(text), KeyLoadHints(password = passwordChars, preservePrivateEncoding = preservePrivateEncoding))
         } finally {
             passwordChars?.fill(Char.MIN_VALUE)
         }

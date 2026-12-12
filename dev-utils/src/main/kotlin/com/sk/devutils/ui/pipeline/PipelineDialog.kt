@@ -27,6 +27,7 @@ import com.sk.devutils.ui.tab.UtilityTabView
 import com.sk.devutils.util.UtilityRegistry
 import com.sk.devutils.util.spi.Utility
 import com.sk.devutils.util.spi.UtilityDescriptor
+import com.sk.devutils.util.spi.OneShotOptions
 import java.awt.BorderLayout
 import java.awt.Component
 import java.awt.Dialog
@@ -68,7 +69,7 @@ class PipelineDialog(
     initialSteps: List<PipelineStep> = emptyList()
 ) : JDialog(owner, Messages.text("pipeline.title"), Dialog.ModalityType.MODELESS) {
 
-    private val draft = PipelineDraft(initialSteps)
+    private val draft = PipelineDraft(initialSteps.map(::resetOneShot))
     private val stepModel = DefaultListModel<String>()
     private val stepList = JList(stepModel)
     private val utilityBox = JComboBox(registry.listed().toTypedArray())
@@ -137,7 +138,7 @@ class PipelineDialog(
 
     fun loadSteps(steps: List<PipelineStep>) {
         if (running) return
-        draft.replaceAll(steps)
+        draft.replaceAll(steps.map(::resetOneShot))
         refreshSteps(if (draft.size > 0) 0 else NO_STEP)
     }
 
@@ -159,6 +160,8 @@ class PipelineDialog(
             return false
         }
         val planned = draft.steps
+        draft.replaceAll(planned.map(::resetOneShot))
+        refreshSteps(stepList.selectedIndex)
         val current = PipelineControl()
         control = current
         updateState()
@@ -175,6 +178,11 @@ class PipelineDialog(
 
     fun cancel() {
         control?.cancel()
+    }
+
+    private fun resetOneShot(step: PipelineStep): PipelineStep {
+        val descriptor = registry.find(step.utilityId)?.descriptor ?: return step
+        return step.copy(options = OneShotOptions.reset(descriptor, step.options))
     }
 
     private fun buildBody(): JComponent {

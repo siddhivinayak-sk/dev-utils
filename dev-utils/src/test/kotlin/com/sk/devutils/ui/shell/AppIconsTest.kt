@@ -11,12 +11,14 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.awt.GraphicsEnvironment
 import java.awt.Image
+import java.awt.RenderingHints
 import java.awt.image.BufferedImage
 import java.util.Collections
 import java.util.logging.Handler
 import java.util.logging.Level
 import java.util.logging.LogRecord
 import java.util.logging.Logger
+import javax.imageio.ImageIO
 import javax.swing.JFrame
 import javax.swing.SwingUtilities
 
@@ -64,6 +66,42 @@ class AppIconsTest {
         assertEquals(64, icon!!.iconWidth)
         assertEquals(64, icon.iconHeight)
         assertTrue(warnings().isEmpty())
+    }
+
+    @Test
+    fun `about icon renders from high resolution artwork on scaled displays`() {
+        val icon = requireNotNull(AppIcons.aboutIcon())
+        val source = ImageIO.read(requireNotNull(javaClass.getResource(AppIcons.RESOURCE)))
+
+        listOf(80, 128).forEach { size ->
+            val actual = BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB)
+            val actualGraphics = actual.createGraphics()
+            try {
+                actualGraphics.scale(size / 64.0, size / 64.0)
+                icon.paintIcon(null, actualGraphics, 0, 0)
+            } finally {
+                actualGraphics.dispose()
+            }
+
+            val expected = BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB)
+            val expectedGraphics = expected.createGraphics()
+            try {
+                expectedGraphics.setRenderingHint(
+                    RenderingHints.KEY_INTERPOLATION,
+                    RenderingHints.VALUE_INTERPOLATION_BICUBIC
+                )
+                expectedGraphics.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY)
+                expectedGraphics.drawImage(source, 0, 0, size, size, null)
+            } finally {
+                expectedGraphics.dispose()
+            }
+
+            assertTrue(
+                expected.getRGB(0, 0, size, size, null, 0, size)
+                    .contentEquals(actual.getRGB(0, 0, size, size, null, 0, size)),
+                "About icon should use the $size-pixel artwork"
+            )
+        }
     }
 
     @Test

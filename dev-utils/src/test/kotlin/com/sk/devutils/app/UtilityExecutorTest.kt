@@ -2,6 +2,7 @@ package com.sk.devutils.app
 import com.sk.cryptoutils.crypto.spi.CancellationToken
 import com.sk.cryptoutils.crypto.spi.ProgressSink
 import com.sk.devutils.util.spi.InputKind
+import com.sk.devutils.util.spi.OptionCondition
 import com.sk.devutils.util.spi.SyntaxStyle
 import com.sk.devutils.util.spi.Utility
 import com.sk.devutils.util.spi.UtilityCategory
@@ -24,7 +25,9 @@ import kotlin.test.assertTrue
 class UtilityExecutorTest {
     private class FakeUtility(
         private val validator: (UtilityRequest) -> List<UtilityFinding> = { emptyList() },
-        private val action: (UtilityRequest) -> ByteArray = { it.input }
+        private val action: (UtilityRequest) -> ByteArray = { it.input },
+        sideEffectAware: Boolean = false,
+        sideEffectAwareWhen: OptionCondition? = null
     ) : Utility {
         val runs = AtomicInteger()
         override val descriptor = UtilityDescriptor(
@@ -35,7 +38,9 @@ class UtilityExecutorTest {
             inputKind = InputKind.TEXT,
             options = emptyList(),
             syntaxStyle = SyntaxStyle.NONE,
-            isSecurityTool = false
+            isSecurityTool = false,
+            sideEffectAwareExecution = sideEffectAware,
+            sideEffectAwareWhen = sideEffectAwareWhen
         )
         override fun validate(request: UtilityRequest): List<UtilityFinding> = validator(request)
         override fun run(request: UtilityRequest): UtilityResult {
@@ -170,6 +175,130 @@ class UtilityExecutorTest {
             assertFalse(assertIs<UtilityCancellation>(execution.cancellation).timedOut)
             assertEquals(0, executor.runningCount())
         }
+    }
+
+    @Test
+    fun `side-effect-aware cancellation waits for the worker result`() {
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val receivedId = AtomicReference<String?>()
+        val utility = FakeUtility(action = {
+            receivedId.set(it.executionId)
+            started.countDown()
+            release.await(WAIT_SECONDS, TimeUnit.SECONDS)
+            it.input
+        }, sideEffectAware = true)
+        val executor = UtilityExecutor(workerCount = 1)
+        val execution = executor.submit(utility, request("finished"))
+        awaited(started)
+        execution.cancel()
+        assertFalse(execution.outcome.isDone)
+        assertEquals(1, executor.runningCount())
+        release.countDown()
+        val outcome = assertIs<UtilityOutcome.Succeeded>(execution.outcome.get(WAIT_SECONDS, TimeUnit.SECONDS))
+        assertEquals("finished", String(outcome.result.output, Charsets.UTF_8))
+        assertEquals(execution.id, receivedId.get())
+        assertEquals(0, executor.runningCount())
+        executor.close()
+    }
+
+    @Test
+    fun `conditional side-effect metadata preserves the selected operation outcome`() {
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val utility = FakeUtility(
+            action = {
+                started.countDown()
+                release.await(WAIT_SECONDS, TimeUnit.SECONDS)
+                it.input
+            },
+            sideEffectAwareWhen = OptionCondition.Equals("mode", "mutate")
+        )
+        val executor = UtilityExecutor(workerCount = 1)
+        val execution = executor.submit(
+            utility,
+            request("finished").copy(options = mapOf("mode" to "mutate"))
+        )
+        awaited(started)
+        execution.cancel()
+        assertFalse(execution.outcome.isDone)
+        release.countDown()
+        assertIs<UtilityOutcome.Succeeded>(execution.outcome.get(WAIT_SECONDS, TimeUnit.SECONDS))
+        executor.close()
+    }
+
+    @Test
+    fun `side-effect-aware queued cancellation is settled by its worker`() {
+        val blockerStarted = CountDownLatch(1)
+        val releaseBlocker = CountDownLatch(1)
+        val blocker = FakeUtility(action = {
+            blockerStarted.countDown()
+            releaseBlocker.await(WAIT_SECONDS, TimeUnit.SECONDS)
+            it.input
+        })
+        val queuedUtility = FakeUtility(sideEffectAware = true)
+        val executor = UtilityExecutor(workerCount = 1)
+        val first = executor.submit(blocker, request("blocker"))
+        awaited(blockerStarted)
+        val queued = executor.submit(queuedUtility, request("queued"))
+        queued.cancel()
+        assertFalse(queued.outcome.isDone)
+        assertEquals(2, executor.runningCount())
+        releaseBlocker.countDown()
+        assertIs<UtilityOutcome.Cancelled>(queued.outcome.get(WAIT_SECONDS, TimeUnit.SECONDS))
+        assertEquals(0, queuedUtility.runs.get())
+        assertIs<UtilityOutcome.Succeeded>(first.outcome.get(WAIT_SECONDS, TimeUnit.SECONDS))
+        executor.close()
+    }
+
+    @Test
+    fun `side-effect-aware timeout requests cancellation without discarding completion`() {
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val utility = FakeUtility(action = {
+            started.countDown()
+            release.await(WAIT_SECONDS, TimeUnit.SECONDS)
+            it.input
+        }, sideEffectAware = true)
+        val executor = UtilityExecutor(policy(UtilityLimits.DEFAULT_MAX_INPUT_BYTES, TIMEOUT_MILLIS), 1)
+        val execution = executor.submit(utility, request("finished"))
+        awaited(started)
+        Thread.sleep(TIMEOUT_MILLIS * 2)
+        assertFalse(execution.outcome.isDone)
+        assertTrue(assertIs<UtilityCancellation>(execution.cancellation).timedOut)
+        release.countDown()
+        val outcome = assertIs<UtilityOutcome.Succeeded>(execution.outcome.get(WAIT_SECONDS, TimeUnit.SECONDS))
+        assertEquals("finished", String(outcome.result.output, Charsets.UTF_8))
+        executor.close()
+    }
+
+    @Test
+    fun `shutdown requests side-effect cancellation and preserves its result`() {
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val utility = FakeUtility(action = {
+            started.countDown()
+            release.await(WAIT_SECONDS, TimeUnit.SECONDS)
+            it.input
+        }, sideEffectAware = true)
+        val executor = UtilityExecutor(workerCount = 1)
+        val execution = executor.submit(utility, request("finished"))
+        awaited(started)
+        executor.close()
+        assertFalse(execution.outcome.isDone)
+        assertEquals(1, executor.runningCount())
+        release.countDown()
+        assertIs<UtilityOutcome.Succeeded>(execution.outcome.get(WAIT_SECONDS, TimeUnit.SECONDS))
+        assertEquals(0, executor.runningCount())
+    }
+
+    @Test
+    fun `rejected side-effect submission returns a terminal outcome`() {
+        val executor = UtilityExecutor(workerCount = 1)
+        executor.close()
+        val execution = executor.submit(FakeUtility(sideEffectAware = true), request("queued"))
+        assertIs<UtilityOutcome.Failed>(execution.outcome.get(WAIT_SECONDS, TimeUnit.SECONDS))
+        assertEquals(0, executor.runningCount())
     }
     @Test
     fun `cancel by execution id stops the utility`() {

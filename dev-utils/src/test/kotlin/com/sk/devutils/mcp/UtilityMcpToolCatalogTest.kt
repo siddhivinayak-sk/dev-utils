@@ -4,6 +4,9 @@ import com.sk.devutils.util.UtilityRegistry
 import com.sk.devutils.util.encoding.Base64Tool
 import com.sk.devutils.util.generate.UuidTool
 import com.sk.devutils.util.http.HttpClientUtility
+import com.sk.devutils.util.inspect.CertificateDecoderTool
+import com.sk.devutils.util.inspect.KeystoreTool
+import com.sk.devutils.util.inspect.JvmSecurityAuditTool
 import com.sk.devutils.util.jose.JoseComboUtility
 import com.sk.devutils.util.jwks.JwksConverterUtility
 import com.sk.devutils.util.notes.NotesUtility
@@ -32,7 +35,7 @@ class UtilityMcpToolCatalogTest {
             JoseComboUtility(), JwksConverterUtility(),
             PdfCreatorTool(), PdfExtractorTool(), PdfOrganizerTool(), PdfFormsTool(), PdfAValidatorTool(),
             PdfARepairerTool(), PdfSecurityTool(), PdfRedactorTool(), PdfOcrTool(),
-            TextSuiteUtility(), HttpClientUtility(), NotesUtility { null }
+            TextSuiteUtility(), HttpClientUtility(), KeystoreTool(), CertificateDecoderTool(), JvmSecurityAuditTool(), NotesUtility { null }
         )
     )
 
@@ -55,7 +58,8 @@ class UtilityMcpToolCatalogTest {
             "base64", "uuid", "jose_unwrap", "jose_wrap", "jwks_convert", "pdf_create", "pdf_extract", "pdf_organize",
             "pdf_forms", "pdf_a_validate", "pdf_a_repair", "pdf_security", "pdf_redact", "pdf_ocr", "text_transform",
             "text_list_actions", "http_client", "http_import_postman", "http_capture_start", "http_capture_stop",
-            "http_capture_list", "notes_create", "notes_update", "notes_search", "notes_delete", "jwt_inspector"
+            "http_capture_list", "notes_create", "notes_update", "notes_search", "notes_delete", "jwt_inspector",
+            "certificate_decoder", "ca_record_sign", "ca_mark_revoked", "ca_create_recorded_crl"
         ).forEach { assertTrue(it in names, it) }
     }
 
@@ -104,6 +108,13 @@ class UtilityMcpToolCatalogTest {
         assertTrue(tool("pdf_security").annotations.destructiveHint)
         assertTrue(tool("pdf_extract").annotations.readOnlyHint)
         assertFalse(tool("uuid").annotations.idempotentHint)
+        for (name in listOf("ca_record_sign", "ca_mark_revoked", "ca_create_recorded_crl")) {
+            val annotations = tool(name).annotations
+            assertFalse(annotations.readOnlyHint)
+            assertTrue(annotations.destructiveHint)
+            assertFalse(annotations.openWorldHint)
+            assertTrue(annotations.idempotentHint)
+        }
     }
 
     @Test
@@ -111,7 +122,8 @@ class UtilityMcpToolCatalogTest {
         val disabled = setOf(
             "jwks_convert", "http_client", "http_import_postman", "http_capture_start", "http_capture_stop",
             "http_capture_list", "notes_create", "notes_update", "notes_search", "notes_delete", "pdf_security",
-            "pdf_ocr", "pdf_redact", "pdf_a_repair"
+            "pdf_ocr", "pdf_redact", "pdf_a_repair", "jvm_security_audit",
+            "ca_record_sign", "ca_mark_revoked", "ca_create_recorded_crl"
         )
         for (tool in tools) {
             assertEquals(tool.name !in disabled, tool.defaultEnabled, tool.name)
@@ -139,6 +151,14 @@ class UtilityMcpToolCatalogTest {
         assertTrue(bearer.get("x-secret").asBoolean())
         assertTrue("input" in http.secretArguments)
         assertFalse(tool("base64").secretArguments.isNotEmpty())
+        val keystore = tool("keystore")
+        assertTrue(setOf("password", "inputBase64").all { it in keystore.secretArguments })
+        assertTrue(keystore.inputSchema.get("properties").has("outputPath"))
+        val caSign = tool("ca_record_sign")
+        assertTrue(setOf(CertificateDecoderTool.CA_PRIVATE_KEY, CertificateDecoderTool.CA_KEY_PASSWORD).all { it in caSign.secretArguments })
+        assertFalse(caSign.inputSchema.get("properties").has(CertificateDecoderTool.DOCUMENT_TYPE))
+        assertTrue(caSign.inputSchema.get("properties").has("input"))
+        assertTrue(caSign.inputSchema.get("anyOf").any { "input" in strings(it.get("required")) })
     }
 
     @Test

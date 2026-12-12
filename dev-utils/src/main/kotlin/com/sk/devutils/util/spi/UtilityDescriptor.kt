@@ -22,7 +22,12 @@ data class UtilityDescriptor(
     val listed: Boolean = true,
     val secondaryInputOptional: Boolean = false,
     val actionOption: String? = null,
-    val sharedOptions: List<List<String>> = emptyList()
+    val sharedOptions: List<List<String>> = emptyList(),
+    val autoRunSupported: Boolean = true,
+    val pipelineForbiddenWhen: OptionCondition? = null,
+    val sideEffectAwareExecution: Boolean = false,
+    val sideEffectAwareWhen: OptionCondition? = null,
+    val inputOptionalWhen: OptionCondition? = null
 )
 
 data class InputCaptions(

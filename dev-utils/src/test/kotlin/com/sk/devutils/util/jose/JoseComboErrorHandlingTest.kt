@@ -1,7 +1,9 @@
 package com.sk.devutils.util.jose
 
+import com.nimbusds.jose.JWEObject
 import com.sk.cryptoutils.crypto.spi.CancellationToken
 import com.sk.cryptoutils.crypto.spi.ProgressSink
+import com.sk.devutils.util.spi.PreviewModel
 import com.sk.devutils.util.spi.UtilityRequest
 import com.sk.devutils.util.spi.UtilityResult
 import java.util.Base64
@@ -26,6 +28,52 @@ class JoseComboErrorHandlingTest {
         run(body, options + (JoseComboUtility.MODE to JoseComboUtility.MODE_WRAP)).output.toString(Charsets.UTF_8)
 
     private fun b64(text: String): String = Base64.getUrlEncoder().withoutPadding().encodeToString(text.toByteArray())
+
+    @Test
+    fun `nested wrap exposes the signed token and controls the content type`() {
+        val options = mapOf(
+            JoseComboUtility.MODE to JoseComboUtility.MODE_WRAP,
+            JoseComboUtility.WRAP_OUTPUT to "BOTH",
+            JoseComboCodec.KEY_SIGN_ALGORITHM to "HS256",
+            JoseComboUtility.SIGNING_KEY to "signing-secret-signing-secret-0123456789",
+            JoseComboCodec.KEY_MANAGEMENT to "dir",
+            JoseComboCodec.KEY_ENCRYPTION to "A128GCM",
+            JoseComboUtility.ENCRYPTION_KEY to "0123456789abcdef",
+            JoseComboUtility.KEY_FORMAT to "TEXT"
+        )
+        for (include in listOf(false, true)) {
+            val result = run("""{"sub":"alice"}""", options + (JoseComboUtility.INCLUDE_CONTENT_TYPE to include.toString()))
+            val token = result.output.toString(Charsets.UTF_8)
+            assertEquals(if (include) "JWT" else null, JWEObject.parse(token).header.contentType)
+            assertEquals(!include, result.warnings.isNotEmpty())
+            val jwt = result.details.getValue("jwt")
+            assertTrue((result.preview as PreviewModel.KeyValueTable).rows.any { it.second == jwt })
+            val unwrapped = run(token, mapOf(
+                JoseComboUtility.DECRYPTION_KEY to "0123456789abcdef",
+                JoseComboUtility.VERIFICATION_KEY to "signing-secret-signing-secret-0123456789",
+                JoseComboUtility.KEY_FORMAT to "TEXT"
+            ))
+            assertEquals(jwt, unwrapped.details["decryptedJwt"])
+            assertEquals("true", unwrapped.details["verified"])
+        }
+    }
+
+    @Test
+    fun `explicit custom content type is preserved when checkbox is off`() {
+        val result = run("""{"sub":"alice"}""", mapOf(
+            JoseComboUtility.MODE to JoseComboUtility.MODE_WRAP,
+            JoseComboUtility.WRAP_OUTPUT to "BOTH",
+            JoseComboCodec.KEY_SIGN_ALGORITHM to "HS256",
+            JoseComboUtility.SIGNING_KEY to "signing-secret-signing-secret-0123456789",
+            JoseComboCodec.KEY_MANAGEMENT to "dir",
+            JoseComboCodec.KEY_ENCRYPTION to "A128GCM",
+            JoseComboUtility.ENCRYPTION_KEY to "0123456789abcdef",
+            JoseComboUtility.KEY_FORMAT to "TEXT",
+            JoseComboCodec.KEY_JWE_HEADERS to """{"cty":"JWT"}"""
+        ))
+        assertEquals("JWT", JWEObject.parse(result.output.toString(Charsets.UTF_8)).header.contentType)
+        assertTrue(result.warnings.isEmpty())
+    }
 
     @Test
     fun `automatic secret format decodes a base64url dir key to the length the content encryption needs`() {

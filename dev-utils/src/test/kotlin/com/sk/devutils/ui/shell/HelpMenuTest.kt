@@ -33,12 +33,14 @@ class HelpMenuTest {
                 ShellActionIds.GETTING_STARTED,
                 ShellActionIds.SHORTCUTS,
                 ShellActionIds.OPEN_LOG_FOLDER,
+                ShellActionIds.CHECK_UPDATES,
+                ShellActionIds.ABOUT_DEVICE,
                 ShellActionIds.ABOUT
             ),
             ids
         )
         assertEquals(
-            listOf("Help for Current Utility", "Getting Started", "Keyboard Shortcuts", "Open Log Folder", "About Dev Utils"),
+            listOf("Help for Current Utility", "Getting Started", "Keyboard Shortcuts", "Open Log Folder", "Check for Updates", "About Your Device", "About Dev Utils"),
             ids.map { MenuBarBuilder.labelFor(it, scheme) }
         )
     }
@@ -56,7 +58,7 @@ class HelpMenuTest {
         val bar = MenuBarBuilder(actions, submenus, scheme.platform, onMenuSelected = {}).build()
         val menu = (0 until bar.menuCount).map { bar.getMenu(it) }.last { it.text == "Help" }
         val items = menu.menuComponents.filterIsInstance<JMenuItem>()
-        assertEquals(5, items.size)
+        assertEquals(7, items.size)
         assertEquals("Help for Current Utility", items.first().text)
         assertEquals(KeyStroke.getKeyStroke(KeyEvent.VK_F1, 0), items.first().accelerator)
     }

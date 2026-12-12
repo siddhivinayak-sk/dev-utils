@@ -77,6 +77,7 @@ class JsonFormatterTool : Utility {
         syntaxStyle = SyntaxStyle.JSON,
         isSecurityTool = false,
         autoRunDefault = true,
+        autoRunWhen = OptionCondition.Equals(OPTION_MODE, MODE_PRETTY, MODE_MINIFY, MODE_JSON_PATH, MODE_VALIDATE_SCHEMA),
         inputCaptions = InputCaptions.forUtility(ID),
         secondaryInputOptional = true
     )
@@ -110,6 +111,8 @@ class JsonFormatterTool : Utility {
         } catch (undecodable: CharacterCodingException) {
             return emptyList()
         }
+        if (settings.mode == MODE_GENERATE_PATHS) return JsonPathBuilder.validate(text, request)
+        if (settings.mode == MODE_GENERATE_SCHEMA) return JsonSchemaGenerator.validate(text, request)
         val parsed = parse(text)
         if (parsed is Parsed.Invalid) return listOf(UtilityFinding(null, parsed.reason, emptyList(), parsed.position))
         return when (settings.mode) {
@@ -125,6 +128,8 @@ class JsonFormatterTool : Utility {
         val settings = settingsOf(request.options)
         checkCancelled(request.cancellation)
         val text = decode(request.input, request.charset)
+        if (settings.mode == MODE_GENERATE_PATHS) return JsonPathBuilder.run(text, request)
+        if (settings.mode == MODE_GENERATE_SCHEMA) return JsonSchemaGenerator.run(text, request)
         val node = when (val parsed = parse(text)) {
             is Parsed.Invalid -> throw JsonFormatterParseException(parsed.position, parsed.offset, parsed.reason, parsed.cause)
             is Parsed.Document -> parsed.node
@@ -162,7 +167,7 @@ class JsonFormatterTool : Utility {
             .build()
         val warnings = mutableListOf<String>()
         val result: Any? = try {
-            compiled.read<Any?>(document, configuration)
+            if (node.isNull && settings.jsonPath.trim() == "$") null else compiled.read<Any?>(document, configuration)
         } catch (missing: PathNotFoundException) {
             NO_MATCH
         } catch (failed: JsonPathException) {
@@ -412,6 +417,8 @@ class JsonFormatterTool : Utility {
         const val MODE_PRETTY = "PRETTY"
         const val MODE_MINIFY = "MINIFY"
         const val MODE_JSON_PATH = "JSONPATH"
+        const val MODE_GENERATE_PATHS = "GENERATE_PATHS"
+        const val MODE_GENERATE_SCHEMA = "GENERATE_SCHEMA"
         const val MODE_VALIDATE_SCHEMA = "VALIDATE_SCHEMA"
         const val INDENT_SPACES = "SPACES"
         const val INDENT_TABS = "TABS"
@@ -429,7 +436,7 @@ class JsonFormatterTool : Utility {
         const val DETAIL_SCHEMA_VERSION = "schemaVersion"
         const val DETAIL_VALID = "valid"
         const val DETAIL_ERROR_COUNT = "errorCount"
-        val MODES: List<String> = listOf(MODE_PRETTY, MODE_MINIFY, MODE_JSON_PATH, MODE_VALIDATE_SCHEMA)
+        val MODES: List<String> = listOf(MODE_PRETTY, MODE_MINIFY, MODE_JSON_PATH, MODE_GENERATE_PATHS, MODE_VALIDATE_SCHEMA, MODE_GENERATE_SCHEMA)
         val INDENT_STYLES: List<String> = listOf(INDENT_SPACES, INDENT_TABS)
         private const val TRUE_VALUE = "true"
         private const val FALSE_VALUE = "false"

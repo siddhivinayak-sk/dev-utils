@@ -1,28 +1,32 @@
 package com.sk.devutils.ui.shell
 
-import com.formdev.flatlaf.extras.FlatSVGIcon
-import com.formdev.flatlaf.extras.FlatSVGUtils
 import com.sk.cryptoutils.app.AppLogger
 import java.awt.GraphicsEnvironment
 import java.awt.Image
+import java.awt.RenderingHints
 import java.awt.Taskbar
 import java.awt.Window
+import java.awt.image.BaseMultiResolutionImage
+import java.awt.image.BufferedImage
+import java.io.IOException
 import java.net.URL
+import javax.imageio.ImageIO
 import javax.swing.Icon
+import javax.swing.ImageIcon
 import javax.swing.JOptionPane
 
 object AppIcons {
 
-    const val RESOURCE = "/icons/app/devutils.svg"
+    const val RESOURCE = "/icons/app/devutils.png"
     const val TASKBAR_SIZE = 256
     const val ABOUT_SIZE = 64
 
     val WINDOW_SIZES: List<Int> = listOf(16, 20, 24, 32, 40, 48, 64, 128, 256)
 
     fun windowImages(resource: String = RESOURCE): List<Image> {
-        val url = locate(resource, STAGE_WINDOW_IMAGES) ?: return emptyList()
+        val source = load(resource, STAGE_WINDOW_IMAGES) ?: return emptyList()
         return attempt(STAGE_WINDOW_IMAGES, resource) {
-            WINDOW_SIZES.map { size -> FlatSVGUtils.svg2image(url, size, size) }
+            WINDOW_SIZES.map { size -> scaled(source, size) }
         }.orEmpty()
     }
 
@@ -36,11 +40,11 @@ object AppIcons {
     }
 
     fun aboutIcon(resource: String = RESOURCE): Icon? {
-        val url = locate(resource, STAGE_ABOUT_ICON) ?: return null
-        val icon = attempt(STAGE_ABOUT_ICON, resource) { FlatSVGIcon(url).derive(ABOUT_SIZE, ABOUT_SIZE) } ?: return null
-        if (icon.hasFound()) return icon
-        warn(STAGE_ABOUT_ICON, UNREADABLE, resource)
-        return null
+        val source = load(resource, STAGE_ABOUT_ICON) ?: return null
+        return attempt(STAGE_ABOUT_ICON, resource) {
+            val variants = ABOUT_SIZES.map { size -> scaled(source, size) }
+            ImageIcon(BaseMultiResolutionImage(*variants.toTypedArray()))
+        }
     }
 
     fun installTaskbar(image: Image): Boolean {
@@ -63,6 +67,31 @@ object AppIcons {
         return url
     }
 
+    private fun load(resource: String, stage: String): BufferedImage? {
+        val url = locate(resource, stage) ?: return null
+        val image = try {
+            ImageIO.read(url)
+        } catch (failure: IOException) {
+            warn(stage, failure.javaClass.name, resource)
+            return null
+        }
+        if (image == null) warn(stage, UNREADABLE, resource)
+        return image
+    }
+
+    private fun scaled(source: BufferedImage, size: Int): BufferedImage {
+        val image = BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB)
+        val graphics = image.createGraphics()
+        try {
+            graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC)
+            graphics.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY)
+            graphics.drawImage(source, 0, 0, size, size, null)
+        } finally {
+            graphics.dispose()
+        }
+        return image
+    }
+
     private fun <T> attempt(stage: String, resource: String, block: () -> T): T? =
         try {
             block()
@@ -80,6 +109,7 @@ object AppIcons {
     private const val STAGE_ROOT_FRAME = "root-frame"
     private const val STAGE_TASKBAR = "taskbar"
     private const val STAGE_ABOUT_ICON = "about-icon"
+    private val ABOUT_SIZES = listOf(ABOUT_SIZE, 80, 96, 112, 128, 160, 192, 256, 512)
     private const val MISSING = "missing-resource"
     private const val UNREADABLE = "unreadable-resource"
 }

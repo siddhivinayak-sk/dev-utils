@@ -105,6 +105,8 @@ object MenuLayout {
                 item(ShellActionIds.SHORTCUTS),
                 item(ShellActionIds.OPEN_LOG_FOLDER),
                 MenuSlot.Separator,
+                item(ShellActionIds.CHECK_UPDATES),
+                item(ShellActionIds.ABOUT_DEVICE),
                 item(ShellActionIds.ABOUT)
             )
         )

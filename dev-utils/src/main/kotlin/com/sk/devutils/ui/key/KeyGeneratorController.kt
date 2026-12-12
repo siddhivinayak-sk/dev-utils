@@ -62,7 +62,8 @@ class KeyGeneratorController(
     }
 
     private fun adapt(option: UtilityOption): UtilityOption? = when (option.key) {
-        KeyGeneratorTool.OPTION_PRIVATE_KEY_PASSWORD -> null
+        KeyGeneratorTool.OPTION_PRIVATE_KEY_PASSWORD, KeyGeneratorTool.OPTION_DOCUMENT, KeyGeneratorTool.OPTION_DSA_PARAMETERS,
+        KeyGeneratorTool.OPTION_SUBJECT, KeyGeneratorTool.OPTION_VALIDITY_DAYS -> null
         KeyGeneratorTool.OPTION_KEY_TYPE -> (option as UtilityOption.Choice).let { choice ->
             val names = context.keyTypes.map { it.name }
             choice.copy(values = names, default = names.first())

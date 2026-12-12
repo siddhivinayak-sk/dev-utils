@@ -3,6 +3,7 @@ package com.sk.devutils.app
 import com.sk.devutils.persist.SecretFields
 import com.sk.devutils.util.UtilityRegistry
 import com.sk.devutils.util.spi.SecretOptions
+import com.sk.devutils.util.spi.OneShotOptions
 
 object SessionSecrets {
 
@@ -11,7 +12,7 @@ object SessionSecrets {
         if (descriptor == null) {
             SecretFields.NONE
         } else {
-            SecretFields(SecretOptions.keys(descriptor), descriptor.sensitiveInput)
+            SecretFields(SecretOptions.keys(descriptor) + OneShotOptions.keys(descriptor), descriptor.sensitiveInput)
         }
     }
 }

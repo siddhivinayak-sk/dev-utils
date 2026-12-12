@@ -24,8 +24,11 @@ import java.security.PrivateKey
 import java.security.PublicKey
 import java.security.cert.CertificateFactory
 import java.security.interfaces.ECPublicKey
+import java.security.interfaces.DSAPrivateKey
+import java.security.interfaces.DSAPublicKey
 import java.security.interfaces.RSAPublicKey
 import java.util.Base64
+import java.util.IdentityHashMap
 import org.bouncycastle.asn1.ASN1ObjectIdentifier
 import org.bouncycastle.asn1.ASN1Primitive
 import org.bouncycastle.asn1.DERNull
@@ -42,6 +45,8 @@ import org.bouncycastle.asn1.x9.X9ObjectIdentifiers
 import org.bouncycastle.cert.X509CertificateHolder
 import org.bouncycastle.crypto.params.ECPrivateKeyParameters
 import org.bouncycastle.crypto.params.ECPublicKeyParameters
+import org.bouncycastle.crypto.params.DSAPrivateKeyParameters
+import org.bouncycastle.crypto.params.DSAPublicKeyParameters
 import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
 import org.bouncycastle.crypto.params.Ed25519PublicKeyParameters
 import org.bouncycastle.crypto.params.Ed448PrivateKeyParameters
@@ -277,15 +282,20 @@ class KeyLoader {
         val privateKeys = mutableListOf<PrivateKey>()
         val publicKeys = mutableListOf<PublicKey>()
         val certificates = mutableListOf<ByteArray>()
+        val originalEncodings = IdentityHashMap<PrivateKey, ByteArray>()
         try {
             PEMParser(StringReader(normalized)).use { parser ->
                 var obj = parser.readObject()
                 while (obj != null) {
-                    consumePemObject(obj, hints, keyPairs, privateKeys, publicKeys, certificates)
+                    consumePemObject(obj, hints, keyPairs, privateKeys, publicKeys, certificates, originalEncodings)
                     obj = parser.readObject()
                 }
             }
-            return assemble(KeyFormat.PEM, keyPairs, privateKeys, publicKeys, certificates)
+            if (hints.preservePrivateEncoding) {
+                require(keyPairs.size + privateKeys.size <= 1 && publicKeys.size <= 1 &&
+                    (keyPairs.isEmpty() || publicKeys.isEmpty())) { "Multiple key blocks cannot be checked unambiguously" }
+            }
+            return assemble(KeyFormat.PEM, keyPairs, privateKeys, publicKeys, certificates, originalEncodings)
         } catch (needed: InteractionNeeded) {
             throw needed
         } catch (failure: Exception) {
@@ -304,24 +314,35 @@ class KeyLoader {
         keyPairs: MutableList<java.security.KeyPair>,
         privateKeys: MutableList<PrivateKey>,
         publicKeys: MutableList<PublicKey>,
-        certificates: MutableList<ByteArray>
+        certificates: MutableList<ByteArray>,
+        originalEncodings: MutableMap<PrivateKey, ByteArray>
     ) {
+        fun addPrivate(info: PrivateKeyInfo) {
+            val privateKey = converter.getPrivateKey(info)
+            privateKeys.add(privateKey)
+            if (hints.preservePrivateEncoding) originalEncodings[privateKey] = info.encoded
+        }
+        fun addPair(pair: PEMKeyPair) {
+            val keyPair = converter.getKeyPair(pair)
+            keyPairs.add(keyPair)
+            if (hints.preservePrivateEncoding) originalEncodings[keyPair.private] = pair.privateKeyInfo.encoded
+        }
         when (obj) {
             is PEMKeyPair -> if (obj.publicKeyInfo == null) {
-                privateKeys.add(converter.getPrivateKey(obj.privateKeyInfo))
+                addPrivate(obj.privateKeyInfo)
             } else {
-                keyPairs.add(converter.getKeyPair(obj))
+                addPair(obj)
             }
-            is PrivateKeyInfo -> privateKeys.add(converter.getPrivateKey(obj))
+            is PrivateKeyInfo -> addPrivate(obj)
             is PEMEncryptedKeyPair -> {
                 val password = requirePassword(hints, KeyFormat.PEM)
                 val decryptor = JcePEMDecryptorProviderBuilder().setProvider(provider).build(password)
-                keyPairs.add(converter.getKeyPair(obj.decryptKeyPair(decryptor)))
+                addPair(obj.decryptKeyPair(decryptor))
             }
             is PKCS8EncryptedPrivateKeyInfo -> {
                 val password = requirePassword(hints, KeyFormat.PEM)
                 val decryptor = JceOpenSSLPKCS8DecryptorProviderBuilder().setProvider(provider).build(password)
-                privateKeys.add(converter.getPrivateKey(obj.decryptPrivateKeyInfo(decryptor)))
+                addPrivate(obj.decryptPrivateKeyInfo(decryptor))
             }
             is SubjectPublicKeyInfo -> publicKeys.add(converter.getPublicKey(obj))
             is X509CertificateHolder -> certificates.add(obj.encoded)
@@ -343,7 +364,7 @@ class KeyLoader {
         runCatching {
             val info = PrivateKeyInfo.getInstance(ASN1Primitive.fromByteArray(bytes))
             val priv = converter.getPrivateKey(info)
-            return privateKeyResult(KeyFormat.DER, priv)
+            return privateKeyResult(KeyFormat.DER, priv, info.encoded.takeIf { hints.preservePrivateEncoding })
         }
         runCatching {
             val info = SubjectPublicKeyInfo.getInstance(ASN1Primitive.fromByteArray(bytes))
@@ -353,13 +374,13 @@ class KeyLoader {
         runCatching {
             val rsa = Asn1RsaPrivateKey.getInstance(ASN1Primitive.fromByteArray(bytes))
             val info = PrivateKeyInfo(AlgorithmIdentifier(PKCSObjectIdentifiers.rsaEncryption, DERNull.INSTANCE), rsa)
-            return privateKeyResult(KeyFormat.DER, converter.getPrivateKey(info))
+            return privateKeyResult(KeyFormat.DER, converter.getPrivateKey(info), info.encoded.takeIf { hints.preservePrivateEncoding })
         }
         runCatching {
             val ec = Asn1EcPrivateKey.getInstance(ASN1Primitive.fromByteArray(bytes))
             val parameters = requireNotNull(ec.parametersObject) { "The EC private key does not name its curve" }
             val info = PrivateKeyInfo(AlgorithmIdentifier(X9ObjectIdentifiers.id_ecPublicKey, parameters), ec)
-            return privateKeyResult(KeyFormat.DER, converter.getPrivateKey(info))
+            return privateKeyResult(KeyFormat.DER, converter.getPrivateKey(info), info.encoded.takeIf { hints.preservePrivateEncoding })
         }
         runCatching {
             val rsa = Asn1RsaPublicKey.getInstance(ASN1Primitive.fromByteArray(bytes))
@@ -374,8 +395,9 @@ class KeyLoader {
         val encrypted = PKCS8EncryptedPrivateKeyInfo(bytes)
         val password = requirePassword(hints, KeyFormat.DER)
         val decryptor = JceOpenSSLPKCS8DecryptorProviderBuilder().setProvider(provider).build(password)
-        val priv = converter.getPrivateKey(encrypted.decryptPrivateKeyInfo(decryptor))
-        return privateKeyResult(KeyFormat.DER, priv)
+        val info = encrypted.decryptPrivateKeyInfo(decryptor)
+        val priv = converter.getPrivateKey(info)
+        return privateKeyResult(KeyFormat.DER, priv, info.encoded.takeIf { hints.preservePrivateEncoding })
     }
 
     private fun loadJwk(text: String, hints: KeyLoadHints): KeyLoadResult =
@@ -523,20 +545,22 @@ class KeyLoader {
         keyPairs: List<java.security.KeyPair>,
         privateKeys: List<PrivateKey>,
         publicKeys: List<PublicKey>,
-        certificates: List<ByteArray>
+        certificates: List<ByteArray>,
+        originalEncodings: Map<PrivateKey, ByteArray>
     ): KeyLoadResult {
         val privateKey = keyPairs.firstOrNull()?.private ?: privateKeys.firstOrNull()
         if (certificates.isNotEmpty()) {
             return certificateResult(format, certificates, privateKey)
         }
         if (privateKey != null) {
+            val originalEncoding = originalEncodings[privateKey]
             val publicKey = keyPairs.firstOrNull()?.public
                 ?: publicKeys.firstOrNull()
-                ?: derivePublicKey(privateKey)
+                ?: derivePublicKey(privateKey, originalEncoding)
             return if (publicKey != null) {
-                keyPairResult(format, publicKey, privateKey)
+                keyPairResult(format, publicKey, privateKey, originalEncoding)
             } else {
-                privateKeyResult(format, privateKey)
+                privateKeyResult(format, privateKey, originalEncoding)
             }
         }
         val publicKey = publicKeys.firstOrNull()
@@ -544,11 +568,11 @@ class KeyLoader {
         return publicKeyResult(format, publicKey)
     }
 
-    private fun keyPairResult(format: KeyFormat, publicKey: PublicKey, privateKey: PrivateKey?): KeyLoadResult {
+    private fun keyPairResult(format: KeyFormat, publicKey: PublicKey, privateKey: PrivateKey?, privateEncoding: ByteArray? = null): KeyLoadResult {
         val description = describePublic(publicKey, format)
         val publicData = PublicKeyData(publicKey.encoded, KeyFormat.DER, description.publicFingerprintSha256!!)
         val material = if (privateKey != null) {
-            KeyMaterial.Pair(publicData, SecretMaterial(privateKey.encoded, KeyFormat.DER))
+            KeyMaterial.Pair(publicData, SecretMaterial(privateEncoding ?: privateKey.encoded, KeyFormat.DER))
         } else {
             KeyMaterial.PublicOnly(publicData)
         }
@@ -558,13 +582,13 @@ class KeyLoader {
     private fun publicKeyResult(format: KeyFormat, publicKey: PublicKey): KeyLoadResult =
         keyPairResult(format, publicKey, null)
 
-    private fun privateKeyResult(format: KeyFormat, privateKey: PrivateKey): KeyLoadResult {
-        val publicKey = derivePublicKey(privateKey)
+    private fun privateKeyResult(format: KeyFormat, privateKey: PrivateKey, privateEncoding: ByteArray? = null): KeyLoadResult {
+        val publicKey = derivePublicKey(privateKey, privateEncoding)
         if (publicKey != null) {
-            return keyPairResult(format, publicKey, privateKey)
+            return keyPairResult(format, publicKey, privateKey, privateEncoding)
         }
         val description = KeyDescription(KeyKind.NONE, privateKey.algorithm, null, null, null, format)
-        val material = KeyMaterial.PrivateOnly(SecretMaterial(privateKey.encoded, KeyFormat.DER))
+        val material = KeyMaterial.PrivateOnly(SecretMaterial(privateEncoding ?: privateKey.encoded, KeyFormat.DER))
         return KeyLoadResult(material, description, emptyList())
     }
 
@@ -595,7 +619,13 @@ class KeyLoader {
         return KeyLoadResult(material, description, emptyList())
     }
 
-    private fun derivePublicKey(privateKey: PrivateKey): PublicKey? {
+    private fun derivePublicKey(privateKey: PrivateKey, originalEncoding: ByteArray?): PublicKey? {
+        if (originalEncoding != null && privateKey is DSAPrivateKey) {
+            val parameters = privateKey.params ?: return null
+            if (originalEncoding.size > 16384 || parameters.p.signum() <= 0 ||
+                parameters.p.bitLength() > 3072 || privateKey.x.signum() <= 0 || privateKey.x.bitLength() > 256
+            ) return null
+        }
         val params = runCatching { PrivateKeyFactory.createKey(privateKey.encoded) }.getOrNull() ?: return null
         val publicParams = when (params) {
             is RSAPrivateCrtKeyParameters -> RSAKeyParameters(false, params.modulus, params.publicExponent)
@@ -604,6 +634,8 @@ class KeyLoader {
                 val point = domain.g.multiply(params.d).normalize()
                 ECPublicKeyParameters(point, domain)
             }
+            is DSAPrivateKeyParameters ->
+                DSAPublicKeyParameters(params.parameters.g.modPow(params.x, params.parameters.p), params.parameters)
             is Ed25519PrivateKeyParameters -> params.generatePublicKey()
             is Ed448PrivateKeyParameters -> params.generatePublicKey()
             is X25519PrivateKeyParameters -> params.generatePublicKey()
@@ -628,6 +660,9 @@ class KeyLoader {
                 format
             )
             X9ObjectIdentifiers.id_ecPublicKey -> describeEc(publicKey, info, fingerprintValue, format)
+            X9ObjectIdentifiers.id_dsa -> KeyDescription(
+                KeyKind.DSA, "DSA", (publicKey as DSAPublicKey).params.p.bitLength(), null, fingerprintValue, format
+            )
             EdECObjectIdentifiers.id_Ed25519 -> edwards("Ed25519", KeyKind.EDWARDS, fingerprintValue, format)
             EdECObjectIdentifiers.id_Ed448 -> edwards("Ed448", KeyKind.EDWARDS, fingerprintValue, format)
             EdECObjectIdentifiers.id_X25519 -> edwards("X25519", KeyKind.MONTGOMERY, fingerprintValue, format)

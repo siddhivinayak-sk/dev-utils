@@ -10,6 +10,7 @@ import com.sk.devutils.ui.shell.ApplicationStatus
 import com.sk.devutils.ui.shell.UtilityTab
 import com.sk.devutils.util.spi.UtilityRequest
 import com.sk.devutils.util.spi.UtilityResult
+import com.sk.devutils.util.spi.OneShotOptions
 
 interface TabRunView {
     fun runStarted()
@@ -80,7 +81,7 @@ class TabRunController(
             return false
         }
         tab.inputText = entry.input.inputText
-        tab.options = entry.input.options
+        tab.options = OneShotOptions.reset(tab.utility.descriptor, entry.input.options)
         tab.output = entry.result
         return true
     }
@@ -126,7 +127,8 @@ class TabRunController(
         }
         tab.output = success.result
         if (auto) return
-        history.record(input, success.result, success.elapsedMillis)
+        history.record(input.copy(options = OneShotOptions.reset(tab.utility.descriptor, input.options)),
+            success.result, success.elapsedMillis)
         notifyStatus(ApplicationStatus.SUCCEEDED)
     }
 

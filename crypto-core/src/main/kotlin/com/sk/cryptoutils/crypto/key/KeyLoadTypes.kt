@@ -13,7 +13,8 @@ sealed interface KeySource {
 data class KeyLoadHints(
     val password: CharArray? = null,
     val alias: String? = null,
-    val selectedKid: String? = null
+    val selectedKid: String? = null,
+    val preservePrivateEncoding: Boolean = false
 )
 
 enum class InteractionKind { PASSWORD, ALIAS, KID }

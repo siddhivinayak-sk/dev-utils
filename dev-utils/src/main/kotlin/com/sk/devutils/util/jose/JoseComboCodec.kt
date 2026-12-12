@@ -93,7 +93,8 @@ data class WrapOptions(
     val apv: String = "",
     val zip: Boolean = false,
     val p2c: Int = JoseComboCodec.DEFAULT_P2C,
-    val maxP2c: Int = JweService.MAX_PBES2_COUNT
+    val maxP2c: Int = JweService.MAX_PBES2_COUNT,
+    val includeContentType: Boolean = false
 )
 
 class UnwrapReport(
@@ -262,6 +263,9 @@ class JoseComboCodec(
         val encryptionPlan = if (encrypts) encryptionPlan(options, signs) else null
         val findings = mutableListOf<JoseFinding>()
         if (encryptionPlan?.algorithm == RSA1_5) findings += JoseComboFindings.legacyRsa15()
+        if (signs && encryptionPlan != null &&
+            !(encryptionPlan.header["cty"] as? String).equals(CTY_JWT, ignoreCase = true)
+        ) findings += JoseComboFindings.nestedWithoutContentTypeOnWrap()
         val claimsJson = if (options.addStandardClaims) withStandardClaims(body.trim(), options.lifetimeSeconds) else body.trim()
         val signed = signingPlan?.let { sign(it, claimsJson) }
         val encrypted = encryptionPlan?.let { encrypt(it, signed?.token ?: claimsJson) }
@@ -837,7 +841,7 @@ class JoseComboCodec(
             ?: throw JoseProblem(KEY_ENCRYPTION_KEY, JoseComboFindings.text("error.encryptionKeyRequired"))
         val header = linkedMapOf<String, Any?>("alg" to algorithm, "enc" to encryption)
         header.putAll(customHeaders(options.jweHeaders, KEY_JWE_HEADERS, JWE_RESERVED))
-        if (nested) header["cty"] = CTY_JWT
+        if (nested && options.includeContentType) header["cty"] = CTY_JWT
         if (options.zip) header[ZIP] = ZIP_DEFLATE
         if (algorithm.startsWith(ECDH_PREFIX)) {
             if (options.apu.isNotEmpty()) header["apu"] = Base64URL.encode(options.apu.toByteArray(Charsets.UTF_8)).toString()

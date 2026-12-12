@@ -57,8 +57,13 @@ sealed interface UtilityOption {
         override val key: String,
         override val label: String,
         val default: Boolean,
-        override val visibleWhen: OptionCondition? = null
-    ) : UtilityOption
+        override val visibleWhen: OptionCondition? = null,
+        val oneShot: Boolean = false
+    ) : UtilityOption {
+        init {
+            require(!oneShot || !default)
+        }
+    }
 
     data class IntRange(
         override val key: String,
@@ -89,3 +94,12 @@ sealed interface UtilityOption {
 }
 
 enum class FileLoad { NONE, TEXT, KEY }
+
+object OneShotOptions {
+    fun keys(descriptor: UtilityDescriptor): Set<String> =
+        descriptor.options.filterIsInstance<UtilityOption.Toggle>()
+            .filter { it.oneShot }.mapTo(LinkedHashSet()) { it.key }
+
+    fun reset(descriptor: UtilityDescriptor, values: Map<String, String>): Map<String, String> =
+        values + keys(descriptor).associateWith { "false" }
+}

@@ -29,6 +29,8 @@ A failure names its stage: parsing, key loading, decryption, verification, signi
 When the claims contain `exp`, `nbf` or `iat`, each is checked against the current time with the Clock skew, and each result appears in Details and in Preview as a passed or failed check. A claim that is not a number is reported.
 ## Inputs
 Unwrap: the token. A compact JWT has three segments and a compact JWE has five. A JWE in general or flattened JSON serialization is also accepted. A JWS in JSON serialization is not accepted. Use the compact form. Wrap: the JSON body. It must be a JSON object, unless you produce only a JWE and do not add standard claims. In that case any text is encrypted as it is.
+
+In an input or output editor containing a complete JSON object, hover over a top-level numeric `iat`, `nbf` or `exp` value to see its UTC time. This does not validate the token. Hover is unavailable for compact tokens, reports, duplicate JSON keys, documents over 65,536 UTF-16 code units, numeric tokens over 128 characters and values outside the supported time range.
 ## Options
 ### Mode
 Values: Unwrap, Wrap. Default: Unwrap. Shown: always.
@@ -61,7 +63,7 @@ Values: a whole number from 0 to 600. Default: 60. Shown: when Mode is Unwrap.
 Applied to the `exp`, `nbf` and `iat` checks.
 ### Produce
 Values: JWT inside a JWE (nested), JWT only, JWE only. Default: JWT inside a JWE (nested). Shown: when Mode is Wrap.
-JWT only signs the body. JWE only encrypts the body. The nested form signs the body and encrypts the signed JWT, with `cty` set to `JWT`.
+JWT only signs the body. JWE only encrypts the body. The nested form signs the body and encrypts the signed JWT.
 ### Signing algorithm
 Values: HS256, HS384, HS512, RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512, EdDSA. Default: RS256. Shown: when Mode is Wrap and a JWT is produced.
 `none` is not offered and is refused.
@@ -79,6 +81,9 @@ Values: A128CBC-HS256, A192CBC-HS384, A256CBC-HS512, A128GCM, A192GCM, A256GCM. 
 Values: PEM public key, JWK or shared secret. Default: empty. Shown: when Mode is Wrap and a JWE is produced. Secret.
 ### Custom JWE header fields (JSON)
 Values: a JSON object. Default: empty. Shown: when Mode is Wrap and a JWE is produced.
+### Include cty=JWT for nested JWT
+Values: on or off. Default: off. Shown: when wrapping a nested JWT.
+When on, the JWE header contains `cty=JWT`. When off, custom JWE headers are preserved. RFC 7519 requires `cty=JWT` for nested JWTs, so the tool warns when it is absent or different.
 ### Agreement PartyUInfo (apu)
 Values: text. Default: empty. Shown: when the key management algorithm is one of the ECDH-ES algorithms.
 ### Agreement PartyVInfo (apv)
@@ -96,7 +101,7 @@ Values: a whole number from 1 to 31,536,000. Default: 3600. Shown: when Mode is 
 | Tab | Shows |
 |---|---|
 | Output | Unwrap: the claims as JSON, or the decoded payload as text. Wrap: the token, which is the nested JWE, the JWT or the JWE depending on Produce. |
-| Preview | A table with the token type, the JWE protected header, the inner JWS header, the claims and each time check (Unwrap), or the JWT header, JWT payload and JWE header (Wrap). |
+| Preview | A table with the token type, the JWE protected header, the inner JWS header, the claims and each time check (Unwrap), or the inner signed JWT, JWT header, JWT payload and JWE header (Wrap). |
 | Details | The token type, whether it is nested, the algorithms, the signature state, the verified flag, the failed stage and cause, each header, the decrypted JWT, the claims and each token segment, so that you can copy any of them. |
 | History | The earlier runs of this tab, each restorable. |
 The verdict is valid only when the signature is verified and every check passed. It is invalid when the signature failed or a check failed. When nothing was verified, there is no verdict.

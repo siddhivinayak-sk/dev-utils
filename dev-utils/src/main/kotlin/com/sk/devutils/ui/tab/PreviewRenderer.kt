@@ -4,6 +4,7 @@ import com.sk.devutils.i18n.Messages
 import com.sk.devutils.ui.diff.DiffViewMode
 import com.sk.devutils.ui.diff.DiffViewer
 import com.sk.devutils.ui.settings.AppearanceService
+import com.sk.devutils.ui.time.TimeZoneTimelinePanel
 import com.sk.devutils.util.compare.TextCompareTool
 import com.sk.devutils.util.spi.PreviewModel
 import java.awt.BorderLayout
@@ -17,6 +18,7 @@ import javax.swing.JEditorPane
 import javax.swing.JLabel
 import javax.swing.JPanel
 import javax.swing.JScrollPane
+import javax.swing.JSplitPane
 import javax.swing.JTable
 import javax.swing.JTree
 import javax.swing.SwingConstants
@@ -61,6 +63,11 @@ class PreviewRenderer(private val appearanceService: AppearanceService?) {
         is PreviewModel.ImageComparison -> RenderedPreview(ImageComparePanel(preview))
         is PreviewModel.HtmlDocument -> RenderedPreview(html(preview))
         is PreviewModel.KeyValueTable -> RenderedPreview(table(preview))
+        is PreviewModel.TimeZoneTimeline -> RenderedPreview(
+            JSplitPane(JSplitPane.VERTICAL_SPLIT, TimeZoneTimelinePanel(preview), tableOf(preview.rows)).apply {
+                resizeWeight = 0.7
+            }
+        )
         is PreviewModel.Table -> RenderedPreview(columns(preview))
         is PreviewModel.GroupedLists -> RenderedPreview(groups(preview))
         is PreviewModel.DiffResult -> diff(preview, primaryText, secondaryText, options)

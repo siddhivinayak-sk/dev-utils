@@ -3,6 +3,7 @@ package com.sk.devutils.mcp
 import com.sk.cryptoutils.mcp.McpToolAnnotations
 import com.sk.devutils.util.UtilityRegistry
 import com.sk.devutils.util.crypto.CryptoUtilityCatalog
+import com.sk.devutils.util.inspect.CertificateDecoderTool
 import com.sk.devutils.util.spi.Utility
 import com.sk.devutils.util.spi.UtilityCategory
 import com.sk.devutils.util.spi.UtilityDescriptor
@@ -39,12 +40,13 @@ object UtilityMcpToolCatalog {
 
     private val binaryOutputIds: Set<String> = setOf(
         "pdf.creator", "pdf.organizer", "pdf.forms", "pdf.security", "pdf.redactor", "pdf.pdfa-repairer", "pdf.ocr",
-        "image-convert", "image-compress", "gzip"
+        "image-convert", "image-compress", "gzip", "qr-generator", "keystore"
     )
 
     private val newFileOutputIds: Set<String> = setOf("pdf.redactor", "pdf.pdfa-repairer", "pdf.ocr")
 
     private val flags: Map<String, Flags> = mapOf(
+        "jvm_security_audit" to Flags(readOnly = true, enabled = false),
         "jwks_convert" to Flags(readOnly = true, open = true, enabled = false),
         "pdf_create" to Flags(readOnly = false),
         "pdf_organize" to Flags(readOnly = false),
@@ -61,7 +63,10 @@ object UtilityMcpToolCatalog {
         "notes_create" to Flags(readOnly = false, idempotent = false, enabled = false),
         "notes_update" to Flags(readOnly = false, destructive = true, enabled = false),
         "notes_search" to Flags(readOnly = true, enabled = false),
-        "notes_delete" to Flags(readOnly = false, destructive = true, enabled = false)
+        "notes_delete" to Flags(readOnly = false, destructive = true, enabled = false),
+        "ca_record_sign" to Flags(readOnly = false, destructive = true, enabled = false),
+        "ca_mark_revoked" to Flags(readOnly = false, destructive = true, enabled = false),
+        "ca_create_recorded_crl" to Flags(readOnly = false, destructive = true, enabled = false)
     )
 
     fun build(
@@ -101,11 +106,89 @@ object UtilityMcpToolCatalog {
         val descriptor = utility.descriptor
         return when (descriptor.id) {
             JOSE_COMBO_ID -> joseTools(utility, limits)
+            CertificateDecoderTool.ID -> certificateTools(utility, limits)
             NOTES_ID -> notesTools(utility, limits)
             TEXT_SUITE_ID -> textTools(utility, limits)
             HTTP_CLIENT_ID -> listOf(runTool(utility, limits, Spec(toolName(descriptor.id), inputRequired = false))) + httpSpecials(descriptor)
             else -> listOf(runTool(utility, limits, Spec(toolName(descriptor.id))))
         }
+    }
+
+    private fun certificateTools(utility: Utility, limits: UtilityMcpLimits): List<UtilityMcpTool> {
+        val general = runTool(utility, limits, Spec(toolName(utility.descriptor.id)))
+        val actions = listOf(
+            Spec(
+                name = "ca_record_sign",
+                title = "Record Certificate Issuance",
+                description = "Sign a CSR and durably record its certificate by caller-provided operation UUID",
+                fixed = mapOf(CertificateDecoderTool.DOCUMENT_TYPE to CertificateDecoderTool.SIGN_CSR_RECORDED),
+                requiredOptions = setOf(
+                    CertificateDecoderTool.CA_OPERATION_ID,
+                    CertificateDecoderTool.CA_CERTIFICATE,
+                    CertificateDecoderTool.CA_PRIVATE_KEY,
+                    CertificateDecoderTool.CA_CONFIRM_RECORDING,
+                    CertificateDecoderTool.CONFIRM_SIGN
+                )
+            ),
+            Spec(
+                name = "ca_mark_revoked",
+                title = "Mark Recorded Certificate Revoked",
+                description = "Record an immutable local revocation reason for an issued certificate UUID",
+                fixed = mapOf(CertificateDecoderTool.DOCUMENT_TYPE to CertificateDecoderTool.CA_REVOKE),
+                acceptsInput = false,
+                inputRequired = false,
+                requiredOptions = setOf(
+                    CertificateDecoderTool.CA_OPERATION_ID,
+                    CertificateDecoderTool.CA_CERTIFICATE,
+                    CertificateDecoderTool.CA_REVOCATION_REASON,
+                    CertificateDecoderTool.CA_CONFIRM_REVOCATION
+                )
+            ),
+            Spec(
+                name = "ca_create_recorded_crl",
+                title = "Create Recorded CRL",
+                description = "Sign and durably record a CRL snapshot using a caller-provided operation UUID",
+                fixed = mapOf(CertificateDecoderTool.DOCUMENT_TYPE to CertificateDecoderTool.CA_CRL_CREATE),
+                acceptsInput = false,
+                inputRequired = false,
+                requiredOptions = setOf(
+                    CertificateDecoderTool.CA_OPERATION_ID,
+                    CertificateDecoderTool.CA_CERTIFICATE,
+                    CertificateDecoderTool.CA_PRIVATE_KEY
+                )
+            )
+        ).map { spec -> caSideEffectTool(utility, limits, spec) }
+        return listOf(general) + actions
+    }
+
+    private fun caSideEffectTool(utility: Utility, limits: UtilityMcpLimits, spec: Spec): UtilityMcpTool {
+        val descriptor = utility.descriptor
+        val plan = UtilityMcpSchemaPlan(
+            fixedOptions = spec.fixed,
+            acceptsInput = spec.acceptsInput,
+            inputRequired = spec.inputRequired,
+            requiredOptions = spec.requiredOptions,
+            limits = limits
+        )
+        val flag = flagsFor(spec.name, descriptor)
+        val title = spec.title ?: descriptor.displayName
+        return UtilityMcpTool(
+            name = spec.name,
+            title = title,
+            description = UtilityMcpToolSchema.cap(spec.description ?: descriptor.summary, UtilityMcpToolSchema.MAX_TOOL_DESCRIPTION),
+            utilityId = descriptor.id,
+            category = descriptor.category,
+            role = UtilityMcpToolRole.CA_SIDE_EFFECT,
+            fixedOptions = spec.fixed,
+            inputSchema = UtilityMcpToolSchema.build(descriptor, plan),
+            annotations = annotations(title, flag),
+            defaultEnabled = flag.enabled,
+            secretArguments = UtilityMcpToolSchema.secretArguments(descriptor, plan),
+            acceptsFilePaths = spec.acceptsInput && descriptor.inputKind.acceptsBinary,
+            writesFiles = false,
+            requiresOutputPath = false,
+            networkAccess = false
+        )
     }
 
     private fun joseTools(utility: Utility, limits: UtilityMcpLimits): List<UtilityMcpTool> = listOf(

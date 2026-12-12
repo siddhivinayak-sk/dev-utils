@@ -11,7 +11,6 @@ import com.sk.devutils.i18n.Messages
 import com.sk.devutils.persist.RestoreOutcome
 import com.sk.devutils.persist.SessionPolicy
 import com.sk.devutils.ui.error.FailureKind
-import com.sk.devutils.util.crypto.CryptoUtilityCatalog
 import com.sk.devutils.util.encoding.Base64Tool
 import com.sk.devutils.util.spi.UtilityRequest
 import java.nio.file.Files
@@ -51,7 +50,6 @@ class DevUtilsBootstrapDegradationTest {
             assertFalse(Files.exists(location.databaseFile))
             assertEquals(RestoreOutcome.FRESH, context.session.outcome)
             assertEquals(SessionPolicy().emptySession(), context.session.state)
-            assertEquals(27 + 5 + 14 + CryptoUtilityCatalog.tools.size + CryptoUtilityCatalog.standaloneIds.size, context.registry.size)
 
             val restore = context.restoreTabs()
             assertEquals(listOf(SessionPolicy.DEFAULT_EMPTY_TAB_UTILITY_ID), restore.tabs.map { it.utilityId })

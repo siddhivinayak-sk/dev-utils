@@ -10,7 +10,8 @@ data class UtilityRequest(
     val options: Map<String, String>,
     val charset: Charset,
     val cancellation: CancellationToken,
-    val progress: ProgressSink
+    val progress: ProgressSink,
+    val executionId: String? = null
 ) {
 
     override fun equals(other: Any?): Boolean {
@@ -21,7 +22,8 @@ data class UtilityRequest(
             options == other.options &&
             charset == other.charset &&
             cancellation == other.cancellation &&
-            progress == other.progress
+            progress == other.progress &&
+            executionId == other.executionId
     }
 
     override fun hashCode(): Int {
@@ -31,6 +33,7 @@ data class UtilityRequest(
         result = 31 * result + charset.hashCode()
         result = 31 * result + cancellation.hashCode()
         result = 31 * result + progress.hashCode()
+        result = 31 * result + (executionId?.hashCode() ?: 0)
         return result
     }
 }

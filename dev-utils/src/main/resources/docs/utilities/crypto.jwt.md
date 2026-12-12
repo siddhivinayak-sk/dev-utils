@@ -16,6 +16,8 @@ Use it for advanced claim validation and for algorithms or key types that the JW
 ## Inputs
 When building, the claims come from the options. Custom claims (JSON) adds more, and the Input editor is not used. When validating, the Input editor holds the token. The Key is a shared secret for HS algorithms, otherwise the private key to build and the public key to validate. Key and Key password are secret options. They are masked, never written to the saved session, and kept only in Presets, which are encrypted under the Master Password when one is set.
 
+In an input or output editor containing a complete JSON object, hover over a top-level numeric `iat`, `nbf` or `exp` value to see its UTC time. This does not validate the token. Hover is unavailable for compact tokens, reports, duplicate JSON keys, documents over 65,536 UTF-16 code units, numeric tokens over 128 characters and values outside the supported time range.
+
 ## Options
 ### Algorithm
 Values: jwt. Default: jwt. Shown: always.
@@ -77,6 +79,11 @@ Values: text. Default: empty. Shown: always.
 
 Written to the header as `kid`.
 
+### Include nested content type (cty=JWT)
+Values: on or off. Default: off. Shown: when Direction is Create.
+
+For NESTED tokens, adds `cty=JWT` to the outer JWE. RFC 7519 requires this for nested JWT interoperability. When it is off, a warning is shown; validate by selecting NESTED explicitly and leaving header-based mode detection off.
+
 ### Issuer (iss)
 Values: text. Default: empty. Shown: always.
 
@@ -135,7 +142,7 @@ Extra claims to add when building. The text must be valid JSON.
 ### Use mode and algorithms from the token header
 Values: on or off. Default: off. Shown: when Direction is Decode and validate.
 
-When on, Token mode, Sign algorithm, Key management (alg), and Content encryption (enc) are read from the token header instead of the options. A token whose header says alg none is still reported as not verified unless Token mode is UNSECURED. Leave it off to accept only the algorithms you chose.
+When on, Token mode, Sign algorithm, Key management (alg), and Content encryption (enc) are read from the token header instead of the options. A nested JWE without `cty=JWT` cannot be identified as nested by its header; leave detection off and select NESTED explicitly. A token whose header says alg none is still reported as not verified unless Token mode is UNSECURED. Leave it off to accept only the algorithms you chose.
 
 ### Expected issuer
 Values: text. Default: empty. Shown: always. Used when Direction is Decode and validate.

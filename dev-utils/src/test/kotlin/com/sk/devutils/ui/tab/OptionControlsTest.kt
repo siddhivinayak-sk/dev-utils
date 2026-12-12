@@ -125,6 +125,27 @@ class OptionControlsTest {
     }
 
     @Test
+    fun largeCheckListFiltersWithoutLosingHiddenSelections() {
+        val option = UtilityOption.MultiChoice("zones", "Time zones", zones, listOf("UTC"), rawLabels = true)
+        val form = OptionFormBuilder.build(OptionFormState(listOf(option)))
+        val field = assertIs<CheckListField>(form.componentFor("zones"))
+        val filter = assertNotNull(field.filterField)
+        assertEquals(filter, form.labelFor("zones")?.labelFor)
+        assertEquals("Filter Time zones", filter.accessibleContext.accessibleName)
+        filter.text = "tokyo"
+        assertTrue(assertNotNull(field.box("Asia/Tokyo")).isVisible)
+        assertFalse(assertNotNull(field.box("UTC")).isVisible)
+        assertNotNull(field.box("Asia/Tokyo")).isSelected = true
+        assertEquals("Asia/Tokyo,UTC", form.state.value("zones"))
+        filter.text = "no matching zone"
+        assertEquals("Asia/Tokyo,UTC", field.value)
+        filter.text = ""
+        assertTrue(assertNotNull(field.box("UTC")).isVisible)
+        assertTrue(assertNotNull(field.box("UTC")).isSelected)
+        assertTrue(assertNotNull(field.box("Asia/Tokyo")).isSelected)
+    }
+
+    @Test
     fun singleLineSecretIsAPasswordFieldWithReveal() {
         val option = UtilityOption.TextField("key", "Key", "", required = false, secret = true)
         val form = OptionFormBuilder.build(OptionFormState(listOf(option)))

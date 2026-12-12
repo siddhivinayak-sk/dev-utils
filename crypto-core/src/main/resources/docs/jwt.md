@@ -23,3 +23,4 @@ Build a JSON Web Token from a set of claims and validate an incoming token, cove
 ## Security warnings
 - Always validate the expiry, issuer, and audience; a structurally valid token can still be the wrong one.
 - Pin the accepted algorithms so a token cannot be accepted under "none" or a swapped scheme.
+- Nested JWTs require `cty=JWT` for RFC 7519 interoperability. If it is omitted, explicitly select nested mode when validating instead of detecting mode from the header.

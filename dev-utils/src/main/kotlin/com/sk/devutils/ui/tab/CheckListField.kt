@@ -1,5 +1,7 @@
 package com.sk.devutils.ui.tab
 
+import com.formdev.flatlaf.FlatClientProperties
+import com.sk.devutils.i18n.Messages
 import com.sk.devutils.util.spi.UtilityOption
 import java.awt.BorderLayout
 import java.awt.Dimension
@@ -8,6 +10,9 @@ import javax.swing.JCheckBox
 import javax.swing.JPanel
 import javax.swing.JScrollPane
 import javax.swing.ScrollPaneConstants
+import javax.swing.JTextField
+import javax.swing.event.DocumentEvent
+import javax.swing.event.DocumentListener
 
 class CheckListField(
     val option: UtilityOption.MultiChoice,
@@ -18,6 +23,7 @@ class CheckListField(
     private var updating = false
 
     val scrollPane: JScrollPane
+    val filterField: JTextField? = if (option.values.size > OptionFormBuilder.FILTER_THRESHOLD) JTextField() else null
 
     val value: String
         get() = UtilityOption.MultiChoice.format(option.values.filter { boxes.getValue(it).isSelected })
@@ -52,6 +58,25 @@ class CheckListField(
         }
         scrollPane.horizontalScrollBarPolicy = ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER
         boxes.values.firstOrNull()?.let { scrollPane.verticalScrollBar.unitIncrement = it.preferredSize.height }
+        filterField?.let { filter ->
+            filter.accessibleContext.accessibleName = Messages.text("option.multiChoice.filter", option.label)
+            filter.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, Messages.text("option.multiChoice.filter", option.label))
+            filter.document.addDocumentListener(object : DocumentListener {
+                override fun insertUpdate(event: DocumentEvent) = applyFilter()
+                override fun removeUpdate(event: DocumentEvent) = applyFilter()
+                override fun changedUpdate(event: DocumentEvent) = Unit
+                private fun applyFilter() {
+                    val query = filter.text.trim()
+                    boxes.forEach { (entry, box) ->
+                        box.isVisible = entry.contains(query, ignoreCase = true) ||
+                            box.text.contains(query, ignoreCase = true)
+                    }
+                    list.revalidate()
+                    list.repaint()
+                }
+            })
+            add(filter, BorderLayout.NORTH)
+        }
         add(scrollPane, BorderLayout.CENTER)
     }
 

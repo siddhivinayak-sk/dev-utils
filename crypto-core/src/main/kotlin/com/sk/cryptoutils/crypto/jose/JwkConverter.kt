@@ -3,11 +3,13 @@ package com.sk.cryptoutils.crypto.jose
 import com.sk.cryptoutils.crypto.key.JwkParameters
 import com.sk.cryptoutils.crypto.key.KeyExportRequest
 import com.sk.cryptoutils.crypto.key.KeyExportResult
+import com.sk.cryptoutils.crypto.key.KeyEncryption
 import com.sk.cryptoutils.crypto.key.KeyLoadHints
 import com.sk.cryptoutils.crypto.key.KeyLoader
 import com.sk.cryptoutils.crypto.key.KeySource
 import com.sk.cryptoutils.crypto.key.KeyScope
 import com.sk.cryptoutils.crypto.key.KeyWriter
+import com.sk.cryptoutils.crypto.key.PemBlockType
 import com.sk.cryptoutils.crypto.spi.KeyFormat
 import com.sk.cryptoutils.crypto.spi.KeyMaterial
 import com.nimbusds.jose.jwk.ECKey
@@ -49,19 +51,31 @@ class JwkConverter(
         material: KeyMaterial,
         target: KeyFormat,
         params: JwkParameters = JwkParameters(),
-        publicOnly: Boolean = false
+        publicOnly: Boolean = false,
+        encryption: KeyEncryption? = null,
+        pemBlock: PemBlockType = PemBlockType.AUTO
     ): KeyExportResult {
-        val scope = if (publicOnly && (target == KeyFormat.PEM || target == KeyFormat.DER)) {
-            KeyScope.PUBLIC
-        } else {
-            KeyScope.AUTO
+        require(pemBlock == PemBlockType.AUTO ||
+            (pemBlock in setOf(PemBlockType.PKCS1, PemBlockType.SEC1, PemBlockType.DSA_TRADITIONAL) && target == KeyFormat.PEM &&
+                !publicOnly && encryption == null)) {
+            "Traditional private-key export requires unencrypted PEM without public-only mode"
+        }
+        val scope = when {
+            encryption != null -> {
+                require(!publicOnly && target in setOf(KeyFormat.PEM, KeyFormat.DER)) {
+                    "Private key encryption requires PEM or DER output without public-only mode"
+                }
+                KeyScope.PRIVATE
+            }
+            publicOnly && (target == KeyFormat.PEM || target == KeyFormat.DER) -> KeyScope.PUBLIC
+            else -> KeyScope.AUTO
         }
         val jwkParams = if (target == KeyFormat.JWK || target == KeyFormat.JWK_SET) {
             params.copy(publicOnly = publicOnly || params.publicOnly)
         } else {
             params
         }
-        return keyWriter.export(material, KeyExportRequest(target, scope = scope, jwk = jwkParams))
+        return keyWriter.export(material, KeyExportRequest(target, scope = scope, pemBlock = pemBlock, encryption = encryption, jwk = jwkParams))
     }
 
     fun convert(

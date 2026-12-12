@@ -1,5 +1,20 @@
 package com.sk.devutils.ui.tab
 
+import com.sk.devutils.util.jose.JoseComboUtility
+import com.sk.devutils.util.generate.UlidTool
+import com.sk.devutils.util.generate.OpenGraphTool
+import com.sk.devutils.util.convert.MeasurementTool
+import com.sk.devutils.util.convert.ChmodTool
+import com.sk.devutils.util.inspect.KeystoreTool
+import com.sk.devutils.util.generate.ParameterExportTool
+import com.sk.devutils.util.format.JsonYamlTool
+import com.sk.devutils.util.inspect.CertificateDecoderTool
+import com.sk.devutils.util.inspect.JvmSecurityAuditTool
+import com.sk.devutils.util.format.XmlFormatterTool
+import com.sk.devutils.util.format.JsonFormatterTool
+import com.sk.devutils.util.http.BasicAuthTool
+import com.sk.devutils.util.network.IpCalculatorTool
+import com.sk.devutils.util.version.SemanticVersionTool
 import com.sk.devutils.util.spi.OptionCondition
 import com.sk.devutils.util.spi.UtilityFinding
 import com.sk.devutils.util.spi.UtilityOption
@@ -18,15 +33,309 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import javax.swing.JCheckBox
+import javax.swing.JPasswordField
+import javax.swing.SwingUtilities
 
 class OptionFormStateTest {
     private val mode = UtilityOption.Choice("mode", "Mode", listOf("encode", "decode"), "encode")
+
+    @Test
+    fun certificateFormDefaultsToCertificatesAndSelectsOtherDocuments() {
+        SwingUtilities.invokeAndWait {
+            val tool = CertificateDecoderTool()
+            val state = OptionFormState(tool.descriptor.options)
+            val form = OptionFormBuilder.build(state, CertificateDecoderTool.ID)
+            assertEquals(CertificateDecoderTool.CERTIFICATE, state.requestValues[CertificateDecoderTool.DOCUMENT_TYPE])
+            form.setValues(mapOf(CertificateDecoderTool.DOCUMENT_TYPE to CertificateDecoderTool.CSR))
+            assertEquals(CertificateDecoderTool.CSR, state.requestValues[CertificateDecoderTool.DOCUMENT_TYPE])
+            form.setValues(mapOf(CertificateDecoderTool.DOCUMENT_TYPE to CertificateDecoderTool.CRL))
+            assertEquals(CertificateDecoderTool.CRL, state.requestValues[CertificateDecoderTool.DOCUMENT_TYPE])
+            form.setValues(mapOf(CertificateDecoderTool.DOCUMENT_TYPE to CertificateDecoderTool.OCSP_RESPONSE))
+            assertEquals(CertificateDecoderTool.OCSP_RESPONSE, state.requestValues[CertificateDecoderTool.DOCUMENT_TYPE])
+            assertFalse(state.isVisible(CertificateDecoderTool.CRL_OUTPUT))
+        }
+    }
+
+    @Test
+    fun jvmAuditFormCanIncludeSupportedAlgorithms() {
+        SwingUtilities.invokeAndWait {
+            val tool = JvmSecurityAuditTool()
+            val state = OptionFormState(tool.descriptor.options)
+            val form = OptionFormBuilder.build(state, JvmSecurityAuditTool.ID)
+            assertEquals("false", state.requestValues[JvmSecurityAuditTool.INCLUDE_SUPPORTED])
+            form.setValues(mapOf(JvmSecurityAuditTool.INCLUDE_SUPPORTED to "true"))
+            assertEquals("true", state.requestValues[JvmSecurityAuditTool.INCLUDE_SUPPORTED])
+        }
+    }
+
+    @Test
+    fun xmlFormShowsXPathOptionsOnlyWhenEvaluating() {
+        SwingUtilities.invokeAndWait {
+            val tool = XmlFormatterTool()
+            val state = OptionFormState(tool.descriptor.options)
+            val form = OptionFormBuilder.build(state, XmlFormatterTool.ID)
+            assertFalse(state.isVisible(XmlFormatterTool.OPTION_XPATH))
+            form.setValues(mapOf(XmlFormatterTool.OPTION_MODE to XmlFormatterTool.MODE_XPATH))
+            assertTrue(state.isVisible(XmlFormatterTool.OPTION_XPATH))
+            assertTrue(state.isVisible(XmlFormatterTool.OPTION_NAMESPACES))
+            assertTrue(state.isVisible(XmlFormatterTool.OPTION_XPATH_RESULT))
+            assertFalse(state.isVisible(XmlFormatterTool.OPTION_INDENT_STYLE))
+            form.setValues(mapOf(XmlFormatterTool.OPTION_MODE to XmlFormatterTool.MODE_PATHS))
+            assertFalse(state.isVisible(XmlFormatterTool.OPTION_XPATH))
+        }
+    }
+
+    @Test
+    fun jsonFormShowsQueryFieldForQueryButNotPathGeneration() {
+        SwingUtilities.invokeAndWait {
+            val tool = JsonFormatterTool()
+            val state = OptionFormState(tool.descriptor.options)
+            val form = OptionFormBuilder.build(state, JsonFormatterTool.ID)
+            form.setValues(mapOf(JsonFormatterTool.OPTION_MODE to JsonFormatterTool.MODE_JSON_PATH))
+            assertTrue(state.isVisible(JsonFormatterTool.OPTION_JSON_PATH))
+            form.setValues(mapOf(JsonFormatterTool.OPTION_MODE to JsonFormatterTool.MODE_GENERATE_PATHS))
+            assertFalse(state.isVisible(JsonFormatterTool.OPTION_JSON_PATH))
+        }
+    }
+
+    @Test
+    fun basicAuthCredentialsUseMaskedFields() {
+        SwingUtilities.invokeAndWait {
+            val utility = BasicAuthTool()
+            val form = OptionFormBuilder.build(OptionFormState(utility.descriptor.options), BasicAuthTool.ID)
+            assertTrue(form.componentFor(BasicAuthTool.USERNAME) is JPasswordField)
+            assertTrue(form.componentFor(BasicAuthTool.PASSWORD) is JPasswordField)
+        }
+    }
     private val wrap = UtilityOption.Toggle("wrap", "Wrap", false)
     private val width = UtilityOption.IntRange("width", "Width", 1, 120, 76)
     private val key = UtilityOption.TextField("key", "Key", "", required = true)
     private val note = UtilityOption.TextField("note", "Note", "", required = false)
     private val charset = UtilityOption.Charset("charset", "Charset", "UTF-8")
     private val options = listOf(mode, wrap, width, key, note, charset)
+
+    @Test
+    fun semverFormShowsOptionsForSelectedAction() {
+        SwingUtilities.invokeAndWait {
+            val tool = SemanticVersionTool()
+            val state = OptionFormState(tool.descriptor.options)
+            val form = OptionFormBuilder.build(state, SemanticVersionTool.ID)
+            assertFalse(state.isVisible(SemanticVersionTool.OTHER))
+            assertFalse(state.isVisible(SemanticVersionTool.COMPONENT))
+            form.setValues(mapOf(SemanticVersionTool.ACTION to SemanticVersionTool.COMPARE))
+            assertTrue(state.isVisible(SemanticVersionTool.OTHER))
+            form.setValues(mapOf(SemanticVersionTool.ACTION to SemanticVersionTool.INCREMENT))
+            assertTrue(state.isVisible(SemanticVersionTool.COMPONENT))
+            assertFalse(state.isVisible(SemanticVersionTool.OTHER))
+        }
+    }
+
+    @Test
+    fun openGraphFormRequiresCoreFieldsAndLoadsExample() {
+        SwingUtilities.invokeAndWait {
+            val tool = OpenGraphTool()
+            val state = OptionFormState(tool.descriptor.options)
+            val form = OptionFormBuilder.build(state, OpenGraphTool.ID)
+            assertTrue(state.runBlocked)
+            form.setValues(tool.descriptor.examples.single().options)
+            assertFalse(state.runBlocked)
+            assertEquals("https://example.com/", state.requestValues[OpenGraphTool.URL])
+        }
+    }
+
+    @Test
+    fun chmodFormSwitchesBetweenTextAndCheckboxes() {
+        SwingUtilities.invokeAndWait {
+            val utility = ChmodTool()
+            val state = OptionFormState(utility.descriptor.options)
+            val form = OptionFormBuilder.build(state, ChmodTool.ID)
+            assertTrue(state.isVisible(ChmodTool.MODE))
+            assertFalse(state.isVisible("ownerRead"))
+            form.setValues(mapOf(ChmodTool.SOURCE to ChmodTool.CHECKBOXES))
+            assertFalse(state.isVisible(ChmodTool.MODE))
+            val checkbox = form.componentFor("ownerRead") as JCheckBox
+            assertTrue(checkbox.isVisible)
+            assertTrue(checkbox.isSelected)
+            checkbox.doClick()
+            assertEquals("false", state.requestValues["ownerRead"])
+        }
+    }
+
+    @Test
+    fun measurementFormShowsOnlyUnitsForSelectedDimension() {
+        SwingUtilities.invokeAndWait {
+            val utility = MeasurementTool()
+            val state = OptionFormState(utility.descriptor.options)
+            val form = OptionFormBuilder.build(state, MeasurementTool.ID)
+            assertTrue(state.isVisible(MeasurementTool.FROM_TEMPERATURE))
+            assertFalse(state.isVisible(MeasurementTool.FROM_LENGTH))
+            form.setValues(mapOf(MeasurementTool.KIND to MeasurementTool.LENGTH))
+            assertFalse(state.isVisible(MeasurementTool.TEMPERATURE_MODE))
+            assertTrue(state.isVisible(MeasurementTool.FROM_LENGTH))
+            assertTrue(form.componentFor(MeasurementTool.TO_LENGTH)!!.isVisible)
+        }
+    }
+
+    @Test
+    fun xmlMappingIsAvailableOnlyForXmlDirections() {
+        SwingUtilities.invokeAndWait {
+            val utility = JsonYamlTool()
+            val state = OptionFormState(utility.descriptor.options)
+            val form = OptionFormBuilder.build(state, JsonYamlTool.ID)
+            assertFalse(state.isVisible(JsonYamlTool.XML_MAPPING))
+            assertFalse(state.isVisible(JsonYamlTool.PRESERVE_XML_COMMENTS))
+            assertFalse(state.isVisible(JsonYamlTool.PRESERVE_XML_CDATA))
+            form.setValues(mapOf(JsonYamlTool.DIRECTION to "XML_TO_JSON", JsonYamlTool.XML_MAPPING to JsonYamlTool.CONVENTIONAL_XML))
+            assertTrue(state.isVisible(JsonYamlTool.XML_MAPPING))
+            assertEquals(JsonYamlTool.CONVENTIONAL_XML, state.values[JsonYamlTool.XML_MAPPING])
+            assertTrue(state.isVisible(JsonYamlTool.PRESERVE_XML_COMMENTS))
+            assertEquals("false", state.values[JsonYamlTool.PRESERVE_XML_COMMENTS])
+            assertTrue(state.isVisible(JsonYamlTool.PRESERVE_XML_CDATA))
+            assertEquals("false", state.values[JsonYamlTool.PRESERVE_XML_CDATA])
+            form.setValues(mapOf(JsonYamlTool.DIRECTION to "JSON_TO_XML"))
+            assertFalse(state.isVisible(JsonYamlTool.PRESERVE_XML_COMMENTS))
+            assertFalse(state.isVisible(JsonYamlTool.PRESERVE_XML_CDATA))
+            form.setValues(mapOf(JsonYamlTool.DIRECTION to "XML_TO_JSON", JsonYamlTool.XML_MAPPING to JsonYamlTool.TYPED_XML))
+            assertFalse(state.isVisible(JsonYamlTool.PRESERVE_XML_COMMENTS))
+            assertFalse(state.isVisible(JsonYamlTool.PRESERVE_XML_CDATA))
+        }
+    }
+
+    @Test
+    fun namedParameterOptionsFollowSelectedType() {
+        SwingUtilities.invokeAndWait {
+            val utility = ParameterExportTool()
+            val state = OptionFormState(utility.descriptor.options)
+            val form = OptionFormBuilder.build(state, ParameterExportTool.ID)
+            assertTrue(state.isVisible(ParameterExportTool.GROUP))
+            assertFalse(state.isVisible(ParameterExportTool.CURVE))
+            form.setValues(mapOf(ParameterExportTool.KIND to ParameterExportTool.EC))
+            assertFalse(state.isVisible(ParameterExportTool.GROUP))
+            assertTrue(state.isVisible(ParameterExportTool.CURVE))
+        }
+    }
+
+    @Test
+    fun keystorePasswordIsMaskedAndExportOptionsFollowAction() {
+        SwingUtilities.invokeAndWait {
+            val utility = KeystoreTool()
+            val state = OptionFormState(utility.descriptor.options)
+            val form = OptionFormBuilder.build(state, KeystoreTool.ID)
+            assertTrue(form.componentFor(KeystoreTool.PASSWORD) is JPasswordField)
+            assertTrue(utility.descriptor.sensitiveInput)
+            assertFalse(state.isVisible(KeystoreTool.ALIAS))
+            assertTrue(state.isVisible(KeystoreTool.INCLUDE_KEY_INFO))
+            assertFalse(state.isVisible(KeystoreTool.SOURCE_KEY_PASSWORD))
+            form.setValues(mapOf(KeystoreTool.ACTION to KeystoreTool.LIST, KeystoreTool.INCLUDE_KEY_INFO to "true"))
+            assertTrue(state.isVisible(KeystoreTool.SOURCE_KEY_PASSWORD))
+            assertTrue(state.isVisible(KeystoreTool.SOURCE_KEY_PASSWORDS))
+            assertTrue(form.componentFor(KeystoreTool.SOURCE_KEY_PASSWORD) is JPasswordField)
+            form.setValues(mapOf(KeystoreTool.ACTION to KeystoreTool.INSPECT_BAGS))
+            assertTrue(state.isVisible(KeystoreTool.INCLUDE_PEM))
+            assertFalse(state.isVisible(KeystoreTool.SOURCE_KEY_PASSWORD))
+            assertTrue(form.componentFor(KeystoreTool.PASSWORD) is JPasswordField)
+            form.setValues(mapOf(KeystoreTool.ACTION to KeystoreTool.EXPORT))
+            assertTrue(state.isVisible(KeystoreTool.ALIAS))
+            assertFalse(state.isVisible(KeystoreTool.INCLUDE_PEM))
+            form.setValues(mapOf(KeystoreTool.ACTION to KeystoreTool.MIGRATE, KeystoreTool.SCOPE to KeystoreTool.SINGLE))
+            assertTrue(state.isVisible(KeystoreTool.ALIAS))
+            assertTrue(form.componentFor(KeystoreTool.SOURCE_KEY_PASSWORD) is JPasswordField)
+            assertTrue(form.componentFor(KeystoreTool.SOURCE_KEY_PASSWORDS) is JPasswordField)
+            assertTrue(form.componentFor(KeystoreTool.DESTINATION_PASSWORD) is JPasswordField)
+            assertTrue(form.componentFor(KeystoreTool.DESTINATION_KEY_PASSWORD) is JPasswordField)
+            form.setValues(mapOf(KeystoreTool.ACTION to KeystoreTool.EXTRACT_PRIVATE))
+            assertTrue(state.isVisible(KeystoreTool.ALIAS))
+            assertTrue(state.isVisible(KeystoreTool.CONFIRM_EXTRACT))
+            assertTrue(form.componentFor(KeystoreTool.SOURCE_KEY_PASSWORD) is JPasswordField)
+            assertTrue(form.componentFor(KeystoreTool.EXTRACT_PASSWORD) is JPasswordField)
+            assertTrue(form.componentFor(KeystoreTool.REPEAT_EXTRACT_PASSWORD) is JPasswordField)
+            assertFalse(state.isVisible(KeystoreTool.SOURCE_KEY_PASSWORDS))
+            form.setValues(mapOf(KeystoreTool.ACTION to KeystoreTool.CREATE_BUNDLE))
+            assertTrue(state.isVisible(KeystoreTool.BUNDLE_CHAIN))
+            assertTrue(state.isVisible(KeystoreTool.CONFIRM_BUNDLE))
+            assertFalse(state.isVisible(KeystoreTool.PASSWORD))
+            assertTrue(form.componentFor(KeystoreTool.BUNDLE_INPUT_PASSWORD) is JPasswordField)
+            assertTrue(form.componentFor(KeystoreTool.BUNDLE_PASSWORD) is JPasswordField)
+            assertTrue(form.componentFor(KeystoreTool.REPEAT_BUNDLE_PASSWORD) is JPasswordField)
+        }
+    }
+
+    @Test
+    fun keystoreManagementRequiresVisibleConfirmationAndMasksPasswords() {
+        SwingUtilities.invokeAndWait {
+            val utility = KeystoreTool()
+            val state = OptionFormState(utility.descriptor.options)
+            val form = OptionFormBuilder.build(state, KeystoreTool.ID)
+            form.setValues(mapOf(KeystoreTool.ACTION to KeystoreTool.RENAME))
+            assertTrue(state.isVisible(KeystoreTool.ALIAS))
+            assertTrue(state.isVisible(KeystoreTool.NEW_ALIAS))
+            assertTrue(state.isVisible(KeystoreTool.CONFIRM_CHANGE))
+            assertTrue(form.componentFor(KeystoreTool.SOURCE_KEY_PASSWORD) is JPasswordField)
+            assertTrue(form.componentFor(KeystoreTool.SOURCE_KEY_PASSWORDS) is JPasswordField)
+            form.setValues(mapOf(KeystoreTool.ACTION to KeystoreTool.DELETE))
+            assertFalse(state.isVisible(KeystoreTool.NEW_ALIAS))
+            assertTrue(state.isVisible(KeystoreTool.CONFIRM_CHANGE))
+            form.setValues(mapOf(KeystoreTool.ACTION to KeystoreTool.CHANGE_STORE_PASSWORD))
+            assertFalse(state.isVisible(KeystoreTool.ALIAS))
+            assertTrue(state.isVisible(KeystoreTool.NEW_PASSWORD))
+            assertTrue(state.isVisible(KeystoreTool.REPEAT_PASSWORD))
+            assertTrue(form.componentFor(KeystoreTool.NEW_PASSWORD) is JPasswordField)
+            assertTrue(form.componentFor(KeystoreTool.REPEAT_PASSWORD) is JPasswordField)
+            form.setValues(mapOf(KeystoreTool.ACTION to KeystoreTool.CHANGE_KEY_PASSWORD))
+            assertTrue(state.isVisible(KeystoreTool.ALIAS))
+            assertTrue(state.isVisible(KeystoreTool.CONFIRM_CHANGE))
+            form.setValues(mapOf(KeystoreTool.ACTION to KeystoreTool.IMPORT_PASSWORD))
+            assertTrue(state.isVisible(KeystoreTool.IMPORT_VALUE))
+            assertTrue(state.isVisible(KeystoreTool.REPEAT_IMPORT_VALUE))
+            assertTrue(form.componentFor(KeystoreTool.IMPORT_VALUE) is JPasswordField)
+            assertTrue(form.componentFor(KeystoreTool.REPEAT_IMPORT_VALUE) is JPasswordField)
+        }
+    }
+
+    @Test
+    fun ulidCountOptionRejectsInvalidInputAndAcceptsValidInput() {
+        SwingUtilities.invokeAndWait {
+            val utility = UlidTool()
+            val state = OptionFormState(utility.descriptor.options)
+            val form = OptionFormBuilder.build(state, UlidTool.ID)
+            form.setValues(mapOf(UlidTool.COUNT to "1001"))
+            assertTrue(state.runBlocked)
+            form.setValues(mapOf(UlidTool.COUNT to "3"))
+            assertFalse(state.runBlocked)
+            assertEquals("3", state.requestValues[UlidTool.COUNT])
+        }
+    }
+
+    @Test
+    fun nestedJoseContentTypeCheckboxUpdatesTheForm() {
+        SwingUtilities.invokeAndWait {
+            val utility = JoseComboUtility()
+            val state = OptionFormState(utility.descriptor.options, mapOf(
+                JoseComboUtility.MODE to JoseComboUtility.MODE_WRAP,
+                JoseComboUtility.WRAP_OUTPUT to "BOTH"
+            ))
+            val form = OptionFormBuilder.build(state, JoseComboUtility.ID)
+            val checkbox = form.componentFor(JoseComboUtility.INCLUDE_CONTENT_TYPE) as JCheckBox
+            assertTrue(state.isVisible(JoseComboUtility.INCLUDE_CONTENT_TYPE))
+            assertFalse(checkbox.isSelected)
+            checkbox.doClick()
+            assertEquals("true", state.requestValues[JoseComboUtility.INCLUDE_CONTENT_TYPE])
+        }
+    }
+
+    @Test
+    fun ipCalculatorShowsFamilyOnlyForConversion() {
+        SwingUtilities.invokeAndWait {
+            val utility = IpCalculatorTool()
+            val state = OptionFormState(utility.descriptor.options)
+            val form = OptionFormBuilder.build(state, IpCalculatorTool.ID)
+            assertFalse(state.isVisible(IpCalculatorTool.FAMILY))
+            form.setValues(mapOf(IpCalculatorTool.ACTION to IpCalculatorTool.CONVERT))
+            assertTrue(state.isVisible(IpCalculatorTool.FAMILY))
+            assertTrue(form.componentFor(IpCalculatorTool.FAMILY)!!.isVisible)
+        }
+    }
 
     @Test
     fun defaultsAndStoredValuesResolveForEveryDeclaredOption() {

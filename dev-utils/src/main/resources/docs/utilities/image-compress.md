@@ -52,6 +52,11 @@ Output: a JPEG file. The Details tab shows the size reduction.
 
 [Try this example](devutils:example/compress-jpeg)
 
+### Compress a PNG
+Recompress the sample PNG without loss, keeping the original if it is smaller.
+
+[Try this example](devutils:example/compress-png)
+
 ## Limits and errors
 An image larger than 40,000,000 pixels is rejected. An empty input or an image that is not a complete PNG or JPEG is reported with a message. When a PNG changes its pixel layout during compression, a warning shows the old and new layout because the file can grow. When the source metadata cannot be written to the output, a warning says it was removed. When a preview cannot be built, a warning says so and the output file is still written.
 

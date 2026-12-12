@@ -40,7 +40,9 @@ import com.sk.devutils.ui.shell.StatusBarText
 import com.sk.devutils.ui.shell.UtilityTab
 import com.sk.devutils.util.UtilityRegistry
 import com.sk.devutils.util.spi.InputKind
+import com.sk.devutils.util.spi.OneShotOptions
 import com.sk.devutils.util.spi.OptionCondition
+import com.sk.devutils.util.spi.isSatisfiedBy
 import com.sk.devutils.util.spi.OutputKind
 import com.sk.devutils.util.spi.OutputKinds
 import com.sk.devutils.util.spi.UtilityDescriptor
@@ -182,7 +184,7 @@ class UtilityTabView(
         private set
     private var loadedFileName: String? = null
     val optionForm: OptionForm = OptionFormBuilder.build(
-        OptionFormState(descriptor.options, initialInputs.options),
+        OptionFormState(descriptor.options, OneShotOptions.reset(descriptor, initialInputs.options)),
         descriptor.id,
         OptionFieldSupport(clipboard = settings.clipboard, fileDialogs = fileDialogs, secretActions = KeyFieldActions(tab.utility)),
         onOptionHelp = { key -> showHelp(key) }
@@ -244,6 +246,10 @@ class UtilityTabView(
         saveInputAction.isEnabled = acceptsInput
         clearInputAction.isEnabled = acceptsInput
         useOutputAction.isEnabled = false
+        if (utilityId in setOf("jwt", "crypto.jwt", "crypto.jwe", "jose-combo", "jwt-inspector")) {
+            inputEditor.enableJwtNumericDateHover()
+            outputEditor.enableJwtNumericDateHover()
+        }
         loadExampleAction.isEnabled = acceptsInput && descriptor.examples.isNotEmpty()
         configureEditors()
         add(buildHeader(), BorderLayout.NORTH)
@@ -263,6 +269,8 @@ class UtilityTabView(
         addHierarchyListener { event ->
             if (event.changeFlags and HierarchyEvent.SHOWING_CHANGED.toLong() != 0L && isShowing) publishSummary()
         }
+        if (!descriptor.autoRunSupported) tab.autoRun = false
+        autoRunAction.isEnabled = descriptor.autoRunSupported
         autoRunAction.putValue(Action.SELECTED_KEY, tab.autoRun)
         restoreModel()
         updateRunState()
@@ -272,7 +280,7 @@ class UtilityTabView(
     fun run(): Boolean = startRun(false)
 
     fun setAutoRun(enabled: Boolean) {
-        if (closed) return
+        if (closed || (enabled && !descriptor.autoRunSupported)) return
         val changed = enabled != tab.autoRun
         tab.autoRun = enabled
         autoRunAction.putValue(Action.SELECTED_KEY, enabled)
@@ -301,11 +309,18 @@ class UtilityTabView(
         validationTimer.stop()
         syncInputNow()
         if (!auto) autoRunController.cancelPending()
-        return controller.run(currentInput(), auto = auto)
+        val started = controller.run(currentInput(), auto = auto)
+        if (started && OneShotOptions.keys(descriptor).isNotEmpty()) {
+            optionForm.setValues(OneShotOptions.reset(descriptor, optionForm.state.values))
+            tab.options = optionForm.state.values
+            scheduleValidation()
+        }
+        return started
     }
 
     private fun hasRunnableInput(): Boolean =
         inputKind == InputKind.NONE ||
+            descriptor.inputOptionalWhen?.isSatisfiedBy(optionForm.state.values) == true ||
             binaryInput != null ||
             inputEditor.text.isNotEmpty() ||
             secondaryEditor?.text?.isNotEmpty() == true
@@ -321,7 +336,12 @@ class UtilityTabView(
     }
 
     private fun loadExample(example: UtilityExample): Boolean {
-        if (closed || dedicatedPanel != null) return false
+        if (closed) return false
+        if (dedicatedPanel != null) {
+            val loaded = (dedicatedPanel as? UtilityExampleTarget)?.loadExample(example) == true
+            if (loaded) infoLabel.text = Messages.text("tab.example.loaded", Messages.text(example.titleKey))
+            return loaded
+        }
         if (acceptsInput) loadExampleInput(example)
         optionForm.setValues(example.options)
         tab.options = optionForm.state.values
@@ -1004,7 +1024,7 @@ class UtilityTabView(
         input.binaryInput?.let(::setBinary) ?: clearBinary()
         setSecondaryText(input.secondaryText)
         if (inputEditor.charset != input.charset) inputEditor.reencode(input.charset)
-        optionForm.setValues(input.options)
+        optionForm.setValues(OneShotOptions.reset(descriptor, input.options))
         updateRunState()
         showResult(entry.result)
         autoRunController.cancelPending()
@@ -1294,6 +1314,7 @@ class UtilityTabView(
 
         override fun runFinished() {
             updateRunState()
+            if (OneShotOptions.keys(descriptor).isNotEmpty()) scheduleValidation()
             autoRunController.runFinished()
             if (manualRunPending) {
                 manualRunPending = false

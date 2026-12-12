@@ -8,6 +8,8 @@ import com.sk.cryptoutils.crypto.spi.OperationCategory
 import com.sk.cryptoutils.crypto.spi.OperationDirection
 import com.sk.cryptoutils.crypto.spi.ParameterKind
 import com.sk.cryptoutils.crypto.spi.ProgressSink
+import com.sk.cryptoutils.crypto.jose.JwtProvider
+import com.sk.devutils.ui.tab.OptionFormBuilder
 import com.sk.devutils.ui.tab.OptionFormState
 import com.sk.devutils.ui.tab.OptionLabels
 import com.sk.devutils.ui.tab.OptionValidator
@@ -16,6 +18,10 @@ import com.sk.devutils.util.spi.OptionCondition
 import com.sk.devutils.util.spi.UtilityOption
 import com.sk.devutils.util.spi.UtilityRequest
 import java.util.Locale
+import javax.swing.JCheckBox
+import javax.swing.JComboBox
+import javax.swing.JPasswordField
+import javax.swing.SwingUtilities
 import org.junit.jupiter.api.AfterAll
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -26,6 +32,43 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 class CryptoDescriptorFactoryTest {
     private val utilities = CryptoUtilityCatalog.utilities(registry, engine)
+    @Test
+    fun `traditional private key format choice keeps stored values`() {
+        SwingUtilities.invokeAndWait {
+            val descriptor = utility(OperationCategory.JWK).descriptor
+            val key = CryptoOptionKeys.parameterKey("privateFormat")
+            val state = OptionFormState(descriptor.options, mapOf(CryptoOptionKeys.ALGORITHM to "jwk-convert"))
+            val form = OptionFormBuilder.build(state, descriptor.id)
+            val choice = assertIs<JComboBox<*>>(form.componentFor(key))
+            assertEquals("AUTO", choice.selectedItem)
+            choice.selectedItem = "SEC1"
+            assertEquals("SEC1", state.value(key))
+            val option = descriptor.options.single { it.key == key }
+            assertEquals("Traditional EC (SEC1)", OptionLabels.choice(descriptor.id, option, "SEC1", Locale.ENGLISH))
+            choice.selectedItem = "DSA_TRADITIONAL"
+            assertEquals("DSA_TRADITIONAL", state.value(key))
+            assertEquals("Traditional DSA", OptionLabels.choice(descriptor.id, option, "DSA_TRADITIONAL", Locale.ENGLISH))
+            form.setValues(mapOf(CryptoOptionKeys.ALGORITHM to "jwk-thumbprint"))
+            assertFalse(state.isVisible(key))
+        }
+    }
+
+    @Test
+    fun `nested JWT content type checkbox updates the create form`() {
+        SwingUtilities.invokeAndWait {
+            val utility = utility(OperationCategory.JWT)
+            val key = CryptoOptionKeys.parameterKey(JwtProvider.INCLUDE_NESTED_CONTENT_TYPE)
+            val state = OptionFormState(utility.descriptor.options, mapOf(CryptoOptionKeys.DIRECTION to "FORWARD"))
+            val form = OptionFormBuilder.build(state, utility.descriptor.id)
+            val checkbox = form.componentFor(key) as JCheckBox
+            assertTrue(state.isVisible(key))
+            assertFalse(checkbox.isSelected)
+            checkbox.doClick()
+            assertEquals("true", state.requestValues[key])
+            form.setValues(mapOf(CryptoOptionKeys.DIRECTION to "REVERSE"))
+            assertFalse(state.isVisible(key))
+        }
+    }
     @Test
     fun `each option is visible exactly for the algorithms that use it`() {
         val problems = utilities.flatMap { utility ->
@@ -81,9 +124,13 @@ class CryptoDescriptorFactoryTest {
                 val shownFor = utility.algorithms.filter { algorithm ->
                     option.key in OptionFormState(options, mapOf(CryptoOptionKeys.ALGORITHM to algorithm.id)).visibleKeys()
                 }
+                val directionScoped = utility.algorithms.any { algorithm ->
+                    algorithm.parameterSchema.definition(option.key.removePrefix(CryptoOptionKeys.PARAMETER_PREFIX))?.direction != null
+                }
                 val listsAll = algorithmEquals(option.visibleWhen).any { it.values == allIds }
                 when {
-                    shownFor.size == allIds.size && option.visibleWhen != null -> "${utility.descriptor.id}.${option.key} has a condition"
+                    shownFor.size == allIds.size && option.visibleWhen != null && !directionScoped ->
+                        "${utility.descriptor.id}.${option.key} has a condition"
                     listsAll -> "${utility.descriptor.id}.${option.key} lists every algorithm"
                     else -> null
                 }
@@ -118,6 +165,20 @@ class CryptoDescriptorFactoryTest {
         val password = assertIs<UtilityOption.TextField>(viewer.getValue(CryptoOptionKeys.parameterKey("password")))
         assertTrue(password.secret)
         assertEquals(1, password.rows)
+        val jwk = utility(OperationCategory.JWK).descriptor.options.associateBy { it.key }
+        val outputPassword = assertIs<UtilityOption.TextField>(jwk.getValue(CryptoOptionKeys.parameterKey("outputPassword")))
+        assertTrue(outputPassword.secret)
+        assertEquals(1, outputPassword.rows)
+        SwingUtilities.invokeAndWait {
+            val descriptor = utility(OperationCategory.JWK).descriptor
+            val state = OptionFormState(descriptor.options, mapOf(CryptoOptionKeys.ALGORITHM to "jwk-convert"))
+            val form = OptionFormBuilder.build(state, descriptor.id)
+            assertIs<JPasswordField>(form.componentFor(outputPassword.key))
+            val persisted = com.sk.devutils.util.spi.SecretOptions.persistable(
+                descriptor, mapOf(outputPassword.key to "secret"), ""
+            )
+            assertFalse(outputPassword.key in persisted)
+        }
     }
     @Test
     fun `direction labels follow the tool category and keep the stored values`() {

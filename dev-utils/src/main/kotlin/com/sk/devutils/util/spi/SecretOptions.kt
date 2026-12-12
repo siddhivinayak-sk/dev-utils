@@ -21,7 +21,8 @@ object SecretOptions {
 
     fun withoutSecrets(descriptor: UtilityDescriptor, options: Map<String, String>): Map<String, String> {
         val secret = keys(descriptor)
-        return options.filterKeys { it !in secret && it != MARKER_KEY }
+        val oneShot = OneShotOptions.keys(descriptor)
+        return options.filterKeys { it !in secret && it !in oneShot && it != MARKER_KEY }
     }
 
     fun persistable(

@@ -1,7 +1,7 @@
 # Unix Timestamp Converter
 
 ## What it does
-Converts a Unix timestamp in seconds, milliseconds, microseconds, or nanoseconds to a date and time in a time zone you choose and in UTC. It also converts a date and time back to a timestamp, and shows ISO 8601 values and a relative description such as 3 hours ago.
+Converts a Unix timestamp in seconds, milliseconds, microseconds, or nanoseconds to a date and time in one or more time zones you choose and in UTC. It also converts a date and time back to a timestamp, and shows ISO 8601 values and a relative description such as 3 hours ago.
 
 ## When to use it
 Use it to read a timestamp from a log or a database row, to build a timestamp for a query or a token, or to check what a local time is in UTC.
@@ -11,6 +11,7 @@ Use it to read a timestamp from a log or a database row, to build a timestamp fo
 2. Leave Direction on Detect from the input, or choose the direction yourself.
 3. Choose the Unit if the timestamp is not in seconds, and choose the Time zone.
 4. Read the result in the Output tab. Auto-run is on by default for this utility, so the result updates while you type. Press Run if you turn it off.
+5. Optionally select additional time zones to show the same instant in each. Type in the filter above the list to find zone IDs. In Preview, move any local-time slider to adjust all zones together.
 
 ## Inputs
 A single value. A timestamp contains an optional sign, digits, and an optional decimal fraction. A date and time can be ISO 8601 (`2024-01-15T10:30:00Z`, `2024-01-15 10:30:00`, `2024-01-15T10:30:00+01:00[Europe/Paris]`, or `2024-01-15`) or RFC 1123 (`Mon, 15 Jan 2024 10:30:00 GMT`). A date and time without an offset is read in the selected Time zone. The input is ignored when Direction is Current time.
@@ -31,16 +32,21 @@ Values: any IANA time zone ID, for example UTC, Europe/Paris, or America/New_Yor
 
 The zone for the converted date and time, and for dates entered without an offset. A date and time that falls in a daylight saving gap is moved forward and one that occurs twice uses the earlier offset. A warning reports both cases.
 
+### Additional time zones
+Select up to 16 additional zone IDs. Type into the filter to narrow the list; selections remain checked when hidden. The primary Time zone still determines how local input without an offset is interpreted. Results are derived from the same instant using the JVM's bundled time-zone rules. A zone selected both here and as the primary zone is shown only once. With another distinct zone selected, Preview provides synchronized local-time sliders.
+
 ## Output
 | Tab | Shows |
 |---|---|
-| Output | One line per value: the timestamp in the detected or chosen unit, the time in the chosen zone, the UTC time, ISO 8601 values, Unix seconds, milliseconds, microseconds, and nanoseconds, and the relative description. The output is text. |
-| Preview | The same values as a table, with a row for the kind of input. |
+| Output | One line per value: the timestamp in the detected or chosen unit, the time in the chosen zone, the UTC time, ISO 8601 values, Unix seconds, milliseconds, microseconds, nanoseconds, the relative description, and any additional selected zones. The output is text. |
+| Preview | The same values as a table, with a row for the kind of input. With additional distinct zones, synchronized sliders appear above the original table. |
 | Details | Input, Unit, Unit detected from the digit count, Time zone, Timestamp, Time in the chosen zone, UTC, ISO 8601, ISO 8601 (UTC), Unix seconds, Unix milliseconds, Unix microseconds, Unix nanoseconds, and Relative. |
 | History | The earlier runs of this tab, each restorable. |
 
 ## Using the output
 Copy Output copies all lines to the clipboard, and Save Output writes them to a file. Copy a single value from the Details tab with Copy as Text. Use as Input moves the output text into the Input editor. Send Output To passes the output to another utility. Save the options as a Preset, for example one for your usual time zone.
+
+The sliders adjust a shared instant in one-minute steps on the currently displayed local date. Seconds and fractions are retained. The selectable fields show the resulting date, time and offset; Reset preview restores the original instant. Moving a slider changes only the preview, not Output, Details, history or input. Enter a different date in the input to change the starting date. Daylight-saving gaps move forward and overlaps retain the current offset when possible; the preview reports either case.
 
 ## Examples
 ### Convert a timestamp in seconds

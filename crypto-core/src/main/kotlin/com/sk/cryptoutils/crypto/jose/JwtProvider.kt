@@ -113,7 +113,8 @@ class JwtProvider(private val service: JwtService = JwtService()) : OperationPro
             signAlgorithm = request.parameters.choiceValue(SIGN_ALG),
             keyManagement = request.parameters.choiceValue(ALG),
             contentEncryption = request.parameters.choiceValue(ENC),
-            keyId = request.parameters.textValue(KID)?.takeIf { it.isNotBlank() }
+            keyId = request.parameters.textValue(KID)?.takeIf { it.isNotBlank() },
+            includeNestedContentType = request.parameters.boolValue(INCLUDE_NESTED_CONTENT_TYPE) ?: false
         )
         val token = service.create(createRequest, request.keyMaterial, request.keyMaterial)
         val details = buildMap {
@@ -128,7 +129,10 @@ class JwtProvider(private val service: JwtService = JwtService()) : OperationPro
                 JwtMode.UNSECURED -> put("algorithm", "none")
             }
         }
-        val warnings = if (mode == JwtMode.UNSECURED) listOf(UNSECURED_WARNING) else emptyList()
+        val warnings = buildList {
+            if (mode == JwtMode.UNSECURED) add(UNSECURED_WARNING)
+            if (mode == JwtMode.NESTED && !createRequest.includeNestedContentType) add(NESTED_CONTENT_TYPE_WARNING)
+        }
         return OperationResult(token.toByteArray(StandardCharsets.UTF_8), Outcome.SUCCEEDED, details, warnings)
     }
 
@@ -303,6 +307,14 @@ class JwtProvider(private val service: JwtService = JwtService()) : OperationPro
                 choices = JweService.CONTENT_ENCRYPTION
             ),
             ParameterDefinition(KID, "Key id (kid)", ParameterKind.TEXT, required = false),
+            ParameterDefinition(
+                INCLUDE_NESTED_CONTENT_TYPE,
+                "Include nested content type (cty=JWT)",
+                ParameterKind.BOOLEAN,
+                required = false,
+                defaultValue = ParameterValue.Bool(false),
+                direction = OperationDirection.FORWARD
+            ),
             ParameterDefinition(ISS, "Issuer (iss)", ParameterKind.TEXT, required = false),
             ParameterDefinition(SUB, "Subject (sub)", ParameterKind.TEXT, required = false),
             ParameterDefinition(AUD, "Audience (aud, comma-separated)", ParameterKind.TEXT, required = false),
@@ -380,12 +392,15 @@ class JwtProvider(private val service: JwtService = JwtService()) : OperationPro
         private const val EXPECTED_AUD = "expectedAudience"
         private const val CLOCK_SKEW = "clockSkew"
         const val DETECT_FROM_HEADER = "detectFromHeader"
+        const val INCLUDE_NESTED_CONTENT_TYPE = "includeNestedContentType"
         private const val TIME_NONE = "NONE"
         private const val MAX_CLOCK_SKEW = 600L
         private const val UNSECURED_WARNING =
             "Unsecured JWT (alg=none) is for authorised testing only and offers no integrity protection"
         private const val NOT_VERIFIED_WARNING =
             "The signature was not verified because no key was provided. Do not trust the decoded claims."
+        private const val NESTED_CONTENT_TYPE_WARNING =
+            "Nested JWTs require cty=JWT for RFC 7519 interoperability. Without it, select NESTED explicitly when validating."
 
         private val MODES = JwtMode.entries.map { it.name }
         private val TIME_MODES = listOf(TIME_NONE) + JwtTimeMode.entries.map { it.name }

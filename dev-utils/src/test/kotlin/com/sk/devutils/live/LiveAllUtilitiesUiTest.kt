@@ -255,8 +255,8 @@ class LiveAllUtilitiesUiTest {
     }
 
     private companion object {
-        /** Utilities with a dedicated panel (no Run button) or needing an external install. */
-        val SKIP_RUN = setOf("text-suite", "http-client", "notes", "pdf.ocr")
+        /** Utilities with dedicated controls or inputs that depend on external files/services. */
+        val SKIP_RUN = setOf("text-suite", "http-client", "notes", "pdf.ocr", "color", "chronometer", "duplicate-files")
         /** Tools whose reverse direction needs only the same key and the forward output. */
         val ROUND_TRIP = setOf("crypto.symmetric", "crypto.jwe", "crypto.jws", "crypto.jwt", "crypto.encoding")
         const val DIRECTION = "direction"

@@ -163,6 +163,17 @@ class SessionServiceTest {
         tables.forEach { table -> assertTrue(statements.any { it.contains("EXISTS $table (") }) }
     }
 
+    @Test
+    fun applicationPreferencesSurviveSessionSaves() {
+        withConnection { connection ->
+            val service = SessionService(connection, policy)
+            assertTrue(service.savePreference("updates.suppressAutomaticPopup", "true"))
+            assertTrue(service.save(policy.emptySession()))
+            assertEquals("true", SessionService(connection, policy).preference("updates.suppressAutomaticPopup"))
+        }
+        assertFalse(SessionService(null, policy).savePreference("updates.suppressAutomaticPopup", "true"))
+    }
+
     private fun sampleStates(): List<SessionState> {
         val empty = policy.emptySession()
         val closedAll = empty.copy(tabs = emptyList(), activeTabIndex = SessionState.NO_ACTIVE_TAB)

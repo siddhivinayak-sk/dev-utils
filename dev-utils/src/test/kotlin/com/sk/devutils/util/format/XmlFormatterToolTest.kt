@@ -36,7 +36,7 @@ class XmlFormatterToolTest {
         assertEquals(SyntaxStyle.XML, descriptor.syntaxStyle)
         assertEquals(InputKind.TEXT, descriptor.inputKind)
         assertEquals(
-            listOf("mode", "indentStyle", "indentWidth", "attributePerLine", "attributeThreshold"),
+            listOf("mode", "indentStyle", "indentWidth", "attributePerLine", "attributeThreshold", "xpath", "namespaces", "xpathResult"),
             descriptor.options.map { it.key }
         )
         assertFalse(tool.supportsStreaming())

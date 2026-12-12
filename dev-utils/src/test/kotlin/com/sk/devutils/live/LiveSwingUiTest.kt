@@ -3,8 +3,10 @@ package com.sk.devutils.live
 import com.sk.cryptoutils.persist.store.StorageDirectory
 import com.sk.devutils.app.DevUtilsBootstrap
 import com.sk.devutils.app.StartupProperties
+import com.sk.devutils.app.ReleaseChecker
 import com.sk.devutils.i18n.Messages
 import com.sk.devutils.mcp.ToolProfile
+import com.sk.devutils.persist.SessionService
 import com.sk.devutils.ui.http.HttpClientPanel
 import com.sk.devutils.ui.notes.NotesPanel
 import com.sk.devutils.ui.settings.AboutInfoFactory
@@ -15,9 +17,17 @@ import com.sk.devutils.ui.settings.McpToolSelectorPanel
 import com.sk.devutils.ui.settings.ThemeEntry
 import com.sk.devutils.ui.shell.ShellActionIds
 import com.sk.devutils.ui.shell.ShellWindow
+import com.sk.devutils.ui.shell.ReleaseUpdateController
 import com.sk.devutils.ui.tab.UtilityTabView
 import com.sk.devutils.ui.text.TextSuitePanel
 import com.sk.devutils.util.http.capture.InterceptionCa
+import com.sk.devutils.util.http.CodeLanguage
+import com.sk.devutils.util.http.HttpAuth
+import com.sk.devutils.util.http.HttpRequestModel
+import com.sk.devutils.util.jose.JoseComboUtility
+import com.sk.devutils.util.format.JsonYamlTool
+import com.sk.devutils.util.inspect.CertificateDecoderTool
+import com.sk.devutils.util.spi.PreviewModel
 import com.sk.devutils.util.text.TextSuiteUtility
 import java.awt.AWTException
 import java.awt.Component
@@ -32,12 +42,16 @@ import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.io.OutputStream
 import java.io.PrintStream
+import java.io.StringReader
+import java.io.StringWriter
 import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import java.security.KeyPairGenerator
+import java.security.interfaces.DSAPublicKey
 import javax.imageio.ImageIO
 import javax.swing.AbstractButton
 import javax.swing.CellRendererPane
@@ -49,6 +63,7 @@ import javax.swing.JLabel
 import javax.swing.JOptionPane
 import javax.swing.JSpinner
 import javax.swing.JTabbedPane
+import javax.swing.JTable
 import javax.swing.JTextArea
 import javax.swing.JTextField
 import javax.swing.RootPaneContainer
@@ -60,6 +75,11 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty
+import org.bouncycastle.asn1.x9.DomainParameters
+import org.bouncycastle.asn1.x509.DSAParameter
+import org.bouncycastle.util.io.pem.PemObject
+import org.bouncycastle.util.io.pem.PemReader
+import org.bouncycastle.util.io.pem.PemWriter
 
 @EnabledIfSystemProperty(named = "devutils.uiTests", matches = "true")
 class LiveSwingUiTest {
@@ -86,12 +106,30 @@ class LiveSwingUiTest {
             val shell = DevUtilsBootstrap(location, exit = { exitCodes += it }).start()
             step("main window shows") { mainWindow(shell) }
             step("each new utility opens and runs its example") { utilities(shell) }
+            step("nested JOSE checkbox and inner token") { joseNested(shell) }
+            step("JWT numeric date tooltip") { jwtNumericDate(shell) }
             step("text suite panel runs an action") { textSuite(shell) }
+            step("QR examples generate and decode") { qrExamples(shell) }
+            step("keystore example lists, exports, and migrates a certificate") { keystoreExample(shell) }
+            step("certificate decoder inspects CSR and CRL examples") { certificateDocuments(shell) }
+            step("certificate decoder exports DSA-derived DH parameters") { dsaDhConversion(shell) }
+            step("JVM TLS security audit shows the current defaults") { jvmSecurityAudit(shell) }
+            step("XML examples evaluate XPath and generate paths") { xmlXPathExamples(shell) }
+            step("XML converter preserves selected comments") { xmlCommentConversion(shell) }
+            step("JSON example generates paths") { jsonPathExample(shell) }
+            step("measurement examples convert temperatures and lengths") { measurementExamples(shell) }
+            step("chmod example converts permissions") { chmodExample(shell) }
+            step("Open Graph example generates metadata") { openGraphExample(shell) }
+            step("semantic version example compares versions") { semverExample(shell) }
+            step("URL example inspects components") { urlComponentsExample(shell) }
+            step("Basic Auth example generates a header") { basicAuthExample(shell) }
             step("http client panel tabs") { httpClient(shell) }
             step("capture tab generates and deletes the interception CA") { captureCa(shell, location.directory) }
             step("notes panel creates and saves") { notesCreate(shell) }
             step("mcp settings and selector") { mcpSettings(shell) }
             step("about dialog") { about(shell) }
+            step("about device dialog") { aboutDevice(shell) }
+            step("update notification dialog") { updateDialog(shell) }
             step("dark theme") { darkTheme(shell) }
             step("exit is clean") { exit(shell) }
             val second = DevUtilsBootstrap(location, exit = { exitCodes += it }).start()
@@ -181,10 +219,268 @@ class LiveSwingUiTest {
             panel.selectAction(action)
             panel.runSelected()
         }
+
         waitFor("text suite output") { edt { panel.outputText.isNotEmpty() } }
         settle()
         assertEquals("HELLO LIVE UI", edt { panel.outputText })
         inspect("text-suite-run", shell)
+    }
+
+    private fun qrExamples(shell: ShellWindow) {
+        val generator = openView(shell, "qr-generator")
+        assertTrue(edt { generator.loadExample("hello") })
+        assertTrue(edt { generator.run() })
+        assertTrue(waitFor("QR generation", RUN_TIMEOUT_MS) { edt { !generator.running && generator.currentResult != null } })
+        assertEquals("image/png", edt { generator.currentResult?.mediaType })
+        val reader = openView(shell, "qr-reader")
+        assertTrue(edt { reader.loadExample("hello") })
+        assertTrue(edt { reader.run() })
+        assertTrue(waitFor("QR recognition", RUN_TIMEOUT_MS) { edt { !reader.running && reader.currentResult != null } })
+        assertEquals("Hello, world!", edt { reader.currentResult?.output?.toString(Charsets.UTF_8) })
+    }
+
+    private fun keystoreExample(shell: ShellWindow) {
+        val view = openView(shell, "keystore")
+        assertTrue(edt { view.loadExample("sample") })
+        assertTrue(edt { view.run() })
+        assertTrue(waitFor("keystore listing", RUN_TIMEOUT_MS) { edt { !view.running && view.currentResult != null } })
+        assertTrue(edt { view.currentResult!!.output.toString(Charsets.UTF_8).contains("\"alias\" : \"sample\"") })
+        edt {
+            view.optionForm.setValues(view.optionForm.state.values +
+                mapOf("action" to "export", "alias" to "sample", "format" to "DER"))
+        }
+        assertTrue(edt { view.run() })
+        assertTrue(waitFor("certificate export", RUN_TIMEOUT_MS) {
+            edt { !view.running && view.currentResult?.mediaType == "application/pkix-cert" }
+        })
+        edt {
+            view.optionForm.setValues(view.optionForm.state.values +
+                mapOf("action" to "migrate", "destinationType" to "PKCS12", "destinationPassword" to "example-password"))
+        }
+        assertTrue(edt { view.run() })
+        assertTrue(waitFor("keystore migration", RUN_TIMEOUT_MS) {
+            edt { !view.running && view.currentResult?.mediaType == "application/x-pkcs12" }
+        })
+        edt {
+            view.optionForm.setValues(view.optionForm.state.values +
+                mapOf("action" to "rename", "alias" to "sample", "newAlias" to "renamed", "confirmChange" to "true"))
+        }
+        assertTrue(edt { view.run() })
+        assertTrue(waitFor("keystore rename", RUN_TIMEOUT_MS) {
+            edt { !view.running && view.currentResult?.details?.get("newAlias") == "renamed" }
+        })
+        edt { view.optionForm.setValues(view.optionForm.state.values + mapOf("action" to "delete", "alias" to "sample", "confirmChange" to "true")) }
+        assertTrue(edt { view.run() })
+        assertTrue(waitFor("keystore delete", RUN_TIMEOUT_MS) {
+            edt { !view.running && view.currentResult?.details?.get("entries") == "0" }
+        })
+    }
+
+    private fun measurementExamples(shell: ShellWindow) {
+        val view = openView(shell, "measurement")
+        assertTrue(edt { view.loadExample("temperature") })
+        assertTrue(edt { view.run() })
+        assertTrue(waitFor("temperature conversion", RUN_TIMEOUT_MS) {
+            edt { !view.running && view.currentResult?.output?.toString(Charsets.UTF_8) == "212" }
+        })
+        assertTrue(edt { view.loadExample("length") })
+        assertTrue(edt { view.run() })
+        assertTrue(waitFor("length conversion", RUN_TIMEOUT_MS) {
+            edt { !view.running && view.currentResult?.output?.toString(Charsets.UTF_8) == "1.609344" }
+        })
+    }
+
+    private fun certificateDocuments(shell: ShellWindow) {
+        val view = openView(shell, "certificate-decoder")
+        assertTrue(edt { view.loadExample("pem-csr") })
+        assertTrue(edt { view.run() })
+        assertTrue(waitFor("CSR inspection", RUN_TIMEOUT_MS) {
+            edt { !view.running && view.currentResult?.details?.get("signatureValid") == "true" }
+        })
+        assertTrue(edt { view.loadExample("pem-crl") })
+        assertTrue(edt { view.run() })
+        assertTrue(waitFor("CRL inspection", RUN_TIMEOUT_MS) {
+            edt { !view.running && view.currentResult?.details?.get("revokedCount") == "1" }
+        })
+        assertTrue(edt { view.loadExample("pem-certificate") })
+        assertTrue(edt { view.run() })
+        assertTrue(waitFor("certificate inspection", RUN_TIMEOUT_MS) {
+            edt { !view.running && view.currentResult?.details?.get("certificateCount") == "1" }
+        })
+    }
+
+    private fun dsaDhConversion(shell: ShellWindow) {
+        val pair = KeyPairGenerator.getInstance("DSA").apply { initialize(1024) }.generateKeyPair()
+        val parameters = (pair.public as DSAPublicKey).params
+        val writer = StringWriter()
+        PemWriter(writer).use { it.writeObject(PemObject("DSA PARAMETERS", DSAParameter(parameters.p, parameters.q, parameters.g).encoded)) }
+        val view = openView(shell, "certificate-decoder")
+        edt {
+            view.setAutoRun(false)
+            view.inputEditor.text = writer.toString()
+            view.optionForm.setValues(view.optionForm.state.values +
+                mapOf(CertificateDecoderTool.DOCUMENT_TYPE to CertificateDecoderTool.DSA_PARAMETERS))
+            val output = view.optionForm.componentFor(CertificateDecoderTool.DSA_OUTPUT) as JComboBox<*>
+            assertTrue(output.isVisible)
+            output.selectedItem = CertificateDecoderTool.DSA_DHX_PEM
+        }
+        assertTrue(edt { view.run() })
+        assertTrue(waitFor("X9.42 DH export", RUN_TIMEOUT_MS) {
+            edt { !view.running && view.currentResult?.output?.toString(Charsets.UTF_8)?.contains("BEGIN X9.42 DH PARAMETERS") == true }
+        })
+        val result = edt { view.currentResult!! }
+        val block = PemReader(StringReader(result.output.toString(Charsets.US_ASCII))).use { it.readPemObject() }
+        val decoded = DomainParameters.getInstance(block.content)
+        assertEquals(parameters.p, decoded.p)
+        assertEquals(parameters.g, decoded.g)
+        assertEquals(parameters.q, decoded.q)
+        assertTrue(result.warnings.any { it.contains("fresh DH key") })
+        edt {
+            view.inputEditor.text = result.output.toString(Charsets.US_ASCII)
+            view.optionForm.setValues(view.optionForm.state.values +
+                mapOf(CertificateDecoderTool.DOCUMENT_TYPE to CertificateDecoderTool.DHX_PARAMETERS))
+        }
+        assertTrue(edt { view.run() })
+        assertTrue(waitFor("X9.42 DH inspection", RUN_TIMEOUT_MS) {
+            edt { !view.running && view.currentResult?.details?.get("subgroupBits") == parameters.q.bitLength().toString() }
+        })
+    }
+
+    private fun xmlCommentConversion(shell: ShellWindow) {
+        val view = openView(shell, "json-yaml")
+        edt {
+            view.setAutoRun(false)
+            view.optionForm.setValues(view.optionForm.state.values +
+                mapOf(JsonYamlTool.DIRECTION to "XML_TO_JSON", JsonYamlTool.XML_MAPPING to JsonYamlTool.CONVENTIONAL_XML))
+            val preserve = view.optionForm.componentFor(JsonYamlTool.PRESERVE_XML_COMMENTS) as JCheckBox
+            assertTrue(preserve.isVisible)
+            if (!preserve.isSelected) preserve.doClick()
+            view.inputEditor.text = "<root>one<!--marker-->two</root>"
+        }
+        assertTrue(edt { view.run() })
+        assertTrue(waitFor("XML comment conversion", RUN_TIMEOUT_MS) {
+            edt { !view.running && view.currentResult?.output?.toString(Charsets.UTF_8)?.contains("\"#comment\"") == true }
+        })
+        assertTrue(edt { view.currentResult!!.output.toString(Charsets.UTF_8).contains("\"marker\"") })
+        edt {
+            val preserve = view.optionForm.componentFor(JsonYamlTool.PRESERVE_XML_CDATA) as JCheckBox
+            assertTrue(preserve.isVisible)
+            if (!preserve.isSelected) preserve.doClick()
+            view.inputEditor.text = "<root>one<![CDATA[<raw>&]]>two</root>"
+        }
+        assertTrue(edt { view.run() })
+        assertTrue(waitFor("XML CDATA conversion", RUN_TIMEOUT_MS) {
+            edt { !view.running && view.currentResult?.output?.toString(Charsets.UTF_8)?.contains("\"#cdata\"") == true }
+        })
+        assertTrue(edt { view.currentResult!!.output.toString(Charsets.UTF_8).contains("<raw>&") })
+    }
+
+    private fun jvmSecurityAudit(shell: ShellWindow) {
+        val view = openView(shell, "jvm-security-audit")
+        assertTrue(edt { view.loadExample("defaults") })
+        assertTrue(edt { view.run() })
+        assertTrue(waitFor("JVM security audit", RUN_TIMEOUT_MS) {
+            edt { !view.running && view.currentResult?.details?.get("provider")?.isNotEmpty() == true }
+        })
+    }
+
+    private fun xmlXPathExamples(shell: ShellWindow) {
+        val view = openView(shell, "xml-format")
+        assertTrue(edt { view.loadExample("xpath-orders") })
+        assertTrue(edt { view.run() })
+        assertTrue(waitFor("XPath selection", RUN_TIMEOUT_MS) {
+            edt { !view.running && view.currentResult?.details?.get("mode") == "NODES" }
+        })
+        assertTrue(edt { view.loadExample("element-paths") })
+        assertTrue(edt { view.run() })
+        assertTrue(waitFor("XPath path generation", RUN_TIMEOUT_MS) {
+            edt { !view.running && view.currentResult?.details?.get("mode") == "PATHS" }
+        })
+    }
+
+    private fun jsonPathExample(shell: ShellWindow) {
+        val view = openView(shell, "json-format")
+        assertTrue(edt { view.loadExample("generate-paths") })
+        assertTrue(edt { view.run() })
+        assertTrue(waitFor("JSON path generation", RUN_TIMEOUT_MS) {
+            edt { !view.running && view.currentResult?.details?.get("mode") == "GENERATE_PATHS" }
+        })
+    }
+
+    private fun chmodExample(shell: ShellWindow) {
+        val view = openView(shell, "chmod")
+        assertTrue(edt { view.loadExample("special") })
+        assertTrue(edt { view.run() })
+        assertTrue(waitFor("chmod conversion", RUN_TIMEOUT_MS) {
+            edt { !view.running && view.currentResult?.details?.get("octal") == "4755" }
+        })
+    }
+
+    private fun basicAuthExample(shell: ShellWindow) {
+        val view = openView(shell, "basic-auth")
+        assertTrue(edt { view.loadExample("sample") })
+        assertTrue(edt { view.run() })
+        assertTrue(waitFor("Basic Auth header", RUN_TIMEOUT_MS) {
+            edt { !view.running && view.currentResult?.output?.toString(Charsets.UTF_8) == "Authorization: Basic ZGVtbzpleGFtcGxl" }
+        })
+    }
+
+    private fun openGraphExample(shell: ShellWindow) {
+        val view = openView(shell, "open-graph")
+        assertTrue(edt { view.loadExample("page") })
+        assertTrue(edt { view.run() })
+        assertTrue(waitFor("Open Graph metadata", RUN_TIMEOUT_MS) {
+            edt { !view.running && view.currentResult?.output?.toString(Charsets.UTF_8)?.contains("og:title") == true }
+        })
+    }
+
+    private fun semverExample(shell: ShellWindow) {
+        val view = openView(shell, "semver")
+        assertTrue(edt { view.loadExample("compare") })
+        assertTrue(edt { view.run() })
+        assertTrue(waitFor("semantic version comparison", RUN_TIMEOUT_MS) {
+            edt { !view.running && view.currentResult?.details?.get("comparison") == "-1" }
+        })
+    }
+
+    private fun urlComponentsExample(shell: ShellWindow) {
+        val view = openView(shell, "url")
+        assertTrue(edt { view.loadExample("parse-components") })
+        assertTrue(edt { view.run() })
+        assertTrue(waitFor("URL components", RUN_TIMEOUT_MS) {
+            edt { !view.running && view.currentResult?.output?.toString(Charsets.UTF_8)?.contains("example.com") == true }
+        })
+    }
+
+    private fun joseNested(shell: ShellWindow) {
+        val view = openView(shell, JoseComboUtility.ID)
+        assertTrue(edt { view.loadExample("wrap-nested") })
+        assertTrue(edt { view.optionForm.state.isVisible(JoseComboUtility.INCLUDE_CONTENT_TYPE) })
+        assertEquals("false", edt { view.optionForm.state.values[JoseComboUtility.INCLUDE_CONTENT_TYPE] })
+        edt {
+            (view.optionForm.componentFor(JoseComboUtility.INCLUDE_CONTENT_TYPE) as JCheckBox).doClick()
+        }
+
+        assertTrue(edt { view.run() })
+        assertTrue(waitFor("nested JOSE output", RUN_TIMEOUT_MS) { edt { !view.running && view.currentResult != null } })
+        val result = edt { view.currentResult } ?: error("No nested JOSE result")
+        val jwt = result.details.getValue("jwt")
+        assertTrue((result.preview as PreviewModel.KeyValueTable).rows.any { it.second == jwt })
+        assertEquals("JWT", com.nimbusds.jose.JWEObject.parse(result.output.toString(Charsets.UTF_8)).header.contentType)
+    }
+
+    private fun jwtNumericDate(shell: ShellWindow) {
+        val view = openView(shell, "jwt")
+        edt {
+            val editor = view.inputEditor.textArea
+            editor.text = """{"exp":1}"""
+            val offset = editor.text.indexOf('1')
+            val start = editor.modelToView2D(offset)
+            val end = editor.modelToView2D(offset + 1)
+            val event = java.awt.event.MouseEvent(editor, java.awt.event.MouseEvent.MOUSE_MOVED, 0, 0,
+                ((start.x + end.x) / 2).toInt(), (start.y + start.height / 2).toInt(), 0, false)
+            assertEquals("JWT exp (UTC): 1970-01-01T00:00:01Z", editor.getToolTipText(event))
+        }
     }
 
     private fun httpClient(shell: ShellWindow) {
@@ -199,6 +495,24 @@ class LiveSwingUiTest {
             inspect("http-tab-$index", shell)
         }
         edt { tabs.selectedIndex = 0 }
+        edt { panel.showModel(HttpRequestModel(url = "https://example.test/items", auth = HttpAuth.Bearer("test-secret"))) }
+        val export = edt { panel.walk().filterIsInstance<JButton>().first { it.text == Messages.text("http.tools.exportCurl") } }
+        SwingUtilities.invokeLater { export.doClick() }
+        assertTrue(waitFor("cURL export dialog") {
+            windows().any { it is JDialog && it.isShowing && it.title == Messages.text("http.tools.code") }
+        })
+        val dialog = windows().filterIsInstance<JDialog>().first { it.isShowing && it.title == Messages.text("http.tools.code") }
+        try {
+            val language = edt {
+                dialog.walk().filterIsInstance<JComboBox<*>>().first { it.itemCount > 0 && it.getItemAt(0) is CodeLanguage }
+            }
+            assertEquals(CodeLanguage.CURL, edt { language.selectedItem })
+            val text = edt { dialog.walk().filterIsInstance<JTextArea>().first { it.text.contains("example.test") }.text }
+            assertTrue(text.contains("curl"))
+            assertTrue(!text.contains("test-secret"))
+        } finally {
+            edt { dialog.dispose() }
+        }
     }
 
     private fun captureCa(shell: ShellWindow, storage: Path) {
@@ -437,6 +751,42 @@ class LiveSwingUiTest {
         val close = buttons.first { it.text == Messages.text("about.close") }
         edt { close.doClick() }
         settle()
+    }
+
+    private fun aboutDevice(shell: ShellWindow) {
+        val action = shell.actions[ShellActionIds.ABOUT_DEVICE] ?: error("About device action is missing")
+        SwingUtilities.invokeLater { action.actionPerformed(event(shell)) }
+        assertTrue(waitFor("about device dialog") {
+            windows().any { it is JDialog && it.isShowing && it.title == Messages.text("device.title") }
+        })
+        val dialog = windows().filterIsInstance<JDialog>().first { it.isShowing && it.title == Messages.text("device.title") }
+        try {
+            val labels = edt {
+                val table = dialog.walk().filterIsInstance<JTable>().first()
+                (0 until table.rowCount).map { table.getValueAt(it, 0).toString() }
+            }
+            assertTrue(Messages.text("device.row.os") in labels)
+            assertTrue(Messages.text("device.row.processors") in labels)
+        } finally {
+            edt { dialog.dispose() }
+        }
+    }
+
+    private fun updateDialog(shell: ShellWindow) {
+        val controller = ReleaseUpdateController(
+            shell, SessionService(null), ReleaseChecker("1.0.0") { """{"tag_name":"dev-utils-v1.1.0"}""" }
+        )
+        edt { controller.check(manual = true) }
+        assertTrue(waitFor("update dialog") {
+            windows().any { it is JDialog && it.isShowing && it.title == Messages.text("update.title") }
+        })
+        val dialog = windows().filterIsInstance<JDialog>().first { it.isShowing && it.title == Messages.text("update.title") }
+        try {
+            assertTrue(edt { dialog.walk().filterIsInstance<JCheckBox>().any { it.text == Messages.text("update.suppress") } })
+            assertTrue(edt { dialog.walk().filterIsInstance<JLabel>().any { it.text?.contains("1.1.0") == true } })
+        } finally {
+            edt { dialog.dispose() }
+        }
     }
 
     private fun darkTheme(shell: ShellWindow) {
@@ -709,10 +1059,10 @@ class LiveSwingUiTest {
             "jose-combo", "jwks-convert", "text-suite",
             "pdf.creator", "pdf.extractor", "pdf.organizer", "pdf.forms", "pdf.security",
             "pdf.pdfa-validator", "pdf.redactor", "pdf.ocr", "pdf.pdfa-repairer",
-            "http-client", "notes"
+            "http-client", "ip-calculator", "notes"
         )
         val DEDICATED = setOf("text-suite", "http-client", "notes")
-        val HELPED = setOf("jose-combo", "text-suite", "http-client", "notes", "pdf.creator")
+        val HELPED = setOf("jose-combo", "text-suite", "http-client", "ip-calculator", "notes", "pdf.creator")
         val RAW_KEY = Regex("^[a-z][A-Za-z0-9]*(\\.[A-Za-z][A-Za-z0-9_-]*)+$")
         val LOG_PATTERN = Regex("WARN|ERROR|Exception", RegexOption.IGNORE_CASE)
         const val CA_DIRECTORY = "interception-ca"

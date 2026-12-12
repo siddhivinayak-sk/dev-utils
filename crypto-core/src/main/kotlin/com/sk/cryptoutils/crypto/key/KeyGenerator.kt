@@ -23,6 +23,8 @@ import org.bouncycastle.jcajce.spec.MLDSAParameterSpec
 import org.bouncycastle.jcajce.spec.MLKEMParameterSpec
 import org.bouncycastle.jcajce.spec.SLHDSAParameterSpec
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
+import org.bouncycastle.pkcs.PKCS10CertificationRequest
+import org.bouncycastle.pkcs.jcajce.JcaPKCS10CertificationRequestBuilder
 
 class KeyGenerator(private val secureRandom: SecureRandom = SecureRandomFactory.shared()) {
 
@@ -33,6 +35,7 @@ class KeyGenerator(private val secureRandom: SecureRandom = SecureRandomFactory.
     fun generate(spec: KeyGenerationSpec): GeneratedKey = when (spec) {
         is SymmetricKeySpec -> generateSymmetric(spec)
         is RsaKeySpec -> generateRsa(spec)
+        is DsaKeySpec -> generateDsa(spec)
         is EcKeySpec -> generateEc(spec)
         is EdwardsKeySpec -> generateEdwards(spec)
         is PostQuantumKeySpec -> generatePostQuantum(spec)
@@ -64,6 +67,15 @@ class KeyGenerator(private val secureRandom: SecureRandom = SecureRandomFactory.
         return builder.build(signer)
     }
 
+    fun certificationRequest(key: GeneratedKey, subject: X500Name): PKCS10CertificationRequest {
+        val pair = key.keyPair
+            ?: throw IllegalArgumentException("Certificate request generation requires an asymmetric key pair")
+        val signer = JcaContentSignerBuilder(certificateSignatureAlgorithm(key))
+            .setProvider(CryptoProviderRegistry.providerName)
+            .build(pair.private)
+        return JcaPKCS10CertificationRequestBuilder(subject, pair.public).build(signer)
+    }
+
     private fun generateSymmetric(spec: SymmetricKeySpec): GeneratedKey {
         validateSymmetricBitLength(spec.algorithm, spec.bitLength)
         val keyBytes = ByteArray(spec.bitLength / 8)
@@ -89,6 +101,13 @@ class KeyGenerator(private val secureRandom: SecureRandom = SecureRandomFactory.
         val generator = KeyPairGenerator.getInstance("EC", CryptoProviderRegistry.providerName)
         generator.initialize(ECGenParameterSpec(jcaCurve), secureRandom)
         return keyPairResult(generator.generateKeyPair(), KeyKind.EC, "EC", null, spec.curve)
+    }
+
+    private fun generateDsa(spec: DsaKeySpec): GeneratedKey {
+        require(spec.bitLength == 2048) { "DSA key length must be 2048 bits" }
+        val generator = KeyPairGenerator.getInstance("DSA")
+        generator.initialize(spec.bitLength, secureRandom)
+        return keyPairResult(generator.generateKeyPair(), KeyKind.DSA, "DSA", spec.bitLength, null)
     }
 
     private fun generateEdwards(spec: EdwardsKeySpec): GeneratedKey {
@@ -149,6 +168,7 @@ class KeyGenerator(private val secureRandom: SecureRandom = SecureRandomFactory.
 
     private fun certificateSignatureAlgorithm(key: GeneratedKey): String = when (key.keyKind) {
         KeyKind.RSA -> "SHA256withRSA"
+        KeyKind.DSA -> "SHA256withDSA"
         KeyKind.EC -> "SHA256withECDSA"
         KeyKind.EDWARDS -> when (key.algorithmName) {
             "Ed25519" -> "Ed25519"

@@ -5,9 +5,14 @@ import com.sk.cryptoutils.crypto.spi.KeyKind
 import com.sk.cryptoutils.crypto.spi.KeyMaterial
 import java.nio.file.Files
 import java.nio.file.Path
+import java.security.KeyFactory
+import java.security.Signature
+import java.security.spec.PKCS8EncodedKeySpec
+import java.security.spec.X509EncodedKeySpec
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -55,6 +60,28 @@ class KeyGeneratorAndLoaderTest {
         assertEquals(KeyKind.EC, key.keyKind)
         assertEquals("P-256", key.curve)
         assertNotNull(key.keyPair)
+    }
+
+    @Test
+    fun generatesDsaAndDerivesItsMatchingPublicKeyFromPrivatePem() {
+        val key = generator.generate(DsaKeySpec(2048))
+        assertEquals(KeyKind.DSA, key.keyKind)
+        assertEquals(2048, key.bitLength)
+        val pem = writer.export(key, KeyExportRequest(KeyFormat.PEM, KeyScope.PRIVATE)).asText()
+        val loaded = loader.load(KeySource.Text(pem))
+        assertTrue(loaded.succeeded)
+        assertEquals(KeyKind.DSA, loaded.description!!.keyKind)
+        assertEquals(key.publicFingerprintSha256, loaded.description!!.publicFingerprintSha256)
+        val pair = loaded.material as KeyMaterial.Pair
+        val factory = KeyFactory.getInstance("DSA")
+        val privateKey = factory.generatePrivate(PKCS8EncodedKeySpec(pair.privateKey.bytes))
+        val publicKey = factory.generatePublic(X509EncodedKeySpec(pair.publicKey.encoded))
+        val message = "legacy interoperability test".toByteArray()
+        val signer = Signature.getInstance("SHA256withDSA").apply { initSign(privateKey); update(message) }
+        val signature = signer.sign()
+        val verifier = Signature.getInstance("SHA256withDSA").apply { initVerify(publicKey); update(message) }
+        assertTrue(verifier.verify(signature))
+        assertThrows(IllegalArgumentException::class.java) { generator.generate(DsaKeySpec(1024)) }
     }
 
     @Test

@@ -12,10 +12,16 @@ enum class PemBlockType {
     ENCRYPTED_PKCS8,
     SUBJECT_PUBLIC_KEY_INFO,
     SEC1,
+    DSA_TRADITIONAL,
     CERTIFICATE
 }
 
-data class KeyEncryption(val password: CharArray)
+enum class KeyEncryptionProfile { COMPATIBILITY, PBKDF2_SHA256 }
+
+data class KeyEncryption(
+    val password: CharArray,
+    val profile: KeyEncryptionProfile = KeyEncryptionProfile.COMPATIBILITY
+)
 
 data class KeystoreOptions(
     val alias: String = "key",
