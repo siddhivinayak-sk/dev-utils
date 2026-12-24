@@ -1,5 +1,6 @@
 package com.sk.devutils.util.http.capture
 
+import com.sk.devutils.util.http.HttpExchange
 import com.sk.devutils.util.http.ProxySetting
 import com.sk.devutils.util.http.oauth.OAuthTokenVault
 import com.sun.net.httpserver.HttpServer
@@ -103,6 +104,17 @@ class CaptureProxyServerTest {
         return builder.build()
     }
 
+    private fun awaitExchange(proxy: CaptureProxyServer): HttpExchange {
+        repeat(POLL_ATTEMPTS) {
+            val exchanges = proxy.store.snapshot()
+            if (exchanges.isNotEmpty()) return exchanges.single()
+            Thread.sleep(POLL_MILLIS)
+        }
+        val exchanges = proxy.store.snapshot()
+        assertEquals(1, exchanges.size, "Expected a captured exchange within ${POLL_ATTEMPTS * POLL_MILLIS} ms")
+        return exchanges.single()
+    }
+
     @Test
     fun forwardsPlainHttpAndRecordsExchange() {
         val origin = httpOrigin()
@@ -113,7 +125,7 @@ class CaptureProxyServerTest {
         val response = client(proxy).send(request, HttpResponse.BodyHandlers.ofString())
         assertEquals(200, response.statusCode())
         assertEquals("echo:hello", response.body())
-        val captured = proxy.store.snapshot().single()
+        val captured = awaitExchange(proxy)
         assertEquals("POST", captured.method)
         assertEquals(url, captured.url)
         assertEquals(200, captured.status)
@@ -136,7 +148,7 @@ class CaptureProxyServerTest {
             .proxy(ProxySelector.of(InetSocketAddress("127.0.0.1", proxy.port))).build()
             .send(request, HttpResponse.BodyHandlers.ofString())
         assertEquals(200, allowed.statusCode())
-        assertTrue(proxy.store.snapshot().none { it.requestHeaders.any { h -> h.name.equals("Proxy-Authorization", true) } })
+        assertTrue(awaitExchange(proxy).requestHeaders.none { it.name.equals("Proxy-Authorization", true) })
     }
 
     @Test
@@ -149,8 +161,7 @@ class CaptureProxyServerTest {
         val response = client(proxy, ssl).send(HttpRequest.newBuilder(url).build(), HttpResponse.BodyHandlers.ofString())
         assertEquals("secure", response.body())
         proxy.stop()
-        repeat(POLL_ATTEMPTS) { if (proxy.store.size() == 0) Thread.sleep(POLL_MILLIS) }
-        val tunnel = proxy.store.snapshot().single()
+        val tunnel = awaitExchange(proxy)
         assertEquals("CONNECT", tunnel.method)
         assertTrue(tunnel.requestBody.totalSize > 0 && tunnel.responseBody.totalSize > 0)
         assertEquals(0, tunnel.responseBody.bytes.size)
@@ -168,10 +179,13 @@ class CaptureProxyServerTest {
         )
         val proxy = startProxy(config, interceptionCa)
         val url = URI("https://localhost:${origin.address.port}/secret")
-        val response = client(proxy, trusting(interceptionCa.certificate()!!))
-            .send(HttpRequest.newBuilder(url).build(), HttpResponse.BodyHandlers.ofString())
-        assertEquals("secure", response.body())
-        val captured = proxy.store.snapshot().single()
+        synchronized(proxy.store) {
+            val response = client(proxy, trusting(interceptionCa.certificate()!!))
+                .send(HttpRequest.newBuilder(url).build(), HttpResponse.BodyHandlers.ofString())
+            assertEquals("secure", response.body())
+            assertTrue(proxy.store.snapshot().isEmpty())
+        }
+        val captured = awaitExchange(proxy)
         assertEquals("GET", captured.method)
         assertEquals("https://localhost:${origin.address.port}/secret", captured.url)
         assertEquals("secure", captured.responseBody.asText())
@@ -191,9 +205,9 @@ class CaptureProxyServerTest {
         assertFailsWith<Exception> {
             client(proxy, SSLContext.getDefault()).send(HttpRequest.newBuilder(url).build(), HttpResponse.BodyHandlers.ofString())
         }
-        Thread.sleep(200)
+        val captured = awaitExchange(proxy)
         assertTrue("localhost" in proxy.rejectedHosts())
-        assertEquals(CaptureProxyServer.CLIENT_REJECTED, proxy.store.snapshot().single().failure)
+        assertEquals(CaptureProxyServer.CLIENT_REJECTED, captured.failure)
         assertTrue(proxy.addRejectedHostToBypass("localhost"))
         assertTrue(proxy.bypass.matches("localhost"))
     }
@@ -238,8 +252,8 @@ class CaptureProxyServerTest {
         val url = URI("http://127.0.0.1:${origin.address.port}/")
         val response = client(front).send(HttpRequest.newBuilder(url).build(), HttpResponse.BodyHandlers.ofString())
         assertEquals(200, response.statusCode())
-        assertEquals(1, upstream.store.size())
-        assertEquals(1, front.store.size())
+        awaitExchange(upstream)
+        awaitExchange(front)
     }
 
     @Test
