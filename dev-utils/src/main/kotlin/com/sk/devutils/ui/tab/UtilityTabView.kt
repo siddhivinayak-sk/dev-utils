@@ -39,6 +39,7 @@ import com.sk.devutils.ui.shell.StatusBar
 import com.sk.devutils.ui.shell.StatusBarText
 import com.sk.devutils.ui.shell.UtilityTab
 import com.sk.devutils.util.UtilityRegistry
+import com.sk.devutils.util.convert.QrGeneratorTool
 import com.sk.devutils.util.spi.InputKind
 import com.sk.devutils.util.spi.OneShotOptions
 import com.sk.devutils.util.spi.OptionCondition
@@ -157,6 +158,16 @@ class UtilityTabView(
     } else {
         null
     }
+    private val qrImageClipboard: ImageInputPanel? = if (utilityId == QrGeneratorTool.ID) {
+        ImageInputPanel(
+            onOpen = { chooseAndLoad() },
+            onImage = { pasted -> selectQrRead(); loadBinary(pasted) },
+            onFiles = { paths -> selectQrRead(); loadPastedFiles(paths) },
+            onClear = { clearBinary() },
+            onReport = { message -> infoLabel.text = message },
+            clipboard = settings.clipboard
+        )
+    } else null
     private val primaryContent = JPanel(BorderLayout())
     val primaryInputPanel: CaptionedEditor? = if (inputKind == InputKind.NONE || inputKind == InputKind.IMAGE) {
         null
@@ -436,6 +447,7 @@ class UtilityTabView(
         renderedPreview?.close()
         binaryOutput.close()
         imageInput?.close()
+        qrImageClipboard?.close()
         listOfNotNull(inputEditor, secondaryEditor, outputEditor).forEach { it.close() }
     }
 
@@ -552,6 +564,11 @@ class UtilityTabView(
 
     private fun buildInputArea(): JComponent {
         imageInput?.let { return it }
+        qrImageClipboard?.let { clipboard ->
+            primaryInputPanel?.addHeaderControl(JButton(Messages.text("utility.qr-generator.pasteImage")).also {
+                it.addActionListener { clipboard.paste() }
+            })
+        }
         val clearButton = JButton(Messages.text("tab.binary.clear"))
         clearButton.addActionListener { clearBinary() }
         binaryBanner.add(binaryLabel, BorderLayout.CENTER)
@@ -568,6 +585,7 @@ class UtilityTabView(
             resizeWeight = HALF
             isContinuousLayout = true
         }
+
         val toggle = secondaryToggle ?: return split
         inputSplit = split
         inputHost.minimumSize = Dimension(MIN_INPUT_WIDTH, MIN_EDITOR_HEIGHT)
@@ -575,6 +593,11 @@ class UtilityTabView(
         primaryInputPanel?.addHeaderControl(toggle)
         setSecondaryInputVisible(initialInputs.secondaryText?.isNotEmpty() == true, focus = false)
         return inputHost
+    }
+
+    private fun selectQrRead() {
+        optionForm.setValues(optionForm.state.values + (QrGeneratorTool.ACTION to QrGeneratorTool.READ))
+        tab.options = optionForm.state.values
     }
 
     val secondaryInputVisible: Boolean

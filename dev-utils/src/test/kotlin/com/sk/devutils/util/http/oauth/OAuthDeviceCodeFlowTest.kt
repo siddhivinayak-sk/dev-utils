@@ -228,6 +228,13 @@ class OAuthDeviceCodeFlowTest {
         assertNull(endpoints.authorizationUrl)
     }
 
+    @Test
+    fun `discovery accepts a complete well-known URL`() {
+        val endpoints = runner().discover("$base/.well-known/openid-configuration")
+        assertEquals("$base/device", endpoints.deviceAuthorizationUrl)
+        assertEquals("$base/token", endpoints.tokenUrl)
+    }
+
     private fun assertNoSecrets(failure: OAuthException) {
         assertFalse(failure.message!!.contains(SECRET))
         assertFalse(failure.message!!.contains("dev123"))

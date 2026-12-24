@@ -58,7 +58,8 @@ class TokenInspector(
     }
 
     fun checkNonce(idToken: String?, sent: String?): NonceCheck? {
-        if (sent == null || idToken == null) return null
+        if (sent == null) return null
+        if (idToken == null) return NonceCheck.MISSING
         val actual = claim(idToken, "nonce") ?: return NonceCheck.MISSING
         return if (actual == sent) NonceCheck.MATCH else NonceCheck.MISMATCH
     }

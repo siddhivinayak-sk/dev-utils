@@ -3,7 +3,10 @@ package com.sk.devutils.ui.editor
 import com.sk.devutils.i18n.Messages
 import com.sk.devutils.util.jose.JwtNumericDate
 import java.math.BigDecimal
+import java.time.DateTimeException
 import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import javax.swing.ToolTipManager
 import javax.swing.event.DocumentEvent
 import javax.swing.event.DocumentListener
@@ -40,7 +43,12 @@ internal class JwtNumericDateHover(private val area: PlaceholderTextArea) : Auto
             parsed = true
         }
         val span = spans.firstOrNull { offset >= it.start && offset < it.end } ?: return null
-        return Messages.text("editor.jwt.numericDateTooltip", span.claim, span.instant.toString())
+        val local = try {
+            DateTimeFormatter.ISO_ZONED_DATE_TIME.format(span.instant.atZone(ZoneId.systemDefault()))
+        } catch (_: DateTimeException) {
+            Messages.text("editor.jwt.localDateOutOfRange")
+        }
+        return Messages.text("editor.jwt.numericDateTooltip", span.claim, span.instant.toString(), local)
     }
 
     override fun close() {

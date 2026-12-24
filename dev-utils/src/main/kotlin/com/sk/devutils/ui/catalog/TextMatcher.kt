@@ -2,7 +2,10 @@ package com.sk.devutils.ui.catalog
 
 import com.sk.devutils.util.spi.Utility
 import com.sk.devutils.util.spi.UtilityDescriptor
+import com.sk.devutils.util.spi.UtilityOption
+import com.sk.devutils.ui.tab.OptionLabels
 import java.util.Locale
+import java.util.WeakHashMap
 
 object TextMatcher {
 
@@ -10,10 +13,12 @@ object TextMatcher {
     private const val KEYWORD_TIER = 30
     private const val CATEGORY_TIER = 20
     private const val SUMMARY_TIER = 10
+    private const val OPTION_TIER = 5
     private const val PREFIX = 3
     private const val WORD_START = 2
     private const val SUBSTRING = 1
     private val WHITESPACE = Regex("\\s+")
+    private val optionCache = WeakHashMap<UtilityDescriptor, Pair<Locale, List<String>>>()
 
     const val EMPTY_QUERY_SCORE: Int = 0
 
@@ -25,12 +30,14 @@ object TextMatcher {
         val keywords = descriptor.keywords.map(::fold)
         val summary = fold(descriptor.summary)
         val category = fold(CatalogFilterModel.categoryLabel(descriptor.category))
+        val options = optionTerms(descriptor)
         return scoreTokens(query) { token ->
             maxOfNotNull(
                 kindOf(name, token)?.plus(NAME_TIER),
                 keywords.mapNotNull { kindOf(it, token) }.maxOrNull()?.plus(KEYWORD_TIER),
                 kindOf(category, token)?.plus(CATEGORY_TIER),
-                kindOf(summary, token)?.plus(SUMMARY_TIER)
+                kindOf(summary, token)?.plus(SUMMARY_TIER),
+                options.mapNotNull { kindOf(it, token) }.maxOrNull()?.plus(OPTION_TIER)
             )
         }?.let { total -> maxOf(total, phraseScore(name, query) ?: total) }
     }
@@ -55,6 +62,24 @@ object TextMatcher {
     }
 
     fun tieBreakName(name: String): String = fold(name)
+
+    private fun optionTerms(descriptor: UtilityDescriptor): List<String> = synchronized(optionCache) {
+        val locale = com.sk.devutils.i18n.Messages.activeLocale
+        val cached = optionCache[descriptor]
+        if (cached != null && cached.first == locale) return@synchronized cached.second
+        val terms = descriptor.options.flatMap { option ->
+            val values = when (option) {
+                is UtilityOption.Choice -> option.values
+                is UtilityOption.MultiChoice -> option.values
+                else -> emptyList()
+            }
+            listOf(option.key, option.label) + values.flatMap { value ->
+                listOf(value, OptionLabels.choice(descriptor.id, option, value, locale))
+            }
+        }.map(::fold).distinct()
+        optionCache[descriptor] = locale to terms
+        terms
+    }
 
     private fun scoreTokens(query: String, perToken: (String) -> Int?): Int? {
         val tokens = tokens(query)

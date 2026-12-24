@@ -2,11 +2,22 @@ package com.sk.devutils.util.http.oauth
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.sk.devutils.util.http.HttpModelJson
+import com.sk.devutils.util.http.HttpField
 import java.time.Instant
 
 enum class OAuthClientAuth { CLIENT_SECRET_BASIC, CLIENT_SECRET_POST, NONE }
 
-enum class OAuthGrant { CLIENT_CREDENTIALS, AUTHORIZATION_CODE_PKCE, PASSWORD, REFRESH_TOKEN, IMPLICIT, DEVICE_CODE }
+enum class OAuthGrant { CLIENT_CREDENTIALS, AUTHORIZATION_CODE_PKCE, PASSWORD, REFRESH_TOKEN, IMPLICIT, DEVICE_CODE, TOKEN_EXCHANGE }
+
+data class OAuthTokenExchange(
+    val subjectToken: String,
+    val subjectTokenType: String,
+    val actorToken: String? = null,
+    val actorTokenType: String? = null,
+    val requestedTokenType: String? = null
+) {
+    override fun toString(): String = "OAuthTokenExchange(subjectTokenType=$subjectTokenType, actorTokenType=$actorTokenType)"
+}
 
 data class OAuthClientConfig(
     val tokenUrl: String,
@@ -22,7 +33,9 @@ data class OAuthClientConfig(
     val revocationUrl: String? = null,
     val introspectionUrl: String? = null,
     val redirectPort: Int = 0,
-    val deviceAuthorizationUrl: String? = null
+    val deviceAuthorizationUrl: String? = null,
+    val tokenQuery: List<HttpField> = emptyList(),
+    val tokenHeaders: Map<String, String> = emptyMap()
 ) {
     override fun toString(): String = "OAuthClientConfig(tokenUrl=$tokenUrl, clientId=$clientId, clientAuth=$clientAuth)"
 }
@@ -57,7 +70,9 @@ data class OAuthTokenSet(
     val idToken: String? = null,
     val scope: String = "",
     val obtainedAt: Instant,
-    val expiresAt: Instant? = null
+    val expiresAt: Instant? = null,
+    val rawResponse: String? = null,
+    val responseCookies: List<String> = emptyList()
 ) {
     override fun toString(): String = "OAuthTokenSet(tokenType=$tokenType, scope=$scope, expiresAt=$expiresAt)"
 

@@ -35,6 +35,7 @@ class LoopbackListener(port: Int = 0, private val path: String = "/callback") : 
 
     override fun close() {
         server.stop(0)
+        result.completeExceptionally(IllegalStateException("Authorization listener closed"))
     }
 
     private fun handle(exchange: HttpExchange) {
@@ -43,8 +44,13 @@ class LoopbackListener(port: Int = 0, private val path: String = "/callback") : 
                 respond(exchange, 404, "Not found")
                 return
             }
+            val values = parse(exchange.requestURI.rawQuery)
+            if ("code" !in values && "error" !in values) {
+                respond(exchange, 400, "Waiting for an authorization response.")
+                return
+            }
             respond(exchange, 200, "Authorization response received. You can close this window.")
-            result.complete(parse(exchange.requestURI.rawQuery))
+            result.complete(values)
         }
     }
 

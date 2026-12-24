@@ -268,6 +268,7 @@ object TextSearchActions {
         context.segment.let { if (it.isEmpty()) emptyList() else LineBlock.of(it).lines }
 
     private val wordPattern = Pattern.compile("[\\p{L}\\p{N}_]+(?:['\u2019-][\\p{L}\\p{N}_]+)*")
+    private val topWords = TextActionParameter("top", "Show top", "20", TextParameterKind.INTEGER, min = 1, max = 1000)
 
     private fun words(context: SearchContext): List<String> {
         val matcher = TextSearch.regionMatcher(context.text, wordPattern, context.start, context.end)
@@ -307,7 +308,7 @@ object TextSearchActions {
         },
         searchAction(
             "stats.word.frequency", statistics, "Word Frequency", "Count how often each word occurs", listOf("histogram", "top"),
-            listOf(TextActionParameter("top", "Show top", "20", TextParameterKind.INTEGER, min = 1, max = 1000)),
+            listOf(topWords),
             span = Span.EXACT
         ) { context ->
             words(context).groupingBy { it.lowercase() }.eachCount().entries
@@ -317,7 +318,19 @@ object TextSearchActions {
         }
     )
 
-    val all: List<TextAction> = searchActions + markActions + extractionActions + selectionActions + statisticsActions
+    private val allStatistics = searchAction(
+        "stats.all", statistics, "All Statistics", "Compute all text statistics together",
+        listOf("count", "characters", "words", "lines", "bytes", "frequency"),
+        listOf(CHARSET_PARAMETER, topWords), span = Span.EXACT
+    ) { context ->
+        val parameters = mapOf("charset" to context.params.charset().name(), "top" to context.params.int("top").toString())
+        val input = context.segment
+        statisticsActions.joinToString("\n\n") { action ->
+            "${action.name}\n${action.apply(input, null, parameters).output}"
+        }
+    }
+
+    val all: List<TextAction> = searchActions + markActions + extractionActions + selectionActions + listOf(allStatistics) + statisticsActions
 
     fun catalog(): TextActionCatalog = TextActionCatalog(all)
 }

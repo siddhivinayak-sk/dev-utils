@@ -18,7 +18,9 @@ import com.sk.devutils.util.spi.InputCaptions
 import com.sk.devutils.util.spi.InputKind
 import com.sk.devutils.util.spi.ExampleBinary
 import com.sk.devutils.util.spi.OutputKind
+import com.sk.devutils.util.spi.OptionCondition
 import com.sk.devutils.util.spi.PreviewModel
+import com.sk.devutils.util.spi.ReverseRule
 import com.sk.devutils.util.spi.SyntaxStyle
 import com.sk.devutils.util.spi.Utility
 import com.sk.devutils.util.spi.UtilityCategory
@@ -40,18 +42,25 @@ import javax.imageio.ImageIO
 class QrGeneratorTool : Utility {
     override val descriptor = UtilityDescriptor(
         id = ID, displayName = text("name"), category = UtilityCategory.GENERATION,
-        summary = text("summary"), inputKind = InputKind.TEXT,
+        summary = text("summary"), inputKind = InputKind.TEXT_OR_FILE,
         options = listOf(
-            UtilityOption.IntRange(SIZE, text("option.size"), 256, 2048, 512),
-            UtilityOption.Choice(CORRECTION, text("option.correction"), LEVELS, "M")
+            UtilityOption.Choice(ACTION, text("option.action"), listOf(GENERATE, READ), GENERATE),
+            UtilityOption.IntRange(SIZE, text("option.size"), 256, 2048, 512, OptionCondition.Equals(ACTION, GENERATE)),
+            UtilityOption.Choice(CORRECTION, text("option.correction"), LEVELS, "M", OptionCondition.Equals(ACTION, GENERATE))
         ),
         syntaxStyle = SyntaxStyle.NONE, isSecurityTool = false,
         inputCaptions = InputCaptions.forUtility(ID),
-        keywords = listOf("qr", "qrcode", "barcode"),
+        keywords = listOf("qr", "qrcode", "barcode", "reader", "scan", "decode"),
+        reverse = ReverseRule(ACTION, mapOf(GENERATE to READ, READ to GENERATE)),
         examples = listOf(UtilityExample("hello", "utility.qr-generator.example.hello.title", "Hello, world!", null, emptyMap()))
     )
 
     override fun validate(request: UtilityRequest): List<UtilityFinding> {
+        val action = request.options[ACTION] ?: GENERATE
+        if (action !in listOf(GENERATE, READ)) {
+            return listOf(UtilityFinding(ACTION, Messages.text("option.invalid.choice"), listOf(GENERATE, READ), null))
+        }
+        if (action == READ) return QrReaderTool().validate(request)
         val size = request.options[SIZE]
         if (size != null && size.trim().toIntOrNull() !in 256..2048) {
             return listOf(UtilityFinding(SIZE, Messages.text("option.invalid.integer", "256", "2048"),
@@ -69,6 +78,7 @@ class QrGeneratorTool : Utility {
     override fun run(request: UtilityRequest): UtilityResult {
         val findings = validate(request)
         require(findings.isEmpty()) { findings.joinToString("; ") { it.reason } }
+        if (request.options[ACTION] == READ) return QrReaderTool().run(request)
         if (request.cancellation.cancelled) throw CancellationException(ID)
         val input = request.charset.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
             .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(request.input)).toString()
@@ -98,6 +108,9 @@ class QrGeneratorTool : Utility {
 
     companion object {
         const val ID = "qr-generator"
+        const val ACTION = "action"
+        const val GENERATE = "generate"
+        const val READ = "read"
         const val SIZE = "size"
         const val CORRECTION = "correction"
         private const val MAX_INPUT_BYTES = 30_000
@@ -110,7 +123,7 @@ class QrReaderTool : Utility {
     override val descriptor = UtilityDescriptor(
         id = ID, displayName = text("name"), category = UtilityCategory.INSPECTION,
         summary = text("summary"), inputKind = InputKind.IMAGE, options = emptyList(),
-        syntaxStyle = SyntaxStyle.NONE, isSecurityTool = false,
+        syntaxStyle = SyntaxStyle.NONE, isSecurityTool = false, listed = false,
         keywords = listOf("qr", "qrcode", "barcode", "scan", "decode"),
         examples = listOf(UtilityExample("hello", "utility.qr-reader.example.hello.title", "", null, emptyMap(),
             ExampleBinary("sample-qr.png", sampleImage.copyOf())))

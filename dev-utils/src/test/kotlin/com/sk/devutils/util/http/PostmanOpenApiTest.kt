@@ -71,7 +71,7 @@ class PostmanOpenApiTest {
              "item":[{"name":"F","auth":{"type":"basic","basic":[{"key":"username","value":"u"},{"key":"password","value":"p"}]},
                "item":[{"name":"R","event":[{"listen":"test","script":{"exec":["x"]}}],"request":"https://x.test/a"}]},
               {"name":"S","request":{"method":"get","url":{"raw":"https://x.test/b?q=1","query":[{"key":"q","value":"1"}]},
-               "auth":{"type":"hawk"}}}]}
+               "auth":{"type":"ntlm"}}}]}
         """.trimIndent()
         val result = PostmanImporter().importCollection(json)
         val requests = result.collection.requests()
@@ -80,7 +80,7 @@ class PostmanOpenApiTest {
         assertEquals(HttpAuth.None, requests[1].auth)
         assertTrue(result.variables.variables.single().secret)
         assertTrue(result.report.ignored.any { it.first.contains("test script") })
-        assertTrue(result.report.ignored.any { it.second.contains("hawk") })
+        assertTrue(result.report.ignored.any { it.second.contains("ntlm") })
         assertTrue(result.report.notes.any { it.contains("pre-request") })
     }
 

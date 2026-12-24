@@ -58,11 +58,19 @@ object SecretMasker {
         is HttpAuth.ApiKey -> auth.copy(value = mask(auth.value))
         is HttpAuth.CustomHeader -> auth.copy(value = mask(auth.value))
         is HttpAuth.Digest -> auth.copy(password = mask(auth.password))
+        is HttpAuth.OAuth1 -> auth.copy(
+            consumerSecret = mask(auth.consumerSecret), token = mask(auth.token), tokenSecret = mask(auth.tokenSecret)
+        )
+        is HttpAuth.Hawk -> auth.copy(key = mask(auth.key))
+        is HttpAuth.EdgeGrid -> auth.copy(
+            clientToken = mask(auth.clientToken), clientSecret = mask(auth.clientSecret), accessToken = mask(auth.accessToken)
+        )
         is HttpAuth.AwsSigV4 -> auth.copy(
             secretKey = mask(auth.secretKey),
             sessionToken = auth.sessionToken?.let(::mask)
         )
         is HttpAuth.JwtBearer -> auth.copy(key = null)
+        is HttpAuth.Asap -> auth.copy(jwt = auth.jwt.copy(key = null))
     }
 
     fun mask(environment: HttpEnvironment): HttpEnvironment =

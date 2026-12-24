@@ -7,6 +7,7 @@ import com.sk.cryptoutils.crypto.jose.JwtService
 import com.sk.cryptoutils.crypto.jose.JwtTimeMode
 import com.sk.cryptoutils.crypto.jose.JwtTimeSpec
 import com.sk.cryptoutils.crypto.spi.CancellationToken
+import com.sk.cryptoutils.crypto.spi.KeyMaterial
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.OutputStream
@@ -19,6 +20,7 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption
+import java.security.SecureRandom
 import java.time.Clock
 import java.util.Base64
 import java.util.TreeMap
@@ -108,6 +110,8 @@ class HttpRequestExecutor(
     private val sleeper: (Long) -> Unit = { Thread.sleep(it) },
     private val guard: PrivateAddressGuard = PrivateAddressGuard()
 ) {
+    private val oauth1Random = SecureRandom()
+
     fun execute(
         model: HttpRequestModel,
         variables: Map<String, String> = emptyMap(),
@@ -235,8 +239,21 @@ class HttpRequestExecutor(
         hook: HttpSafetyHook,
         sinkFor: (Int, Map<String, List<String>>) -> OutputStream
     ): CoreResponse {
-        val first = core.execute(coreRequest(prepared, emptyMap(), prepared.uri), hook, sinkFor)
         val auth = resolved.auth
+        val initial = coreRequest(prepared, emptyMap(), prepared.uri)
+        val request = if (auth is HttpAuth.OAuth1 || auth is HttpAuth.Hawk || auth is HttpAuth.EdgeGrid) {
+            initial.copy(redirectSigner = { redirected ->
+                val headers = TreeMap<String, String>(String.CASE_INSENSITIVE_ORDER).apply { putAll(redirected.headers) }
+                val body = if (redirected.body == null) null else prepared.body
+                headers["Authorization"] = when (auth) {
+                    is HttpAuth.OAuth1 -> oauth1Authorization(auth, redirected.method, redirected.uri, headers, body)
+                    is HttpAuth.Hawk -> hawkAuthorization(auth, redirected.method, redirected.uri, headers, body)
+                    is HttpAuth.EdgeGrid -> edgeGridAuthorization(auth, redirected.method, redirected.uri, headers, body)
+                }
+                redirected.copy(headers = headers)
+            })
+        } else initial
+        val first = core.execute(request, hook, sinkFor)
         if (auth is HttpAuth.Digest && first.status == HTTP_UNAUTHORIZED) {
             val challenge = DigestAuth.parseChallenge(ResponseEvaluator.header(first.headers, "WWW-Authenticate"))
             if (challenge != null) {
@@ -304,6 +321,15 @@ class HttpRequestExecutor(
             val payload = AwsSigV4Signer.payloadHash(body?.inMemory ?: if (body == null) ByteArray(0) else null)
             headers.putAll(AwsSigV4Signer.sign(resolved.method, uri, headers, payload, auth, clock.instant()))
         }
+        if (auth is HttpAuth.OAuth1) {
+            headers["Authorization"] = oauth1Authorization(auth, resolved.method, uri, headers, body)
+        }
+        if (auth is HttpAuth.Hawk) {
+            headers["Authorization"] = hawkAuthorization(auth, resolved.method, uri, headers, body)
+        }
+        if (auth is HttpAuth.EdgeGrid) {
+            headers["Authorization"] = edgeGridAuthorization(auth, resolved.method, uri, headers, body)
+        }
         return PreparedRequest(uri, resolved.method, headers, body, resolved.carriesCredentials())
     }
 
@@ -315,18 +341,77 @@ class HttpRequestExecutor(
             is HttpAuth.ApiKey -> if (!auth.inQuery) headers[auth.name] = auth.value
             is HttpAuth.CustomHeader -> headers[auth.name] = auth.value
             is HttpAuth.JwtBearer -> headers["Authorization"] = "Bearer ${jwt(auth)}"
-            HttpAuth.None, is HttpAuth.Digest, is HttpAuth.AwsSigV4 -> Unit
+            is HttpAuth.Asap -> headers["Authorization"] = "Bearer ${jwt(auth.jwt, asap = true)}"
+            HttpAuth.None, is HttpAuth.Digest, is HttpAuth.AwsSigV4, is HttpAuth.OAuth1, is HttpAuth.Hawk,
+            is HttpAuth.EdgeGrid -> Unit
         }
     }
 
-    private fun jwt(auth: HttpAuth.JwtBearer): String {
+    private fun edgeGridAuthorization(
+        auth: HttpAuth.EdgeGrid,
+        method: String,
+        uri: URI,
+        headers: Map<String, String>,
+        body: PreparedBody?
+    ): String {
+        require(auth.maxBodyBytes >= 0) { "EdgeGrid maximum body size must not be negative" }
+        val prefix = if (method.equals("POST", true) && body != null) {
+            body.open().use { it.readNBytes(auth.maxBodyBytes) }
+        } else ByteArray(0)
+        return EdgeGridSigner.authorization(method, uri, headers, prefix, auth, clock.instant(), java.util.UUID.randomUUID().toString())
+    }
+
+    private fun hawkAuthorization(
+        auth: HttpAuth.Hawk,
+        method: String,
+        uri: URI,
+        headers: Map<String, String>,
+        body: PreparedBody?
+    ): String {
+        fun header(name: String): String? = headers.entries.firstOrNull { it.key.equals(name, true) }?.value
+        if (auth.hashPayload && body != null) {
+            require(header("Content-Encoding").isNullOrEmpty()) { "Hawk cannot hash a compressed payload" }
+            require(body.inMemory != null) { "Hawk payload must be available in memory for hashing" }
+        }
+        val nonceBytes = ByteArray(18).also(oauth1Random::nextBytes)
+        return HawkSigner.authorization(
+            method, uri, auth, clock.instant().epochSecond,
+            Base64.getUrlEncoder().withoutPadding().encodeToString(nonceBytes), header("Content-Type"),
+            if (body == null) ByteArray(0) else body.inMemory
+        )
+    }
+
+    private fun oauth1Authorization(
+        auth: HttpAuth.OAuth1,
+        method: String,
+        uri: URI,
+        headers: Map<String, String>,
+        body: PreparedBody?
+    ): String {
+        fun header(name: String): String? = headers.entries.firstOrNull { it.key.equals(name, true) }?.value
+        val contentType = header("Content-Type")
+        val form = contentType?.substringBefore(';')?.trim()?.equals("application/x-www-form-urlencoded", true) == true
+        if (form && body != null) {
+            require(header("Content-Encoding").isNullOrEmpty()) { "OAuth 1 cannot sign a compressed form body" }
+            require(body.inMemory != null) { "OAuth 1 form body must be available in memory for signing" }
+        }
+        val nonceBytes = ByteArray(18).also(oauth1Random::nextBytes)
+        return OAuth1Signer.authorization(
+            method, uri, contentType, body?.inMemory, auth.consumerKey, auth.consumerSecret, auth.token, auth.tokenSecret,
+            auth.signatureMethod, clock.instant().epochSecond, Base64.getUrlEncoder().withoutPadding().encodeToString(nonceBytes)
+        )
+    }
+
+    private fun jwt(auth: HttpAuth.JwtBearer, asap: Boolean = false): String {
         val key = requireNotNull(auth.key) { "A signing key is required for the JWT bearer" }
+        if (asap) validateAsap(auth, key)
         val claims = JwtClaims(
             issuer = auth.issuer,
             subject = auth.subject,
             audience = auth.audience,
             expiration = auth.expiresInSeconds?.let { JwtTimeSpec(JwtTimeMode.OFFSET, it) },
             issuedAt = JwtTimeSpec(JwtTimeMode.OFFSET, 0),
+            jwtId = if (asap) java.util.UUID.randomUUID().toString() else null,
             customJson = auth.customClaimsJson
         )
         val request = JwtCreateRequest(
@@ -340,6 +425,32 @@ class HttpRequestExecutor(
             JwtService().create(request, key, null)
         } catch (e: Exception) {
             throw IllegalArgumentException("The JWT bearer could not be generated: ${e.message}", e)
+        }
+    }
+
+    private fun validateAsap(auth: HttpAuth.JwtBearer, key: KeyMaterial) {
+        require(auth.signAlgorithm in setOf("RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES256K", "ES384", "ES512", "EdDSA")) {
+            "ASAP requires an asymmetric signing algorithm"
+        }
+        require(key is KeyMaterial.PrivateOnly || key is KeyMaterial.Pair || key is KeyMaterial.Certificate && key.privateKey != null) {
+            "ASAP requires a private signing key"
+        }
+        val issuer = auth.issuer?.takeIf { it.isNotBlank() } ?: throw IllegalArgumentException("ASAP issuer is required")
+        val kid = auth.keyId.orEmpty()
+        require(kid.startsWith("$issuer/") && kid.matches(Regex("^[A-Za-z0-9_.+/-]+$")) &&
+            kid.split('/').none { it.isEmpty() || it == "." || it == ".." }) { "ASAP key ID must start with the issuer and contain valid path segments" }
+        require(auth.audience.isNotEmpty() && auth.audience.all { it.isNotBlank() }) { "ASAP audience is required" }
+        require(auth.expiresInSeconds != null && auth.expiresInSeconds in 1..3600) { "ASAP expiry must be between 1 and 3600 seconds" }
+        auth.customClaimsJson?.takeIf { it.isNotBlank() }?.let { text ->
+            val claims = try {
+                HttpModelJson.mapper.readTree(text)
+            } catch (e: com.fasterxml.jackson.core.JsonProcessingException) {
+                throw IllegalArgumentException("ASAP custom claims must be a JSON object", e)
+            }
+            require(claims != null && claims.isObject) { "ASAP custom claims must be a JSON object" }
+            require(listOf("iss", "aud", "sub", "iat", "exp", "jti").none(claims::has)) {
+                "ASAP standard claims must be set using the dedicated fields"
+            }
         }
     }
 

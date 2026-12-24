@@ -4,11 +4,16 @@ class TextActionCatalog(actions: List<TextAction>) {
 
     private val ordered: List<TextAction> = actions.toList()
     private val byId: Map<TextActionId, TextAction>
+    private val searchable: List<Pair<TextAction, String>>
 
     init {
         val duplicates = ordered.groupBy { it.id }.filterValues { it.size > 1 }.keys
         require(duplicates.isEmpty()) { "Text action ids must be unique: ${duplicates.joinToString()}" }
         byId = ordered.associateBy { it.id }
+        searchable = ordered.map { action ->
+            action to (listOf(action.name, action.id.value, action.description, action.group.displayName) + action.keywords)
+                .joinToString(" ").lowercase()
+        }
     }
 
     fun actions(): List<TextAction> = ordered
@@ -26,11 +31,7 @@ class TextActionCatalog(actions: List<TextAction>) {
     fun search(query: String): List<TextAction> {
         val terms = query.lowercase().split(' ', '\t').filter { it.isNotEmpty() }
         if (terms.isEmpty()) return ordered
-        return ordered.filter { action ->
-            val haystack = (listOf(action.name, action.id.value, action.description) + action.keywords)
-                .joinToString(" ").lowercase()
-            terms.all { it in haystack }
-        }
+        return searchable.mapNotNull { (action, haystack) -> action.takeIf { terms.all { it in haystack } } }
     }
 
     fun shortcutConflicts(): Map<String, List<TextAction>> =

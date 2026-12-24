@@ -64,7 +64,8 @@ data class CoreRequest(
     val method: String = "GET",
     val headers: Map<String, String> = emptyMap(),
     val body: HttpRequest.BodyPublisher? = null,
-    val hasCredentials: Boolean = false
+    val hasCredentials: Boolean = false,
+    val redirectSigner: ((CoreRequest) -> CoreRequest)? = null
 )
 
 data class RedirectHop(val uri: URI, val status: Int)

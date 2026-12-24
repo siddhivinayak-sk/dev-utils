@@ -7,6 +7,7 @@ Every download carries its own trimmed Java 25 runtime, so you do not need to in
 ## Contents
 
 - [Utility categories](#utility-categories)
+- [Certificate and keystore capabilities](#certificate-and-keystore-capabilities)
 - [Download](#download)
 - [Verify the download](#verify-the-download)
 - [Install and start](#install-and-start)
@@ -21,6 +22,7 @@ Every download carries its own trimmed Java 25 runtime, so you do not need to in
 - [Build the packages locally](#build-the-packages-locally)
 - [Publish a release](#publish-a-release)
 - [License](#license)
+- [Support This Project](#support-this-project)
 
 ## Utility categories
 
@@ -31,8 +33,8 @@ The utility catalog groups tools into twelve categories (`UtilityCategory` in `d
 | Encoding | Base64 encoder/decoder, URL encoder/decoder, HTML entity encoder/decoder, escape and unescape, number base converter, gzip compress/decompress |
 | Formatting | JSON formatter and validator, XML formatter, SQL formatter, JSON to YAML converter |
 | Conversion | Image format converter, image compressor, Unix timestamp converter |
-| Generation | UUID generator, ULID generator, QR code generator, password generator, Lorem Ipsum generator |
-| Inspection | Hash generator, checksum generator, certificate decoder, JWT encoder and decoder, QR code reader, regex tester, glob tester, cron expression builder, Markdown preview, XML validator, YAML validator |
+| Generation | UUID generator, ULID generator, QR code generator and reader, password generator, Lorem Ipsum generator |
+| Inspection | Hash generator, checksum generator, certificate and PKI tools, JWT encoder and decoder, regex tester, glob tester, cron expression builder, Markdown preview, XML validator, YAML validator |
 | Comparison | Text compare |
 | Security | JWT security inspector, hash identifier, IOC extractor, defang and refang, magic decoder |
 | Crypto | Hashing, MAC, password hashing, key derivation, symmetric and asymmetric encryption, key agreement, key encapsulation, digital signatures, JWE, JWS, JWT, JWK, JOSE decoder, encoding, hash identifier, JWT analyzer, certificate viewer, random generator, JOSE combo (unwrap a JWE and verify the inner JWT, or build a JWT and JWE), JWKS to PEM converter |
@@ -41,21 +43,48 @@ The utility catalog groups tools into twelve categories (`UtilityCategory` in `d
 | Network | HTTP/HTTPS client with traffic inspector, capturing proxy, OAuth 2.0, WebSocket and Server-Sent Events, Postman, OpenAPI, cURL and HAR import and export; IPv4/IPv6 subnet calculator, address converter and bounded range expander |
 | Data | Notes stored in the configuration database |
 
+Catalog search includes utility option names and actions, such as XPath. Text Suite includes an All Statistics action, searchable action groups, and an All case formats button that shows each conversion in a separate output tab. JWT numeric-date hover shows UTC and the system time zone. The QR utility generates images or reads a loaded or pasted image; existing reader tabs and presets migrate to read mode. The HTTP client provides editable query, header and form tables, multipart and binary uploads, a basic HTML response preview, Digest, AWS Signature V4, Akamai EdgeGrid, OAuth 1 (HMAC-SHA1, HMAC-SHA256 and PLAINTEXT), Hawk request authentication, signed JWT Bearer, and Atlassian ASAP, and an editable raw content-type list. Hawk response authentication is not verified. JWT and ASAP signing keys are not saved in exported collections and must be supplied again after import. The bearer authentication controls can open the OAuth 2.0 tab, where discovery accepts an issuer, a complete OpenID configuration URL, or a metadata document; token exchange, an externally supplied refresh token, and additional request parameters are also supported. Show redirect URL reserves a loopback callback before authorization, until the port changes or the HTTP client closes. Token responses and Set-Cookie headers are available behind the Reveal secrets control and are not persisted with stored tokens.
+
+## Certificate and keystore capabilities
+
+These features are distributed among Certificate and PKI Tools, Keystore, Key Generator, Parameter Export, and the crypto utilities. They are not complete replacements for OpenSSL or keytool.
+
+| Capability | Coverage and limitations |
+|---|---|
+| Certificate export | PEM or DER; certificate chains are exported as PEM. |
+| Keystore migration | Copies individual entries or keystores between supported JKS and PKCS#12 stores. |
+| Password import | Stores passwords as secret entries in PKCS#12, not JKS. |
+| Entry listing | Lists aliases, dates and entry types, with optional chains and PEM. |
+| Standalone inspection | Inspects certificates, CSRs and CRLs and can fetch a remote TLS certificate. |
+| Security audit | Reports the current JVM's TLS settings, security properties and warnings; it is not an audit of every installed runtime. |
+| Password and entry management | Changes store or key passwords and deletes or renames entries. |
+| Key generation | Generates RSA, EC, DSA, Ed25519, Ed448, X25519 and X448 keys, with supported encrypted output. |
+| Algorithm-specific operations | Includes key conversion and RSA, EC and DSA consistency checks. Parameter Export supports standard FFDHE groups, P-256/P-384/P-521 and DSA 2048/256; arbitrary OpenSSL parameter generation is not supported. |
+| PKCS#8 | Supports PKCS#8 and selected traditional PEM key formats; not every OpenSSL format and encryption option is available. |
+| CSR and self-signed certificates | Key Generator can create a CSR or self-signed certificate; Certificate and PKI Tools can inspect and verify CSRs. |
+| Certificate display and signing | Inspects certificates, converts PEM/DER, and signs CSRs. |
+| Stateful CA | Supports issuance records, serial allocation, revocation and CRL generation using the application's ledger and policies, not the full OpenSSL CA configuration and index format. |
+| Trust chain verification | Validates certificate chains against supplied trust material. |
+| CRL, OCSP and rehash | Supports CRL inspection, OCSP queries and hash-directory rehash. |
+| PKCS#12 | Creates bundles, inspects bags and extracts keys and certificates. |
+| PKCS#7 | Creates and extracts certificate and CRL containers. |
+| Store inspection | Inspects PKCS#12 bags and supported URI stores; URI schemes are limited to `file`, `http` and `https`. |
+
 ## Download
 
 Download the files from the GitHub release named `Dev Utils <version>` on the [releases page](https://github.com/siddhivinayak-sk/dev-utils/releases). Release tags are named `dev-utils-v<version>`.
 
 Every file is named `dev-utils-<version>-<platform>.<extension>`. Each platform has one portable archive, which runs after extraction, and two native installers. The release also contains one checksum file, `dev-utils-<version>-SHA256SUMS.txt`, that covers every file.
 
-The table uses version `1.2.0` as an example.
+The table uses version `1.3.0` as an example.
 
 | Platform | Portable archive | Native installers | Supported OS versions (Java 25 runtime) |
 |---|---|---|---|
-| `windows-x64` | `dev-utils-1.2.0-windows-x64.zip` | `dev-utils-1.2.0-windows-x64.msi`, `dev-utils-1.2.0-windows-x64.exe` | Windows 11; Windows Server 2016, 2019, 2022, 2025 |
-| `macos-x64` (Intel) | `dev-utils-1.2.0-macos-x64.zip` | `dev-utils-1.2.0-macos-x64.dmg`, `dev-utils-1.2.0-macos-x64.pkg` | macOS 15 ¹ |
-| `macos-arm64` (Apple silicon) | `dev-utils-1.2.0-macos-arm64.zip` | `dev-utils-1.2.0-macos-arm64.dmg`, `dev-utils-1.2.0-macos-arm64.pkg` | macOS 15 ¹, macOS 26 |
-| `linux-x64` | `dev-utils-1.2.0-linux-x64.tar.gz` | `dev-utils-1.2.0-linux-x64.deb`, `dev-utils-1.2.0-linux-x64.rpm` | Ubuntu 24.04 LTS, 26.04 LTS; RHEL 8, 9, 10; Oracle Linux 8, 9, 10; SLES 15, 16 ² |
-| `linux-arm64` | `dev-utils-1.2.0-linux-arm64.tar.gz` | `dev-utils-1.2.0-linux-arm64.deb`, `dev-utils-1.2.0-linux-arm64.rpm` | RHEL 8, 9, 10; Oracle Linux 8, 9, 10 ²; built and smoke-tested on Ubuntu 24.04 |
+| `windows-x64` | `dev-utils-1.3.0-windows-x64.zip` | `dev-utils-1.3.0-windows-x64.msi`, `dev-utils-1.3.0-windows-x64.exe` | Windows 11; Windows Server 2016, 2019, 2022, 2025 |
+| `macos-x64` (Intel) | `dev-utils-1.3.0-macos-x64.zip` | `dev-utils-1.3.0-macos-x64.dmg`, `dev-utils-1.3.0-macos-x64.pkg` | macOS 15 ¹ |
+| `macos-arm64` (Apple silicon) | `dev-utils-1.3.0-macos-arm64.zip` | `dev-utils-1.3.0-macos-arm64.dmg`, `dev-utils-1.3.0-macos-arm64.pkg` | macOS 15 ¹, macOS 26 |
+| `linux-x64` | `dev-utils-1.3.0-linux-x64.tar.gz` | `dev-utils-1.3.0-linux-x64.deb`, `dev-utils-1.3.0-linux-x64.rpm` | Ubuntu 24.04 LTS, 26.04 LTS; RHEL 8, 9, 10; Oracle Linux 8, 9, 10; SLES 15, 16 ² |
+| `linux-arm64` | `dev-utils-1.3.0-linux-arm64.tar.gz` | `dev-utils-1.3.0-linux-arm64.deb`, `dev-utils-1.3.0-linux-arm64.rpm` | RHEL 8, 9, 10; Oracle Linux 8, 9, 10 ²; built and smoke-tested on Ubuntu 24.04 |
 
 The OS versions come from the [Oracle JDK 25 Certified System Configurations](https://www.oracle.com/java/technologies/javase/products-doc-jdk25certconfig.html). Dev Utils bundles an OpenJDK 25 runtime (Eclipse Temurin in release builds), so other recent versions of these systems usually work but are not certified.
 
@@ -66,13 +95,13 @@ There is no `windows-arm64` package. See [Platform support notes](#platform-supp
 
 ### Pre-release versions
 
-A pre-release such as `1.2.0-rc.1` keeps its full version in every file name (`dev-utils-1.2.0-rc.1-linux-x64.deb`). Inside the packages the version is mapped to what each format accepts:
+A pre-release such as `1.3.0-rc.1` keeps its full version in every file name (`dev-utils-1.3.0-rc.1-linux-x64.deb`). Inside the packages the version is mapped to what each format accepts:
 
-| Format | Package version for `1.2.0-rc.1` |
+| Format | Package version for `1.3.0-rc.1` |
 |---|---|
-| DEB, RPM | `1.2.0~rc.1` (sorts before `1.2.0`, so the final release upgrades it) |
-| MSI, EXE, DMG, PKG | `1.2.0` (these formats accept numbers only) |
-| zip, tar.gz | `1.2.0-rc.1` |
+| DEB, RPM | `1.3.0~rc.1` (sorts before `1.3.0`, so the final release upgrades it) |
+| MSI, EXE, DMG, PKG | `1.3.0` (these formats accept numbers only) |
+| zip, tar.gz | `1.3.0-rc.1` |
 
 Because MSI, EXE, DMG, and PKG see the same number for a pre-release and its final release, uninstall a pre-release before you install the final release of the same number if the installer does not replace it.
 
@@ -83,19 +112,19 @@ Download `dev-utils-<version>-SHA256SUMS.txt` into the folder that holds the fil
 **Linux**
 
 ```sh
-sha256sum -c --ignore-missing dev-utils-1.2.0-SHA256SUMS.txt
+sha256sum -c --ignore-missing dev-utils-1.3.0-SHA256SUMS.txt
 ```
 
 **macOS**
 
 ```sh
-shasum -a 256 -c --ignore-missing dev-utils-1.2.0-SHA256SUMS.txt
+shasum -a 256 -c --ignore-missing dev-utils-1.3.0-SHA256SUMS.txt
 ```
 
 If your `shasum` does not accept `--ignore-missing`, check only the line of your file:
 
 ```sh
-grep ' dev-utils-1.2.0-macos-arm64.dmg$' dev-utils-1.2.0-SHA256SUMS.txt | shasum -a 256 -c
+grep ' dev-utils-1.3.0-macos-arm64.dmg$' dev-utils-1.3.0-SHA256SUMS.txt | shasum -a 256 -c
 ```
 
 Both commands print `<file name>: OK` when the file is intact.
@@ -103,8 +132,8 @@ Both commands print `<file name>: OK` when the file is intact.
 **Windows (PowerShell)**
 
 ```powershell
-$file = "dev-utils-1.2.0-windows-x64.msi"
-$expected = (Select-String -Path dev-utils-1.2.0-SHA256SUMS.txt -SimpleMatch "  $file").Line.Split(' ')[0]
+$file = "dev-utils-1.3.0-windows-x64.msi"
+$expected = (Select-String -Path dev-utils-1.3.0-SHA256SUMS.txt -SimpleMatch "  $file").Line.Split(' ')[0]
 $actual = (Get-FileHash -Algorithm SHA256 $file).Hash.ToLower()
 if ($actual -eq $expected) { "OK: $file" } else { "MISMATCH: $file" }
 ```
@@ -160,7 +189,7 @@ Pick the download that matches your Mac: `macos-arm64` for Apple silicon, `macos
 3. Remove the quarantine flag, then double-click the app:
 
    ```sh
-   xattr -dr com.apple.quarantine "dev-utils-1.2.0-macos-arm64/Dev Utils.app"
+   xattr -dr com.apple.quarantine "dev-utils-1.3.0-macos-arm64/Dev Utils.app"
    ```
 
 ### Linux
@@ -170,14 +199,14 @@ The DEB and RPM packages install Dev Utils into `/opt/dev-utils` and add a **Dev
 **DEB (Debian, Ubuntu)**
 
 ```sh
-sudo apt install ./dev-utils-1.2.0-linux-x64.deb
+sudo apt install ./dev-utils-1.3.0-linux-x64.deb
 ```
 
 **RPM (Fedora, RHEL, Oracle Linux, SUSE)**
 
 ```sh
-sudo dnf install ./dev-utils-1.2.0-linux-x64.rpm
-# SUSE: sudo zypper install ./dev-utils-1.2.0-linux-x64.rpm
+sudo dnf install ./dev-utils-1.3.0-linux-x64.rpm
+# SUSE: sudo zypper install ./dev-utils-1.3.0-linux-x64.rpm
 ```
 
 The RPM is not GPG-signed. If your package manager refuses it for that reason, add `--nogpgcheck` (dnf) or `--allow-unsigned-rpm` (zypper).
@@ -191,8 +220,8 @@ Start Dev Utils from the desktop menu, or from a terminal:
 **Portable archive**
 
 ```sh
-tar -xzf dev-utils-1.2.0-linux-x64.tar.gz
-"./dev-utils-1.2.0-linux-x64/bin/Dev Utils"
+tar -xzf dev-utils-1.3.0-linux-x64.tar.gz
+"./dev-utils-1.3.0-linux-x64/bin/Dev Utils"
 ```
 
 The portable archive adds no menu entry. You can move the extracted folder anywhere; it needs no root rights.
@@ -221,7 +250,7 @@ Windows marks downloaded files, and SmartScreen shows **Windows protected your P
 |---|---|
 | EXE installer | In the SmartScreen dialog, click **More info**, then **Run anyway**. |
 | MSI installer | Same as the EXE: **More info** > **Run anyway**. |
-| Portable zip | Before extracting, right-click the zip > **Properties** > select **Unblock** > **OK**. The extracted files then open without a prompt. If you already extracted it, unblock the files in PowerShell: `Get-ChildItem -Recurse .\dev-utils-1.2.0-windows-x64 \| Unblock-File`, or click **More info** > **Run anyway** when `Dev Utils.exe` starts. |
+| Portable zip | Before extracting, right-click the zip > **Properties** > select **Unblock** > **OK**. The extracted files then open without a prompt. If you already extracted it, unblock the files in PowerShell: `Get-ChildItem -Recurse .\dev-utils-1.3.0-windows-x64 \| Unblock-File`, or click **More info** > **Run anyway** when `Dev Utils.exe` starts. |
 
 If **Smart App Control** is on (Windows 11), it blocks unsigned apps and offers no per-app exception ([Microsoft FAQ](https://support.microsoft.com/en-us/windows/smart-app-control-frequently-asked-questions-285ea03d-fa88-4d56-882e-6698afdb7003)). In that case wait for a signed release, or run Dev Utils from the shaded JAR.
 
@@ -311,7 +340,7 @@ On Windows use `dev-utils-console.exe` for these options, because `Dev Utils.exe
 The output has the format `Dev Utils <version> (Java <runtime version>, <OS name> <CPU architecture>)`, for example:
 
 ```text
-Dev Utils 1.2.0 (Java 25.0.1+8-LTS, Linux amd64)
+Dev Utils 1.3.0 (Java 25.0.1+8-LTS, Linux amd64)
 ```
 
 ### Smoke test
@@ -363,9 +392,9 @@ The shaded JAR contains the application and all libraries but no Java runtime, s
 
 ```sh
 ./gradlew :dev-utils:shadowJar          # also built by ./gradlew build
-java --enable-native-access=ALL-UNNAMED -jar dev-utils/build/libs/dev-utils-1.2.0.jar
-java --enable-native-access=ALL-UNNAMED -jar dev-utils/build/libs/dev-utils-1.2.0.jar --version
-DEV_UTILS_DATA_DIR="$(mktemp -d)" java --enable-native-access=ALL-UNNAMED -jar dev-utils/build/libs/dev-utils-1.2.0.jar --smoke-test
+java --enable-native-access=ALL-UNNAMED -jar dev-utils/build/libs/dev-utils-1.3.0.jar
+java --enable-native-access=ALL-UNNAMED -jar dev-utils/build/libs/dev-utils-1.3.0.jar --version
+DEV_UTILS_DATA_DIR="$(mktemp -d)" java --enable-native-access=ALL-UNNAMED -jar dev-utils/build/libs/dev-utils-1.3.0.jar --smoke-test
 ```
 
 Without `--enable-native-access=ALL-UNNAMED` the JAR still runs, but the JDK prints native-access warnings when DuckDB and webp-imageio load their libraries. The packaged launchers pass this option already (`jpackageJavaOptions` in `gradle.properties`).
@@ -436,15 +465,15 @@ The package metadata (name, vendor, description, copyright, license, homepage, m
 
 The workflow `.github/workflows/dev-utils-release.yml` builds, tests, packages, and verifies Dev Utils on one GitHub-hosted runner per platform: `windows-2025`, `macos-15-intel`, `macos-latest`, `ubuntu-24.04`, and `ubuntu-24.04-arm`.
 
-1. Set `appVersion` in `crypto-utils/gradle.properties` (for example `appVersion=1.2.0`), commit, and push.
+1. Set `appVersion` in `crypto-utils/gradle.properties` (for example `appVersion=1.3.0`), commit, and push.
 2. Tag the commit and push the tag:
 
    ```sh
-   git tag dev-utils-v1.2.0
-   git push origin dev-utils-v1.2.0
+   git tag dev-utils-v1.3.0
+   git push origin dev-utils-v1.3.0
    ```
 
-3. The workflow fails early if the tag version differs from `appVersion`. When every platform job succeeds, it creates the GitHub release `Dev Utils 1.2.0` with every package and `dev-utils-1.2.0-SHA256SUMS.txt`. A version with a pre-release suffix, such as `1.2.0-rc.1`, is published as a GitHub pre-release. If any platform fails, no release is created.
+3. The workflow fails early if the tag version differs from `appVersion`. When every platform job succeeds, it creates the GitHub release `Dev Utils 1.3.0` with every package and `dev-utils-1.3.0-SHA256SUMS.txt`. A version with a pre-release suffix, such as `1.3.0-rc.1`, is published as a GitHub pre-release. If any platform fails, no release is created.
 
 Other triggers:
 
@@ -507,4 +536,4 @@ It holds `runtime/` (the Java runtime notices, one directory per module), `third
 
 ## Support This Project
 
-If you find this project useful, consider supporting my open-source work by [buying me a coffee](https://buymeacoffee.com/siddhivinayak.sk). Your support is greatly appreciated! ☕
+If you find this project useful, consider supporting my open-source work through [GitHub Sponsors](https://github.com/sponsors/siddhivinayak-sk) or by [buying me a coffee](https://buymeacoffee.com/siddhivinayak.sk). Your support is greatly appreciated! ☕

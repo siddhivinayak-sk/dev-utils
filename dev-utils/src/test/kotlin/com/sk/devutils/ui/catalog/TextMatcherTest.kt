@@ -4,6 +4,8 @@ import com.sk.devutils.util.spi.InputKind
 import com.sk.devutils.util.spi.SyntaxStyle
 import com.sk.devutils.util.spi.UtilityCategory
 import com.sk.devutils.util.spi.UtilityDescriptor
+import com.sk.devutils.util.format.XmlFormatterTool
+import com.sk.devutils.util.spi.UtilityOption
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -96,5 +98,18 @@ class TextMatcherTest {
         assertTrue(TextMatcher.nameScore("Open Settings", "open")!! > TextMatcher.nameScore("Reopen", "open")!!)
         assertTrue(TextMatcher.nameScore("Open", "open")!! > TextMatcher.summaryScore("Open", "open")!!)
         assertNull(TextMatcher.summaryScore("Open", "close"))
+    }
+
+    @Test
+    fun `searches option labels and localized action names without indexing input defaults`() {
+        val xml = XmlFormatterTool().descriptor
+        assertNotNull(TextMatcher.score(xml, "xpath"))
+        assertNotNull(TextMatcher.score(xml, "generate xsd"))
+        val tool = descriptor("Example").copy(options = listOf(
+            UtilityOption.TextField("field", "Input label", "private-default-value", false)
+        ))
+        assertNotNull(TextMatcher.score(tool, "input label"))
+        assertNull(TextMatcher.score(tool, "private-default-value"))
+        assertTrue(score(descriptor("XPath"), "xpath") > score(xml, "xpath"))
     }
 }

@@ -116,7 +116,7 @@ class UtilityCatalogAssemblyTest {
     @Test
     fun `the three crypto duplicates stay registered but are not listed`() {
         val hidden = CatalogConsolidation.hiddenIds
-        assertEquals(setOf("crypto.hash-identifier", "crypto.certificate-viewer", "crypto.jwt-analyzer"), hidden)
+        assertEquals(setOf("crypto.hash-identifier", "crypto.certificate-viewer", "crypto.jwt-analyzer", "qr-reader"), hidden)
         val listedIds = registry.listed().map { it.descriptor.id }
         assertEquals(registry.size - hidden.size, listedIds.size)
         assertTrue(listedIds.none { it in hidden })

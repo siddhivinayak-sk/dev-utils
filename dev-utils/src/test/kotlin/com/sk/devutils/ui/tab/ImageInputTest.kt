@@ -14,6 +14,9 @@ import com.sk.devutils.util.spi.UtilityFinding
 import com.sk.devutils.util.spi.UtilityRequest
 import com.sk.devutils.util.spi.UtilityResult
 import com.sk.devutils.util.convert.QrReaderTool
+import com.sk.devutils.util.convert.QrGeneratorTool
+import java.awt.Component
+import java.awt.Container
 import java.awt.Image
 import java.awt.Toolkit
 import java.awt.datatransfer.DataFlavor
@@ -28,6 +31,7 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import javax.imageio.ImageIO
+import javax.swing.JButton
 import javax.swing.SwingUtilities
 import kotlin.math.abs
 import kotlin.test.Test
@@ -197,29 +201,6 @@ class ImageInputTest {
                 panel.pasteButton.doClick()
             }
 
-            @Test
-            fun qrReaderAcceptsPastedImageContent() {
-                val reader = QrReaderTool()
-                val sampleBytes = assertNotNull(reader.descriptor.examples.single().binaryInput).bytes
-                val image = assertNotNull(ImageIO.read(ByteArrayInputStream(sampleBytes)))
-                val clipboard = ClipboardSource { FlavorTransferable(DataFlavor.imageFlavor, image) }
-                val tab = UtilityTab(6, reader, "QR", "", emptyMap(), "UTF-8", LineEnding.LF)
-                UtilityExecutor(workerCount = 1).use { executor ->
-                    lateinit var view: UtilityTabView
-                    onEdt {
-                        view = UtilityTabView(tab, executor, settings = UtilityTabSettings(validationDelayMillis = 10, clipboard = clipboard))
-                        assertNotNull(view.imageInput).pasteButton.doClick()
-                    }
-                    try {
-                        awaitIdle { view.imageInput?.metadata?.width == image.width }
-                        val bytes = assertNotNull(tab.binaryInput).bytes
-                        val request = UtilityRequest(bytes, null, emptyMap(), Charsets.UTF_8, CancellationToken.NEVER, ProgressSink.IGNORED)
-                        assertEquals("Hello, world!", reader.run(request).output.toString(Charsets.UTF_8))
-                    } finally {
-                        onEdt { view.close() }
-                    }
-                }
-            }
             awaitIdle { view.imageInput?.metadata?.width == 40 }
             onEdt {
                 val panel = assertNotNull(view.imageInput)
@@ -232,6 +213,40 @@ class ImageInputTest {
                 assertNull(tab.binaryInput)
                 assertFalse(panel.showingImage)
                 view.close()
+            }
+        }
+    }
+
+    @Test
+    fun qrReaderAndCombinedToolAcceptPastedImageContent() {
+        val reader = QrReaderTool()
+        val sampleBytes = assertNotNull(reader.descriptor.examples.single().binaryInput).bytes
+        val image = assertNotNull(ImageIO.read(ByteArrayInputStream(sampleBytes)))
+        val clipboard = ClipboardSource { FlavorTransferable(DataFlavor.imageFlavor, image) }
+        listOf(reader, QrGeneratorTool()).forEach { utility ->
+            val tab = UtilityTab(6, utility, "QR", "", emptyMap(), "UTF-8", LineEnding.LF)
+            UtilityExecutor(workerCount = 1).use { executor ->
+                lateinit var view: UtilityTabView
+                onEdt {
+                    view = UtilityTabView(tab, executor, settings = UtilityTabSettings(validationDelayMillis = 10, clipboard = clipboard))
+                    if (utility is QrReaderTool) {
+                        assertNotNull(view.imageInput).pasteButton.doClick()
+                    } else {
+                        fun components(root: Component): List<Component> =
+                            listOf(root) + if (root is Container) root.components.flatMap(::components) else emptyList()
+                        components(view).filterIsInstance<JButton>().single { it.text == "Paste image" }.doClick()
+                    }
+                }
+                try {
+                    awaitIdle { tab.binaryInput != null }
+                    onEdt {
+                        val bytes = assertNotNull(tab.binaryInput).bytes
+                        val request = UtilityRequest(bytes, null, tab.options, Charsets.UTF_8, CancellationToken.NEVER, ProgressSink.IGNORED)
+                        assertEquals("Hello, world!", utility.run(request).output.toString(Charsets.UTF_8))
+                    }
+                } finally {
+                    onEdt { view.close() }
+                }
             }
         }
     }

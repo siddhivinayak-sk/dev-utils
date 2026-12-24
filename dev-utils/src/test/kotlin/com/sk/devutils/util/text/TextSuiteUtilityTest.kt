@@ -66,6 +66,27 @@ class TextSuiteUtilityTest {
     }
 
     @Test
+    fun `search finds actions by group and multiple terms`() {
+        val catalog = utility.catalog()
+        assertEquals(catalog.byGroup(TextActionGroup.STATISTICS), catalog.search("statistics"))
+        assertTrue(catalog.search("case upper").any { it.id.value == "case.upper" })
+    }
+
+    @Test
+    fun `all statistics runs on the selected text with configured parameters`() {
+        val result = utility.run(request("ignored one two one", mapOf(
+            "action" to "stats.all", "selectionStart" to "8", "selectionEnd" to "19", "params" to "charset=UTF-8\ntop=1"
+        )))
+        val output = String(result.output)
+        assertTrue(output.contains("Characters: 11"))
+        assertTrue(output.contains("Words: 3"))
+        assertTrue(output.contains("Lines: 1"))
+        assertTrue(output.contains("Bytes in UTF-8: 11"))
+        assertTrue(output.contains("2\tone"))
+        assertTrue(!output.contains("1\ttwo"))
+    }
+
+    @Test
     fun `menu lists favorites and recents first and reports shortcut conflicts`() {
         val sessionService = SessionService(null)
         val favorites = TextActionFavoritesStore(sessionService)

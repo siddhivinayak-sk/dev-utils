@@ -261,6 +261,40 @@ class PostmanImporter(private val maxBytes: Long = ImportLimits.DEFAULT_MAX_BYTE
             "bearer" -> HttpAuth.Bearer(a["token"].orEmpty())
             "apikey" -> HttpAuth.ApiKey(a["key"].orEmpty(), a["value"].orEmpty(), a["in"] == "query")
             "digest" -> HttpAuth.Digest(a["username"].orEmpty(), a["password"].orEmpty())
+            "oauth1" -> {
+                if (a["addParamsToHeader"] == "false") {
+                    report.ignored("$path authentication", "OAuth 1 parameters are sent in the Authorization header")
+                }
+                if (!a["realm"].isNullOrEmpty()) report.ignored("$path authentication", "OAuth 1 realm is not imported")
+                HttpAuth.OAuth1(
+                    a["consumerKey"].orEmpty(), a["consumerSecret"].orEmpty(), a["token"].orEmpty(),
+                    a["tokenSecret"].orEmpty(), a["signatureMethod"].orEmpty().ifEmpty { "HMAC-SHA1" }
+                )
+            }
+            "hawk" -> {
+                listOf("nonce", "timestamp", "app", "delegation", "user").forEach { name ->
+                    if (!a[name].isNullOrEmpty()) report.ignored("$path authentication", "Hawk $name is not imported")
+                }
+                HttpAuth.Hawk(
+                    a["authId"].orEmpty(), a["authKey"].orEmpty(), a["algorithm"].orEmpty().ifEmpty { "sha256" },
+                    a["extraData"].orEmpty(), a["includePayloadHash"].equals("true", ignoreCase = true)
+                )
+            }
+            "edgegrid" -> {
+                listOf("nonce", "timestamp", "baseURL").forEach { name ->
+                    if (!a[name].isNullOrEmpty()) report.ignored("$path authentication", "EdgeGrid $name is not imported")
+                }
+                val maximum = a["maxBodySize"]
+                val parsed = maximum?.toIntOrNull()
+                if (!maximum.isNullOrEmpty() && (parsed == null || parsed < 0)) {
+                    report.ignored("$path authentication", "Invalid EdgeGrid maxBodySize")
+                }
+                HttpAuth.EdgeGrid(
+                    a["clientToken"].orEmpty(), a["clientSecret"].orEmpty(), a["accessToken"].orEmpty(),
+                    a["headersToSign"].orEmpty().split(',').map(String::trim).filter(String::isNotEmpty),
+                    parsed?.takeIf { it >= 0 } ?: 131072
+                )
+            }
             "awsv4" -> HttpAuth.AwsSigV4(
                 a["accessKey"].orEmpty(),
                 a["secretKey"].orEmpty(),

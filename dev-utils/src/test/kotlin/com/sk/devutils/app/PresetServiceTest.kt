@@ -18,6 +18,7 @@ import com.sk.devutils.ui.shell.UtilityTab
 import com.sk.devutils.ui.tab.OptionValidator
 import com.sk.devutils.ui.tab.UtilityTabView
 import com.sk.devutils.util.CatalogConsolidation
+import com.sk.devutils.util.convert.QrGeneratorTool
 import com.sk.devutils.util.format.JsonFormatterTool
 import com.sk.devutils.util.inspect.KeystoreTool
 import com.sk.devutils.util.security.JwtInspectorTool
@@ -351,6 +352,18 @@ class PresetServiceTest {
             assertEquals(JwtInspectorTool.ID, report.utilityId)
             assertEquals("alpha\nbeta", target.fields.secondaryText)
             assertEquals("PEM", target.fields.options[JwtInspectorTool.OPTION_PUBLIC_KEY])
+            assertTrue(report.skipped.isEmpty(), report.skipped.toString())
+        }
+
+    @Test
+    fun qrReaderPresetOpensTheCombinedToolInReadMode() =
+        withService(replacements = CatalogConsolidation.replacements) { service, _ ->
+            val preset = preset(utilityId = "qr-reader", options = emptyMap())
+            val target = FakeTarget(QrGeneratorTool().descriptor, PresetFields(emptyMap(), "", null, "UTF-8"))
+            val report = service.apply(PresetLoad(preset, PresetSecrets.None), target)
+            assertEquals("qr-reader", report.replacedUtilityId)
+            assertEquals(QrGeneratorTool.ID, report.utilityId)
+            assertEquals(QrGeneratorTool.READ, target.fields.options[QrGeneratorTool.ACTION])
             assertTrue(report.skipped.isEmpty(), report.skipped.toString())
         }
 

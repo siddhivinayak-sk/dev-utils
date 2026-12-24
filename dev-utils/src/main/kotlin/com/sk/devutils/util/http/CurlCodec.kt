@@ -465,6 +465,10 @@ object CurlCodec {
         is HttpAuth.ApiKey -> if (auth.inQuery) emptyList() else listOf(auth.name to auth.value)
         is HttpAuth.CustomHeader -> listOf(auth.name to auth.value)
         is HttpAuth.JwtBearer -> listOf("Authorization" to "Bearer <JWT>")
+        is HttpAuth.Asap -> listOf("Authorization" to "Bearer <ASAP JWT>")
+        is HttpAuth.OAuth1 -> listOf("Authorization" to "OAuth <computed signature>")
+        is HttpAuth.Hawk -> listOf("Authorization" to "Hawk <computed signature>")
+        is HttpAuth.EdgeGrid -> listOf("Authorization" to "EG1-HMAC-SHA256 <computed signature>")
         is HttpAuth.AwsSigV4 -> auth.sessionToken?.let { listOf("x-amz-security-token" to it) } ?: emptyList()
         else -> emptyList()
     }

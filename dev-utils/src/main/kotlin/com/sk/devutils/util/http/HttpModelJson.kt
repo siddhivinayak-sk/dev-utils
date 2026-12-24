@@ -99,6 +99,18 @@ object HttpModelJson {
                 .put("inQuery", auth.inQuery)
             is HttpAuth.CustomHeader -> node.put("type", "custom").put("name", auth.name).put("value", auth.value)
             is HttpAuth.Digest -> node.put("type", "digest").put("username", auth.username).put("password", auth.password)
+            is HttpAuth.OAuth1 -> node.put("type", "oauth1").put("consumerKey", auth.consumerKey)
+                .put("consumerSecret", auth.consumerSecret).put("token", auth.token).put("tokenSecret", auth.tokenSecret)
+                .put("signatureMethod", auth.signatureMethod)
+            is HttpAuth.Hawk -> node.put("type", "hawk").put("id", auth.id).put("key", auth.key)
+                .put("algorithm", auth.algorithm).put("extension", auth.extension).put("hashPayload", auth.hashPayload)
+            is HttpAuth.EdgeGrid -> {
+                node.put("type", "edgegrid").put("clientToken", auth.clientToken)
+                    .put("clientSecret", auth.clientSecret).put("accessToken", auth.accessToken)
+                    .put("maxBodyBytes", auth.maxBodyBytes)
+                val headers = node.putArray("headersToSign")
+                auth.headersToSign.forEach(headers::add)
+            }
             is HttpAuth.AwsSigV4 -> node.put("type", "awssigv4").put("accessKey", auth.accessKey)
                 .put("secretKey", auth.secretKey).put("region", auth.region).put("service", auth.service)
                 .put("sessionToken", auth.sessionToken)
@@ -108,6 +120,10 @@ object HttpModelJson {
                 auth.expiresInSeconds?.let { node.put("expiresInSeconds", it) }
                 val audience = node.putArray("audience")
                 auth.audience.forEach(audience::add)
+            }
+            is HttpAuth.Asap -> {
+                node.put("type", "asap")
+                node.set<ObjectNode>("jwt", authJson(auth.jwt))
             }
         }
         return node
@@ -121,6 +137,23 @@ object HttpModelJson {
             "apikey" -> HttpAuth.ApiKey(text(node, "name"), text(node, "value"), node.get("inQuery")?.asBoolean() ?: false)
             "custom" -> HttpAuth.CustomHeader(text(node, "name"), text(node, "value"))
             "digest" -> HttpAuth.Digest(text(node, "username"), text(node, "password"))
+            "oauth1" -> HttpAuth.OAuth1(
+                text(node, "consumerKey"), text(node, "consumerSecret"), text(node, "token"), text(node, "tokenSecret"),
+                text(node, "signatureMethod").ifEmpty { "HMAC-SHA1" }
+            )
+            "hawk" -> HttpAuth.Hawk(
+                text(node, "id"), text(node, "key"), text(node, "algorithm").ifEmpty { "sha256" },
+                text(node, "extension"), node.get("hashPayload")?.asBoolean() ?: false
+            )
+            "edgegrid" -> HttpAuth.EdgeGrid(
+                text(node, "clientToken"), text(node, "clientSecret"), text(node, "accessToken"),
+                node.get("headersToSign")?.map { it.asText() }.orEmpty(),
+                node.get("maxBodyBytes")?.asInt() ?: 131072
+            )
+            "asap" -> HttpAuth.Asap(
+                readAuth(node.get("jwt")) as? HttpAuth.JwtBearer
+                    ?: throw IllegalArgumentException("ASAP JWT configuration is invalid")
+            )
             "awssigv4" -> HttpAuth.AwsSigV4(
                 text(node, "accessKey"), text(node, "secretKey"), text(node, "region"), text(node, "service"),
                 optionalText(node, "sessionToken")

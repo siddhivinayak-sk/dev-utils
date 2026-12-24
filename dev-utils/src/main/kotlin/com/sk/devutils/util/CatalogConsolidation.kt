@@ -11,7 +11,8 @@ object CatalogConsolidation {
     val replacements: Map<String, String> = linkedMapOf(
         HASH_IDENTIFIER to "hash-identifier",
         CERTIFICATE_VIEWER to "certificate-decoder",
-        JWT_ANALYZER to JwtInspectorTool.ID
+        JWT_ANALYZER to JwtInspectorTool.ID,
+        "qr-reader" to "qr-generator"
     )
 
     val hiddenIds: Set<String> get() = replacements.keys
@@ -24,6 +25,7 @@ object CatalogConsolidation {
     )
 
     fun migrateOptions(hiddenId: String, options: Map<String, String>): Map<String, String> {
+        if (hiddenId == "qr-reader") return options + ("action" to "read")
         val renames = optionRenames[hiddenId] ?: return options
         val migrated = LinkedHashMap<String, String>()
         options.forEach { (key, value) ->

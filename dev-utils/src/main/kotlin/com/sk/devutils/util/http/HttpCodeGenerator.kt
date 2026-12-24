@@ -63,8 +63,12 @@ object HttpCodeGenerator {
             is HttpAuth.ApiKey -> if (!a.inQuery) headers += a.name to a.value
             is HttpAuth.CustomHeader -> headers += a.name to a.value
             is HttpAuth.Digest -> headers += "Authorization" to "Digest <computed per challenge>"
+            is HttpAuth.OAuth1 -> headers += "Authorization" to "OAuth <computed signature>"
+            is HttpAuth.Hawk -> headers += "Authorization" to "Hawk <computed signature>"
+            is HttpAuth.EdgeGrid -> headers += "Authorization" to "EG1-HMAC-SHA256 <computed signature>"
             is HttpAuth.AwsSigV4 -> headers += "Authorization" to "AWS4-HMAC-SHA256 <computed signature>"
             is HttpAuth.JwtBearer -> headers += "Authorization" to "Bearer <JWT>"
+            is HttpAuth.Asap -> headers += "Authorization" to "Bearer <ASAP JWT>"
             HttpAuth.None -> Unit
         }
         val cookies = m.cookies.filter { it.enabled }

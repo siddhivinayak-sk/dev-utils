@@ -13,7 +13,6 @@ import com.sk.devutils.util.http.HttpBody
 import com.sk.devutils.util.http.HttpClientSession
 import com.sk.devutils.util.http.HttpCollection
 import com.sk.devutils.util.http.HttpEnvironment
-import com.sk.devutils.util.http.HttpField
 import com.sk.devutils.util.http.HttpMethods
 import com.sk.devutils.util.http.HttpOutcome
 import com.sk.devutils.util.http.HttpRequestModel
@@ -27,14 +26,17 @@ import com.sk.devutils.util.http.TransferListener
 import com.sk.devutils.util.http.capture.InterceptionCa
 import com.sk.devutils.util.http.stream.HexView
 import java.awt.BorderLayout
+import java.awt.CardLayout
 import java.awt.Dimension
 import java.awt.FlowLayout
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
+import java.nio.file.Paths
 import javax.swing.DefaultListModel
 import javax.swing.JButton
 import javax.swing.JCheckBox
 import javax.swing.JComboBox
+import javax.swing.JEditorPane
 import javax.swing.JLabel
 import javax.swing.JList
 import javax.swing.JOptionPane
@@ -52,28 +54,49 @@ import javax.swing.JTree
 import javax.swing.SpinnerNumberModel
 import javax.swing.tree.DefaultMutableTreeNode
 import javax.swing.tree.DefaultTreeModel
+import javax.swing.text.html.HTMLEditorKit
 
 class HttpClientPanel(
     val session: HttpClientSession = HttpClientSession(),
     ca: InterceptionCa? = null
 ) : JPanel(BorderLayout()), AutoCloseable {
 
-    private enum class BodyType { NONE, RAW, FORM, GRAPHQL }
+    private enum class BodyType { NONE, RAW, FORM, MULTIPART, BINARY, GRAPHQL }
 
-    private enum class AuthType { NONE, BASIC, BEARER, API_KEY }
+    private enum class AuthType { NONE, BASIC, BEARER, API_KEY, DIGEST, CUSTOM_HEADER, AWS_SIGV4, JWT_BEARER, OAUTH1, HAWK, EDGEGRID, ASAP }
 
     private enum class BodyView { PRETTY, RAW, HEX }
 
     private val methodBox = JComboBox(HttpMethods.STANDARD.toTypedArray())
     private val urlField = JTextField(40)
-    private val queryArea = HttpUi.editArea(Messages.text("http.request.query"), 3)
-    private val headersArea = HttpUi.editArea(Messages.text("http.request.headers"), 5)
+    private val queryFields = HttpFieldsPanel(Messages.text("http.request.query"))
+    private val headerFields = HttpFieldsPanel(Messages.text("http.request.headers"))
+    private val formFields = HttpFieldsPanel(Messages.text("http.request.body"))
+    private val multipartFields = HttpMultipartPanel()
     private val bodyArea = HttpUi.editArea(Messages.text("http.request.body"), 8)
+    private val graphQlQuery = HttpUi.editArea(Messages.text("http.graphql.query"), 6)
+    private val graphQlVariables = HttpUi.editArea(Messages.text("http.graphql.variables"), 4)
+    private val graphQlOperation = JTextField(20)
+    private val binaryFile = JTextField(30)
+    private val binaryContentType = JComboBox(arrayOf("application/octet-stream", "application/pdf", "image/png", "image/jpeg"))
+    private val bodyCards = JPanel(CardLayout())
     private val bodyTypeBox = JComboBox(BodyType.entries.toTypedArray())
-    private val contentTypeField = JTextField("application/json", 20)
+    private val contentTypeBox = JComboBox(arrayOf("application/json", "application/xml", "text/plain", "text/html", "application/octet-stream"))
     private val authTypeBox = JComboBox(AuthType.entries.toTypedArray())
+    private val openOAuth = JButton(Messages.text("http.request.openOAuth"))
     private val authUser = JTextField(14)
     private val authSecret = JPasswordField(20)
+    private val apiKeyQuery = JCheckBox(Messages.text("http.request.apiKeyQuery"))
+    private val awsRegion = JTextField(10)
+    private val awsService = JTextField(10)
+    private val awsSession = JPasswordField(16)
+    private val jwtAuth = HttpJwtAuthPanel()
+    private val asapAuth = HttpJwtAuthPanel()
+    private val oauth1Auth = HttpOAuth1Panel()
+    private val hawkAlgorithm = JComboBox(arrayOf("sha256", "sha1"))
+    private val hawkExtension = JTextField(16)
+    private val hawkHashPayload = JCheckBox(Messages.text("http.hawk.hashPayload"))
+    private val edgeGridAuth = HttpEdgeGridPanel()
     private val revealBox = JCheckBox(Messages.text("http.reveal"))
     private val followBox = JCheckBox(Messages.text("http.request.follow"), true)
     private val timeoutSpinner = JSpinner(SpinnerNumberModel(DEFAULT_TIMEOUT, 1, MAX_TIMEOUT, 1))
@@ -85,6 +108,8 @@ class HttpClientPanel(
     private val statusLabel = JLabel(" ")
     private val responseHeaders = HttpUi.readOnlyArea(Messages.text("http.response.headers"))
     private val responseBody = HttpUi.readOnlyArea(Messages.text("http.response.body"))
+    private val responseHtml = JEditorPane()
+    private val htmlNotice = JLabel(Messages.text("http.response.htmlNotice"))
     private val responseTiming = HttpUi.readOnlyArea(Messages.text("http.response.timing"))
     private val responseTls = HttpUi.readOnlyArea(Messages.text("http.response.tls"))
     private val viewBox = JComboBox(BodyView.entries.toTypedArray())
@@ -108,14 +133,29 @@ class HttpClientPanel(
     private var updatingEnvironments = false
 
     init {
+        asapAuth.show(HttpAuth.JwtBearer(signAlgorithm = "RS256", expiresInSeconds = 3600))
         revealBox.addActionListener {
             authSecret.echoChar = if (revealBox.isSelected) 0.toChar() else DEFAULT_ECHO
+            awsSession.echoChar = if (revealBox.isSelected) 0.toChar() else DEFAULT_ECHO
+            jwtAuth.reveal(revealBox.isSelected)
+            asapAuth.reveal(revealBox.isSelected)
+            oauth1Auth.reveal(revealBox.isSelected)
+            edgeGridAuth.reveal(revealBox.isSelected)
             session.reveal = revealBox.isSelected
             renderBody()
             refreshHistory()
             traffic.refresh()
         }
         authSecret.echoChar = DEFAULT_ECHO
+        awsSession.echoChar = DEFAULT_ECHO
+        urlField.putClientProperty("JTextField.placeholderText", Messages.text("http.request.urlPlaceholder"))
+        contentTypeBox.isEditable = true
+        binaryContentType.isEditable = true
+        authTypeBox.addActionListener { updateAuthFields() }
+        bodyTypeBox.addActionListener { updateBodyType() }
+        responseHtml.isEditable = false
+        responseHtml.editorKit = HTMLEditorKit().apply { isAutoFormSubmission = false }
+        responseHtml.accessibleContext.accessibleName = Messages.text("http.response.html")
         HttpUi.choiceLabels(bodyTypeBox, "body")
         HttpUi.choiceLabels(authTypeBox, "auth")
         HttpUi.choiceLabels(viewBox, "view")
@@ -129,6 +169,7 @@ class HttpClientPanel(
         tabs.addTab(Messages.text("http.tab.websocket"), webSocket)
         tabs.addTab(Messages.text("http.tab.sse"), sse)
         tabs.addTab(Messages.text("http.tab.oauth"), oauth)
+        openOAuth.addActionListener { tabs.selectedComponent = oauth }
         add(JSplitPane(JSplitPane.HORIZONTAL_SPLIT, sidebar(), tabs).also { it.resizeWeight = SIDE_SPLIT }, BorderLayout.CENTER)
         sendButton.addActionListener { send() }
         cancelButton.addActionListener { token?.flag = true }
@@ -147,29 +188,54 @@ class HttpClientPanel(
         refreshEnvironments()
         refreshCollections()
         refreshHistory()
+        updateAuthFields()
+        updateBodyType()
     }
 
     fun currentModel(): HttpRequestModel {
         val type = bodyTypeBox.selectedItem as BodyType
         val body = when (type) {
             BodyType.NONE -> HttpBody.None
-            BodyType.RAW -> HttpBody.Raw(bodyArea.text, contentTypeField.text.trim().ifEmpty { "text/plain" })
-            BodyType.FORM -> HttpBody.Form(pairs(bodyArea.text))
-            BodyType.GRAPHQL -> HttpBody.GraphQl(bodyArea.text)
+            BodyType.RAW -> HttpBody.Raw(bodyArea.text, contentTypeBox.editor.item?.toString()?.trim().orEmpty().ifEmpty { "text/plain" })
+            BodyType.FORM -> HttpBody.Form(formFields.fields())
+            BodyType.MULTIPART -> HttpBody.Multipart(multipartFields.parts())
+            BodyType.BINARY -> {
+                require(binaryFile.text.isNotBlank()) { Messages.text("http.multipart.missingFile") }
+                HttpBody.Binary(Paths.get(binaryFile.text), binaryContentType.editor.item?.toString()?.trim().orEmpty().ifEmpty {
+                    "application/octet-stream"
+                })
+            }
+            BodyType.GRAPHQL -> HttpBody.GraphQl(
+                graphQlQuery.text, graphQlVariables.text, graphQlOperation.text.trim().ifEmpty { null }
+            )
         }
         val secret = String(authSecret.password)
         val auth = when (authTypeBox.selectedItem as AuthType) {
             AuthType.NONE -> HttpAuth.None
             AuthType.BASIC -> HttpAuth.Basic(authUser.text, secret)
             AuthType.BEARER -> HttpAuth.Bearer(secret)
-            AuthType.API_KEY -> HttpAuth.ApiKey(authUser.text.trim(), secret)
+            AuthType.API_KEY -> HttpAuth.ApiKey(authUser.text.trim(), secret, apiKeyQuery.isSelected)
+            AuthType.DIGEST -> HttpAuth.Digest(authUser.text, secret)
+            AuthType.CUSTOM_HEADER -> HttpAuth.CustomHeader(authUser.text.trim(), secret)
+            AuthType.AWS_SIGV4 -> HttpAuth.AwsSigV4(
+                authUser.text.trim(), secret, awsRegion.text.trim(), awsService.text.trim(),
+                String(awsSession.password).ifEmpty { null }
+            )
+            AuthType.JWT_BEARER -> jwtAuth.auth()
+            AuthType.OAUTH1 -> oauth1Auth.auth()
+            AuthType.HAWK -> HttpAuth.Hawk(
+                authUser.text, secret, hawkAlgorithm.editor.item?.toString()?.trim().orEmpty(), hawkExtension.text,
+                hawkHashPayload.isSelected
+            )
+            AuthType.EDGEGRID -> edgeGridAuth.auth()
+            AuthType.ASAP -> HttpAuth.Asap(asapAuth.auth())
         }
         val timeout = (timeoutSpinner.value as Number).toLong()
         return HttpRequestModel(
             method = methodBox.selectedItem?.toString().orEmpty().trim().uppercase(),
             url = urlField.text.trim(),
-            query = pairs(queryArea.text),
-            headers = headerFields(headersArea.text),
+            query = queryFields.fields(),
+            headers = headerFields.fields(),
             auth = auth,
             body = body,
             version = versionBox.selectedItem as HttpVersionChoice,
@@ -185,21 +251,32 @@ class HttpClientPanel(
     fun showModel(model: HttpRequestModel) {
         methodBox.selectedItem = model.method
         urlField.text = model.url
-        queryArea.text = model.query.filter { it.enabled }.joinToString("\n") { "${it.name}=${it.value}" }
-        headersArea.text = model.headers.filter { it.enabled }.joinToString("\n") { "${it.name}: ${it.value}" }
+        queryFields.setFields(model.query)
+        headerFields.setFields(model.headers)
         when (val body = model.body) {
             is HttpBody.Raw -> {
                 bodyTypeBox.selectedItem = BodyType.RAW
                 bodyArea.text = body.text
-                contentTypeField.text = body.contentType
+                contentTypeBox.selectedItem = body.contentType
             }
             is HttpBody.Form -> {
                 bodyTypeBox.selectedItem = BodyType.FORM
-                bodyArea.text = body.fields.joinToString("\n") { "${it.name}=${it.value}" }
+                formFields.setFields(body.fields)
             }
             is HttpBody.GraphQl -> {
                 bodyTypeBox.selectedItem = BodyType.GRAPHQL
-                bodyArea.text = body.query
+                graphQlQuery.text = body.query
+                graphQlVariables.text = body.variables
+                graphQlOperation.text = body.operationName.orEmpty()
+            }
+            is HttpBody.Multipart -> {
+                bodyTypeBox.selectedItem = BodyType.MULTIPART
+                multipartFields.setParts(body.parts)
+            }
+            is HttpBody.Binary -> {
+                bodyTypeBox.selectedItem = BodyType.BINARY
+                binaryFile.text = body.file.toString()
+                binaryContentType.selectedItem = body.contentType
             }
             else -> {
                 bodyTypeBox.selectedItem = BodyType.NONE
@@ -220,24 +297,56 @@ class HttpClientPanel(
                 authTypeBox.selectedItem = AuthType.API_KEY
                 authUser.text = auth.name
                 authSecret.text = auth.value
+                apiKeyQuery.isSelected = auth.inQuery
             }
-            else -> authTypeBox.selectedItem = AuthType.NONE
+            is HttpAuth.Digest -> {
+                authTypeBox.selectedItem = AuthType.DIGEST
+                authUser.text = auth.username
+                authSecret.text = auth.password
+            }
+            is HttpAuth.CustomHeader -> {
+                authTypeBox.selectedItem = AuthType.CUSTOM_HEADER
+                authUser.text = auth.name
+                authSecret.text = auth.value
+            }
+            is HttpAuth.AwsSigV4 -> {
+                authTypeBox.selectedItem = AuthType.AWS_SIGV4
+                authUser.text = auth.accessKey
+                authSecret.text = auth.secretKey
+                awsRegion.text = auth.region
+                awsService.text = auth.service
+                awsSession.text = auth.sessionToken.orEmpty()
+            }
+            is HttpAuth.JwtBearer -> {
+                authTypeBox.selectedItem = AuthType.JWT_BEARER
+                jwtAuth.show(auth)
+            }
+            is HttpAuth.OAuth1 -> {
+                authTypeBox.selectedItem = AuthType.OAUTH1
+                oauth1Auth.show(auth)
+            }
+            is HttpAuth.Hawk -> {
+                authTypeBox.selectedItem = AuthType.HAWK
+                authUser.text = auth.id
+                authSecret.text = auth.key
+                hawkAlgorithm.selectedItem = auth.algorithm
+                hawkExtension.text = auth.extension
+                hawkHashPayload.isSelected = auth.hashPayload
+            }
+            is HttpAuth.EdgeGrid -> {
+                authTypeBox.selectedItem = AuthType.EDGEGRID
+                edgeGridAuth.show(auth)
+            }
+            is HttpAuth.Asap -> {
+                authTypeBox.selectedItem = AuthType.ASAP
+                asapAuth.show(auth.jwt)
+            }
+            HttpAuth.None -> authTypeBox.selectedItem = AuthType.NONE
         }
         followBox.isSelected = model.options.followRedirects
         versionBox.selectedItem = model.version
         tabs.selectedIndex = 0
     }
-
-    private fun pairs(text: String): List<HttpField> =
-        text.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.map {
-            val eq = it.indexOf('=')
-            if (eq < 0) HttpField(it, "") else HttpField(it.substring(0, eq).trim(), it.substring(eq + 1))
-        }
-
-    private fun headerFields(text: String): List<HttpField> =
-        text.lines().map { it.trim() }.filter { it.contains(':') && !it.startsWith("#") }.map {
-            HttpField(it.substringBefore(':').trim(), it.substringAfter(':').trim())
-        }
 
     private fun requestPanel(): JPanel {
         val line = JPanel(WrapLayout(FlowLayout.LEFT))
@@ -263,6 +372,22 @@ class HttpClientPanel(
         auth.add(authTypeBox)
         auth.add(authUser)
         auth.add(authSecret)
+        auth.add(openOAuth)
+        auth.add(apiKeyQuery)
+        auth.add(awsRegion)
+        auth.add(awsService)
+        auth.add(awsSession)
+        auth.add(jwtAuth)
+        auth.add(asapAuth)
+        auth.add(oauth1Auth)
+        hawkAlgorithm.isEditable = true
+        hawkAlgorithm.accessibleContext.accessibleName = Messages.text("http.hawk.algorithm")
+        hawkExtension.putClientProperty("JTextField.placeholderText", Messages.text("http.hawk.extension"))
+        hawkExtension.accessibleContext.accessibleName = Messages.text("http.hawk.extension")
+        auth.add(hawkAlgorithm)
+        auth.add(hawkExtension)
+        auth.add(hawkHashPayload)
+        auth.add(edgeGridAuth)
         auth.add(revealBox)
         val tools = JPanel(WrapLayout(FlowLayout.LEFT))
         tools.add(button("http.tools.curl") { importCurl() })
@@ -275,25 +400,110 @@ class HttpClientPanel(
         val bodyHead = JPanel(WrapLayout(FlowLayout.LEFT))
         bodyHead.add(JLabel(Messages.text("http.request.body")))
         bodyHead.add(bodyTypeBox)
-        bodyHead.add(contentTypeField)
+        bodyHead.add(contentTypeBox)
         val north = JPanel()
         north.layout = javax.swing.BoxLayout(north, javax.swing.BoxLayout.Y_AXIS)
         north.add(line)
         north.add(env)
-        north.add(auth)
         north.add(tools)
         val fields = JTabbedPane()
-        fields.addTab(Messages.text("http.request.query"), JScrollPane(queryArea))
-        fields.addTab(Messages.text("http.request.headers"), JScrollPane(headersArea))
+        fields.addTab(Messages.text("http.request.auth"), auth)
+        fields.addTab(Messages.text("http.request.query"), queryFields)
+        fields.addTab(Messages.text("http.request.headers"), headerFields)
         val bodyPanel = JPanel(BorderLayout())
         bodyPanel.add(bodyHead, BorderLayout.NORTH)
-        bodyPanel.add(JScrollPane(bodyArea), BorderLayout.CENTER)
+        bodyCards.add(JPanel(), BodyType.NONE.name)
+        bodyCards.add(JScrollPane(bodyArea), BodyType.RAW.name)
+        bodyCards.add(formFields, BodyType.FORM.name)
+        bodyCards.add(multipartFields, BodyType.MULTIPART.name)
+        val binaryPanel = JPanel(WrapLayout(FlowLayout.LEFT))
+        binaryFile.accessibleContext.accessibleName = Messages.text("http.multipart.file")
+        binaryFile.putClientProperty("JTextField.placeholderText", Messages.text("http.multipart.filePlaceholder"))
+        binaryPanel.add(binaryFile)
+        binaryPanel.add(button("http.multipart.chooseFile") {
+            HttpUi.chooseOpen(this)?.let { binaryFile.text = it.toString() }
+        })
+        binaryPanel.add(binaryContentType)
+        bodyCards.add(binaryPanel, BodyType.BINARY.name)
+        val graphQlPanel = JPanel(BorderLayout())
+        val operation = JPanel(FlowLayout(FlowLayout.LEFT))
+        operation.add(JLabel(Messages.text("http.graphql.operation")))
+        operation.add(graphQlOperation)
+        graphQlPanel.add(operation, BorderLayout.NORTH)
+        graphQlPanel.add(JSplitPane(JSplitPane.VERTICAL_SPLIT, JScrollPane(graphQlQuery), JScrollPane(graphQlVariables)).also {
+            it.resizeWeight = 0.6
+        }, BorderLayout.CENTER)
+        bodyCards.add(graphQlPanel, BodyType.GRAPHQL.name)
+        bodyPanel.add(bodyCards, BorderLayout.CENTER)
         fields.addTab(Messages.text("http.request.body"), bodyPanel)
         val panel = JPanel(BorderLayout())
         panel.add(north, BorderLayout.NORTH)
         panel.add(fields, BorderLayout.CENTER)
         panel.add(statusLabel, BorderLayout.SOUTH)
         return panel
+    }
+
+    private fun updateBodyType() {
+        val type = bodyTypeBox.selectedItem as BodyType
+        contentTypeBox.isVisible = type == BodyType.RAW
+        (bodyCards.layout as CardLayout).show(bodyCards, type.name)
+        bodyCards.revalidate()
+        bodyCards.repaint()
+    }
+
+    private fun updateAuthFields() {
+        val type = authTypeBox.selectedItem as AuthType
+        authUser.isVisible = type in setOf(AuthType.BASIC, AuthType.API_KEY, AuthType.DIGEST, AuthType.CUSTOM_HEADER, AuthType.AWS_SIGV4, AuthType.HAWK)
+        authSecret.isVisible = type !in setOf(AuthType.NONE, AuthType.JWT_BEARER, AuthType.OAUTH1, AuthType.EDGEGRID, AuthType.ASAP)
+        openOAuth.isVisible = type == AuthType.BEARER
+        revealBox.isVisible = type != AuthType.NONE
+        apiKeyQuery.isVisible = type == AuthType.API_KEY
+        awsRegion.isVisible = type == AuthType.AWS_SIGV4
+        awsService.isVisible = type == AuthType.AWS_SIGV4
+        awsSession.isVisible = type == AuthType.AWS_SIGV4
+        jwtAuth.isVisible = type == AuthType.JWT_BEARER
+        asapAuth.isVisible = type == AuthType.ASAP
+        oauth1Auth.isVisible = type == AuthType.OAUTH1
+        hawkAlgorithm.isVisible = type == AuthType.HAWK
+        hawkExtension.isVisible = type == AuthType.HAWK
+        hawkHashPayload.isVisible = type == AuthType.HAWK
+        edgeGridAuth.isVisible = type == AuthType.EDGEGRID
+        val userLabel = Messages.text(when (type) {
+            AuthType.API_KEY -> "http.request.apiKeyName"
+            AuthType.CUSTOM_HEADER -> "http.request.headerName"
+            AuthType.AWS_SIGV4 -> "http.request.awsAccessKey"
+            AuthType.HAWK -> "http.hawk.id"
+            else -> "http.request.username"
+        })
+        val secretLabel = Messages.text(when (type) {
+            AuthType.BASIC -> "http.request.password"
+            AuthType.BEARER -> "http.request.bearerToken"
+            AuthType.API_KEY -> "http.request.apiKeyValue"
+            AuthType.DIGEST -> "http.request.password"
+            AuthType.CUSTOM_HEADER -> "http.request.headerValue"
+            AuthType.AWS_SIGV4 -> "http.request.awsSecretKey"
+            AuthType.JWT_BEARER -> "http.jwt.secret"
+            AuthType.OAUTH1 -> "http.oauth1.consumerSecret"
+            AuthType.HAWK -> "http.hawk.key"
+            AuthType.EDGEGRID -> "http.edgegrid.clientSecret"
+            AuthType.ASAP -> "http.jwt.secret"
+            AuthType.NONE -> "http.request.auth"
+        })
+        authUser.putClientProperty("JTextField.placeholderText", userLabel)
+        authUser.accessibleContext.accessibleName = userLabel
+        authSecret.putClientProperty("JTextField.placeholderText", secretLabel)
+        authSecret.accessibleContext.accessibleName = secretLabel
+        listOf(
+            awsRegion to "http.request.awsRegion",
+            awsService to "http.request.awsService",
+            awsSession to "http.request.awsSession"
+        ).forEach { (field, key) ->
+            val label = Messages.text(key)
+            field.putClientProperty("JTextField.placeholderText", label)
+            field.accessibleContext.accessibleName = label
+        }
+        revalidate()
+        repaint()
     }
 
     private fun responsePanel(): JPanel {
@@ -305,6 +515,10 @@ class HttpClientPanel(
         bodyPanel.add(JScrollPane(responseBody), BorderLayout.CENTER)
         val inner = JTabbedPane()
         inner.addTab(Messages.text("http.response.body"), bodyPanel)
+        val htmlPanel = JPanel(BorderLayout())
+        htmlPanel.add(htmlNotice, BorderLayout.NORTH)
+        htmlPanel.add(JScrollPane(responseHtml), BorderLayout.CENTER)
+        inner.addTab(Messages.text("http.response.html"), htmlPanel)
         inner.addTab(Messages.text("http.response.headers"), JScrollPane(responseHeaders))
         inner.addTab(Messages.text("http.response.timing"), JScrollPane(responseTiming))
         inner.addTab(Messages.text("http.response.tls"), JScrollPane(responseTls))
@@ -341,12 +555,13 @@ class HttpClientPanel(
     }
 
     private fun send() {
-        val model = currentModel()
+        val model = readModel() ?: return
         val missing = session.unresolved(model)
         if (missing.isNotEmpty()) {
             statusLabel.text = Messages.text("http.unresolved", missing.joinToString(", "))
             return
         }
+
         val flag = FlagToken()
         token = flag
         busy(true)
@@ -374,6 +589,13 @@ class HttpClientPanel(
         }
     }
 
+    private fun readModel(): HttpRequestModel? = try {
+        currentModel()
+    } catch (failure: IllegalArgumentException) {
+        statusLabel.text = HttpUi.failureText(failure)
+        null
+    }
+
     private fun busy(working: Boolean) {
         sendButton.isEnabled = !working
         cancelButton.isEnabled = working
@@ -388,6 +610,8 @@ class HttpClientPanel(
                 statusLabel.text = "${outcome.failure.stage}: ${outcome.failure.message}"
                 responseHeaders.text = ""
                 responseBody.text = ""
+                responseHtml.text = ""
+                htmlNotice.text = Messages.text("http.response.htmlNotice")
                 responseTiming.text = ""
                 responseTls.text = Messages.text("http.tls.none")
             }
@@ -401,9 +625,21 @@ class HttpClientPanel(
                 responseTiming.text = timingText(result)
                 responseTls.text = tlsText(result)
                 renderBody()
+                renderHtml()
                 tabs.selectedIndex = 1
             }
         }
+    }
+
+    private fun renderHtml() {
+        val result = lastResult ?: return
+        val preview = result.preview(DISPLAY_LIMIT)
+        val text = String(preview.bytes, com.sk.devutils.util.http.ResponseEvaluator.charsetOf(result.headers))
+        responseHtml.text = HttpHtmlPreview.renderable(text)
+        responseHtml.caretPosition = 0
+        htmlNotice.text = if (preview.truncated) {
+            Messages.text("http.response.htmlNotice") + " " + Messages.text("http.response.truncated", DISPLAY_LIMIT, preview.totalSize)
+        } else Messages.text("http.response.htmlNotice")
     }
 
     private fun timingText(result: HttpResult): String = buildString {
@@ -531,7 +767,7 @@ class HttpClientPanel(
     }
 
     private fun showCode(initialLanguage: CodeLanguage? = null) {
-        val model = currentModel()
+        val model = readModel() ?: return
         val language = JComboBox(CodeLanguage.entries.toTypedArray())
         if (initialLanguage != null) language.selectedItem = initialLanguage
         val shell = JComboBox(ShellDialect.entries.toTypedArray())
@@ -563,7 +799,7 @@ class HttpClientPanel(
     }
 
     private fun saveToCollection() {
-        val model = currentModel()
+        val model = readModel() ?: return
         val name = DialogSupport.input(
             this, Messages.text("http.collections.requestName"), Messages.text("http.title"), model.name.ifEmpty { "${model.method} ${model.url}" }
         )?.trim().orEmpty()
@@ -692,6 +928,7 @@ class HttpClientPanel(
 
     override fun close() {
         token?.flag = true
+        oauth.close()
         capture.close()
         webSocket.close()
         sse.close()

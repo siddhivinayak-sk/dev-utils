@@ -66,6 +66,36 @@ sealed interface HttpAuth {
         override fun toString(): String = "Digest(username=$username)"
     }
 
+    data class OAuth1(
+        val consumerKey: String,
+        val consumerSecret: String,
+        val token: String = "",
+        val tokenSecret: String = "",
+        val signatureMethod: String = "HMAC-SHA1"
+    ) : HttpAuth {
+        override fun toString(): String = "OAuth1(signatureMethod=$signatureMethod)"
+    }
+
+    data class Hawk(
+        val id: String,
+        val key: String,
+        val algorithm: String = "sha256",
+        val extension: String = "",
+        val hashPayload: Boolean = false
+    ) : HttpAuth {
+        override fun toString(): String = "Hawk(algorithm=$algorithm)"
+    }
+
+    data class EdgeGrid(
+        val clientToken: String,
+        val clientSecret: String,
+        val accessToken: String,
+        val headersToSign: List<String> = emptyList(),
+        val maxBodyBytes: Int = 131072
+    ) : HttpAuth {
+        override fun toString(): String = "EdgeGrid(headersToSign=$headersToSign, maxBodyBytes=$maxBodyBytes)"
+    }
+
     data class AwsSigV4(
         val accessKey: String,
         val secretKey: String,
@@ -87,6 +117,10 @@ sealed interface HttpAuth {
         val key: KeyMaterial? = null
     ) : HttpAuth {
         override fun toString(): String = "JwtBearer(signAlgorithm=$signAlgorithm, issuer=$issuer)"
+    }
+
+    data class Asap(val jwt: JwtBearer) : HttpAuth {
+        override fun toString(): String = "Asap(signAlgorithm=${jwt.signAlgorithm}, issuer=${jwt.issuer})"
     }
 }
 
@@ -210,6 +244,16 @@ data class HttpRequestModel(
         is HttpAuth.ApiKey -> auth.copy(name = f(auth.name), value = f(auth.value))
         is HttpAuth.CustomHeader -> auth.copy(name = f(auth.name), value = f(auth.value))
         is HttpAuth.Digest -> auth.copy(username = f(auth.username), password = f(auth.password))
+        is HttpAuth.OAuth1 -> auth.copy(
+            consumerKey = f(auth.consumerKey), consumerSecret = f(auth.consumerSecret),
+            token = f(auth.token), tokenSecret = f(auth.tokenSecret)
+        )
+        is HttpAuth.Hawk -> auth.copy(id = f(auth.id), key = f(auth.key), extension = f(auth.extension))
+        is HttpAuth.EdgeGrid -> auth.copy(
+            clientToken = f(auth.clientToken), clientSecret = f(auth.clientSecret), accessToken = f(auth.accessToken),
+            headersToSign = auth.headersToSign.map(f)
+        )
+        is HttpAuth.Asap -> auth.copy(jwt = transformJwt(auth.jwt, f))
         is HttpAuth.AwsSigV4 -> auth.copy(
             accessKey = f(auth.accessKey),
             secretKey = f(auth.secretKey),
@@ -217,13 +261,15 @@ data class HttpRequestModel(
             service = f(auth.service),
             sessionToken = auth.sessionToken?.let(f)
         )
-        is HttpAuth.JwtBearer -> auth.copy(
-            issuer = auth.issuer?.let(f),
-            subject = auth.subject?.let(f),
-            audience = auth.audience.map(f),
-            customClaimsJson = auth.customClaimsJson?.let(f)
-        )
+        is HttpAuth.JwtBearer -> transformJwt(auth, f)
     }
+
+    private fun transformJwt(auth: HttpAuth.JwtBearer, f: (String) -> String): HttpAuth.JwtBearer = auth.copy(
+        issuer = auth.issuer?.let(f),
+        subject = auth.subject?.let(f),
+        audience = auth.audience.map(f),
+        customClaimsJson = auth.customClaimsJson?.let(f)
+    )
 
     private fun transformBody(body: HttpBody, f: (String) -> String): HttpBody = when (body) {
         HttpBody.None -> body

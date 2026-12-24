@@ -13,6 +13,7 @@ import com.sk.devutils.util.text.SearchMatch
 import com.sk.devutils.util.text.SearchMode
 import com.sk.devutils.util.text.SearchSpec
 import com.sk.devutils.util.text.TextAction
+import com.sk.devutils.util.text.TextActionGroup
 import com.sk.devutils.util.text.TextActionFavoritesStore
 import com.sk.devutils.util.text.TextActionMenu
 import com.sk.devutils.util.text.TextActionRecentStore
@@ -49,6 +50,7 @@ import javax.swing.JOptionPane
 import javax.swing.JPanel
 import javax.swing.JScrollPane
 import javax.swing.JSplitPane
+import javax.swing.JTabbedPane
 import javax.swing.JTextArea
 import javax.swing.JTextField
 import javax.swing.KeyStroke
@@ -86,7 +88,11 @@ class TextSuitePanel(
     private val parameterPanel = JPanel(GridBagLayout())
     private val input = JTextArea()
     private val output = JTextArea()
+    private val resultTabs = JTabbedPane()
+    private val caseOutputs = LinkedHashMap<JComponent, String>()
+    private var caseInput: String? = null
     private val runButton = JButton(Messages.text("textsuite.run"))
+    private val allCaseButton = JButton(Messages.text("textsuite.case.all"))
     private val replaceButton = JButton(Messages.text("textsuite.replace"))
     private val undoButton = JButton(Messages.text("textsuite.undo"))
     private val cancelButton = JButton(Messages.text("textsuite.cancel"))
@@ -138,7 +144,7 @@ class TextSuitePanel(
 
     val inputText: String get() = input.text
 
-    val outputText: String get() = output.text
+    val outputText: String get() = caseOutputs[resultTabs.selectedComponent] ?: output.text
 
     val selectedActionId: String? get() = selectedAction?.id?.value
 
@@ -167,9 +173,10 @@ class TextSuitePanel(
     }
 
     fun applyOutput() {
-        val produced = pendingOutput ?: return
+        val produced = selectedPendingOutput() ?: return
         input.text = session.replace(input.text, produced)
         pendingOutput = null
+        caseInput = null
         updateScope()
         updateButtons()
     }
@@ -195,6 +202,7 @@ class TextSuitePanel(
         west.preferredSize = Dimension(MENU_WIDTH, 0)
         val buttons = JPanel(WrapLayout(FlowLayout.LEFT))
         buttons.add(runButton)
+        buttons.add(allCaseButton)
         buttons.add(replaceButton)
         buttons.add(undoButton)
         buttons.add(cancelButton)
@@ -211,7 +219,10 @@ class TextSuitePanel(
         top.add(parameterPanel)
         top.add(buttons)
         top.add(findPanel())
-        val texts = JSplitPane(JSplitPane.VERTICAL_SPLIT, JScrollPane(input), JScrollPane(output))
+        resultTabs.tabLayoutPolicy = JTabbedPane.SCROLL_TAB_LAYOUT
+        resultTabs.accessibleContext.accessibleName = Messages.text("textsuite.output")
+        resultTabs.addTab(Messages.text("textsuite.output"), JScrollPane(output))
+        val texts = JSplitPane(JSplitPane.VERTICAL_SPLIT, JScrollPane(input), resultTabs)
         texts.resizeWeight = TEXT_SPLIT
         val center = JPanel(BorderLayout())
         center.add(top, BorderLayout.NORTH)
@@ -264,11 +275,13 @@ class TextSuitePanel(
         })
         input.addCaretListener { updateScope() }
         input.document.addDocumentListener(object : DocumentListener {
-            override fun insertUpdate(e: DocumentEvent) = updateScope()
-            override fun removeUpdate(e: DocumentEvent) = updateScope()
-            override fun changedUpdate(e: DocumentEvent) = updateScope()
+            override fun insertUpdate(e: DocumentEvent) = inputChanged()
+            override fun removeUpdate(e: DocumentEvent) = inputChanged()
+            override fun changedUpdate(e: DocumentEvent) = inputChanged()
         })
         runButton.addActionListener { runSelected() }
+        allCaseButton.addActionListener { runAllCaseFormats() }
+        resultTabs.addChangeListener { updateButtons() }
         replaceButton.addActionListener { applyOutput() }
         undoButton.addActionListener { undo() }
         cancelButton.addActionListener { activeJob?.cancel() }
@@ -424,10 +437,76 @@ class TextSuitePanel(
 
     private fun updateButtons() {
         runButton.isEnabled = selectedAction != null && activeJob == null
-        replaceButton.isEnabled = pendingOutput != null
+        allCaseButton.isEnabled = activeJob == null
+        replaceButton.isEnabled = selectedPendingOutput() != null
         undoButton.isEnabled = session.history.canUndo
         cancelButton.isVisible = activeJob != null
         favoriteButton.isEnabled = selectedAction != null && favorites != null
+    }
+
+    private fun inputChanged() {
+        updateScope()
+        updateButtons()
+    }
+
+    private fun selectedPendingOutput(): String? {
+        val selected = caseOutputs[resultTabs.selectedComponent]
+        return if (selected != null) selected.takeIf { input.text == caseInput } else pendingOutput
+    }
+
+    private fun runAllCaseFormats() {
+        if (activeJob != null) return
+        val text = input.text
+        val actions = catalog.byGroup(TextActionGroup.CASE)
+        if (actions.isEmpty()) return
+        if (session.runner.needsSizeConfirmation(text)) {
+            val warning = session.runner.run(actions.first(), text) as TextRunOutcome.SizeConfirmationRequired
+            if (!confirm(Messages.text("textsuite.confirm.large", warning.inputBytes, warning.limitBytes))) return
+        }
+        val job = background.submit { token ->
+            val results = ArrayList<Pair<TextAction, TextRunOutcome>>()
+            for (action in actions) {
+                val outcome = session.runner.run(action, text, sizeConfirmed = true, cancellation = token)
+                results += action to outcome
+                if (outcome !is TextRunOutcome.Completed || token.cancelled) break
+            }
+            results
+        }
+        activeJob = job
+        summaryLabel.text = Messages.text("textsuite.running")
+        updateButtons()
+        job.future.whenComplete { results, failure ->
+            SwingUtilities.invokeLater {
+                activeJob = null
+                val failed = results?.firstOrNull { it.second !is TextRunOutcome.Completed }
+                when {
+                    failure != null -> summaryLabel.text = failure.cause?.message ?: failure.message.orEmpty()
+                    job.state == com.sk.devutils.util.text.TextJobState.CANCELLED -> summaryLabel.text = Messages.text("textsuite.cancelled")
+                    failed != null -> finish(failed.first, failed.second)
+                    results != null -> showCaseResults(text, results)
+                }
+                updateButtons()
+            }
+        }
+    }
+
+    private fun showCaseResults(text: String, results: List<Pair<TextAction, TextRunOutcome>>) {
+        caseOutputs.clear()
+        while (resultTabs.tabCount > 1) resultTabs.removeTabAt(1)
+        caseInput = text
+        results.forEach { (action, outcome) ->
+            val value = (outcome as TextRunOutcome.Completed).output
+            val area = JTextArea(value).also {
+                it.isEditable = false
+                it.caretPosition = 0
+                it.accessibleContext.accessibleName = action.name
+            }
+            val scroll = JScrollPane(area)
+            caseOutputs[scroll] = value
+            resultTabs.addTab(action.name, scroll)
+        }
+        if (resultTabs.tabCount > 1) resultTabs.selectedIndex = 1
+        summaryLabel.text = Messages.text("textsuite.case.complete", results.size)
     }
 
     private fun toggleFavorite() {
@@ -490,6 +569,7 @@ class TextSuitePanel(
                 session.recordUse(action)
                 output.text = outcome.output
                 output.caretPosition = 0
+                resultTabs.selectedIndex = 0
                 scopeLabel.text = Messages.text(
                     "textsuite.scope",
                     Messages.text(

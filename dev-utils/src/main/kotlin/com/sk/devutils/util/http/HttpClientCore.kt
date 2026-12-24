@@ -190,13 +190,15 @@ class HttpClientCore(
             val lower = name.lowercase(Locale.ROOT)
             (sameOrigin || lower !in SENSITIVE_HEADERS) && (!switchToGet || lower !in BODY_HEADERS)
         }
-        return previous.copy(
+        val redirected = previous.copy(
             uri = target,
             method = if (switchToGet) "GET" else previous.method,
             headers = headers,
             body = if (switchToGet) null else previous.body,
-            hasCredentials = previous.hasCredentials && sameOrigin
+            hasCredentials = previous.hasCredentials && sameOrigin,
+            redirectSigner = if (sameOrigin) previous.redirectSigner else null
         )
+        return redirected.redirectSigner?.invoke(redirected) ?: redirected
     }
 
     private fun sameOrigin(a: URI, b: URI): Boolean =

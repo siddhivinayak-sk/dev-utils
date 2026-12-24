@@ -205,6 +205,11 @@ object PostmanExporter {
             is HttpAuth.ApiKey -> block("apikey", "key" to auth.name, "value" to auth.value, "in" to if (auth.inQuery) "query" else "header")
             is HttpAuth.CustomHeader -> block("apikey", "key" to auth.name, "value" to auth.value, "in" to "header")
             is HttpAuth.Digest -> block("digest", "username" to auth.username, "password" to auth.password)
+            is HttpAuth.OAuth1 -> block(
+                "oauth1", "consumerKey" to auth.consumerKey, "consumerSecret" to auth.consumerSecret,
+                "token" to auth.token, "tokenSecret" to auth.tokenSecret, "signatureMethod" to auth.signatureMethod,
+                "addParamsToHeader" to "true"
+            )
             is HttpAuth.AwsSigV4 -> block(
                 "awsv4",
                 "accessKey" to auth.accessKey,
@@ -214,6 +219,16 @@ object PostmanExporter {
                 "sessionToken" to auth.sessionToken.orEmpty()
             )
             is HttpAuth.JwtBearer -> report.ignored(path, "JWT bearer authentication has no Postman equivalent")
+            is HttpAuth.Asap -> report.ignored(path, "ASAP authentication is not exported")
+            is HttpAuth.Hawk -> block(
+                "hawk", "authId" to auth.id, "authKey" to auth.key, "algorithm" to auth.algorithm,
+                "extraData" to auth.extension, "includePayloadHash" to auth.hashPayload.toString()
+            )
+            is HttpAuth.EdgeGrid -> block(
+                "edgegrid", "clientToken" to auth.clientToken, "clientSecret" to auth.clientSecret,
+                "accessToken" to auth.accessToken, "headersToSign" to auth.headersToSign.joinToString(","),
+                "maxBodySize" to auth.maxBodyBytes.toString()
+            )
         }
     }
 }

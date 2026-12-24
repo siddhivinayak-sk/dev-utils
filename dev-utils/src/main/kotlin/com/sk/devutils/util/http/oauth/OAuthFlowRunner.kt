@@ -7,6 +7,7 @@ import com.sk.devutils.util.http.HttpClientCore
 import com.sk.devutils.util.http.HttpCoreException
 import com.sk.devutils.util.http.HttpModelJson
 import com.sk.devutils.util.http.HttpSafetyHook
+import com.sk.devutils.util.http.ResponseEvaluator
 import com.sk.devutils.util.http.HttpWarning
 import java.net.URI
 import java.net.URLEncoder
@@ -25,7 +26,13 @@ class OAuthFlowRunner(
     private val sleeper: (Duration, CancellationToken) -> Unit = ::sleepUnlessCancelled
 ) {
     fun discover(issuer: String): OAuthEndpoints {
-        val uri = URI.create(issuer.trim().trimEnd('/') + DISCOVERY_PATH)
+        val input = issuer.trim()
+        val supplied = URI.create(input)
+        val uri = if (supplied.path?.trimEnd('/')?.endsWith(DISCOVERY_PATH) == true) {
+            supplied
+        } else {
+            URI.create(input.trimEnd('/') + DISCOVERY_PATH)
+        }
         val response = try {
             core.fetch(CoreRequest(uri, "GET", mapOf("Accept" to "application/json")), hook)
         } catch (e: HttpCoreException) {
@@ -34,7 +41,11 @@ class OAuthFlowRunner(
         if (response.response.status !in HTTP_OK_RANGE) {
             throw OAuthException(response.response.status, "discovery_failed")
         }
-        val node = readJson(response.body) ?: throw OAuthException(response.response.status, "discovery_invalid")
+        return discoveryDocument(String(response.body, Charsets.UTF_8), response.response.status)
+    }
+
+    fun discoveryDocument(json: String, status: Int? = null): OAuthEndpoints {
+        val node = readJson(json.toByteArray(Charsets.UTF_8)) ?: throw OAuthException(status, "discovery_invalid")
         return OAuthEndpoints(
             authorizationUrl = node.text("authorization_endpoint"),
             tokenUrl = node.text("token_endpoint"),
@@ -62,17 +73,36 @@ class OAuthFlowRunner(
         return if (renewed.refreshToken == null) renewed.copy(refreshToken = refreshToken) else renewed
     }
 
+    fun tokenExchange(config: OAuthClientConfig, exchange: OAuthTokenExchange): OAuthTokenSet {
+        if (exchange.subjectToken.isBlank() || exchange.subjectTokenType.isBlank()) {
+            throw OAuthException(null, "missing_subject_token")
+        }
+        if (exchange.actorToken.isNullOrBlank() != exchange.actorTokenType.isNullOrBlank()) {
+            throw OAuthException(null, "invalid_actor_token")
+        }
+        val form = linkedMapOf(
+            "grant_type" to TOKEN_EXCHANGE_GRANT_TYPE,
+            "subject_token" to exchange.subjectToken,
+            "subject_token_type" to exchange.subjectTokenType
+        ).withScope(config)
+        exchange.actorToken?.takeIf { it.isNotBlank() }?.let { form["actor_token"] = it }
+        exchange.actorTokenType?.takeIf { it.isNotBlank() }?.let { form["actor_token_type"] = it }
+        exchange.requestedTokenType?.takeIf { it.isNotBlank() }?.let { form["requested_token_type"] = it }
+        return requestToken(config, form)
+    }
+
     fun authorizationCode(
         config: OAuthClientConfig,
         launcher: (authorizationUrl: String, redirectUri: String) -> Unit,
-        timeout: Duration = LoopbackListener.DEFAULT_TIMEOUT
+        timeout: Duration = LoopbackListener.DEFAULT_TIMEOUT,
+        listener: LoopbackListener? = null
     ): OAuthAuthorizationResult {
         val authorizationUrl = config.authorizationUrl ?: throw OAuthException(null, "missing_authorization_url")
         confirmSecure(URI.create(authorizationUrl))
         val verifier = PkceGenerator.verifier(random)
         val state = PkceGenerator.randomValue(random)
         val nonce = if (config.scope.split(' ').contains("openid")) PkceGenerator.randomValue(random) else null
-        val callback = LoopbackListener(config.redirectPort).use { listener ->
+        val callback = (listener ?: LoopbackListener(config.redirectPort)).use { listener ->
             val params = linkedMapOf(
                 "response_type" to "code",
                 "client_id" to config.clientId,
@@ -85,6 +115,8 @@ class OAuthFlowRunner(
             config.audience?.let { params["audience"] = it }
             config.resource?.let { params["resource"] = it }
             nonce?.let { params["nonce"] = it }
+            val reserved = config.authorizationParams.keys.intersect(PROTECTED_AUTHORIZATION_PARAMS)
+            if (reserved.isNotEmpty()) throw OAuthException(null, "reserved_authorization_parameter", reserved.joinToString(", "))
             params.putAll(config.authorizationParams)
             launcher(withQuery(authorizationUrl, params), listener.redirectUri)
             listener.await(timeout) to listener.redirectUri
@@ -203,7 +235,7 @@ class OAuthFlowRunner(
 
     private fun pollDeviceOnce(config: OAuthClientConfig, authorization: DeviceAuthorization): DevicePoll {
         val form = linkedMapOf("grant_type" to DEVICE_GRANT_TYPE, "device_code" to authorization.deviceCode)
-        val response = post(config, config.tokenUrl, form.withTokenExtras(config))
+        val response = post(config, config.tokenUrl, form.withTokenExtras(config), tokenRequest = true)
         if (response.status in HTTP_OK_RANGE) return DevicePoll.Granted(parseTokens(config, response))
         val error = failure(response.status, response.body)
         return when (error.error) {
@@ -219,7 +251,7 @@ class OAuthFlowRunner(
         OAuthException(httpStatus, error, errorDescription ?: fallback)
 
     private fun requestToken(config: OAuthClientConfig, form: LinkedHashMap<String, String>): OAuthTokenSet {
-        val response = post(config, config.tokenUrl, form.withTokenExtras(config))
+        val response = post(config, config.tokenUrl, form.withTokenExtras(config), tokenRequest = true)
         if (response.status !in HTTP_OK_RANGE) throw failure(response.status, response.body)
         return parseTokens(config, response)
     }
@@ -235,16 +267,28 @@ class OAuthFlowRunner(
             idToken = node.text("id_token"),
             scope = node.text("scope") ?: config.scope,
             obtainedAt = now,
-            expiresAt = node.get("expires_in")?.takeIf { it.canConvertToLong() }?.asLong()?.let { now.plusSeconds(it) }
+            expiresAt = node.get("expires_in")?.takeIf { it.canConvertToLong() }?.asLong()?.let { now.plusSeconds(it) },
+            rawResponse = response.body.toString(Charsets.UTF_8),
+            responseCookies = response.cookies
         )
     }
 
-    private class Reply(val status: Int, val body: ByteArray)
+    private class Reply(val status: Int, val body: ByteArray, val cookies: List<String>)
 
-    private fun post(config: OAuthClientConfig, url: String, form: LinkedHashMap<String, String>): Reply {
-        val uri = URI.create(url)
+    private fun post(config: OAuthClientConfig, url: String, form: LinkedHashMap<String, String>, tokenRequest: Boolean = false): Reply {
+        val query = if (tokenRequest) config.tokenQuery.filter { it.enabled }.map { it.name to it.value } else emptyList()
+        val uri = URI.create(withQuery(url, query))
         confirmSecure(uri)
         val headers = linkedMapOf("Content-Type" to "application/x-www-form-urlencoded", "Accept" to "application/json")
+        if (tokenRequest) {
+            config.tokenHeaders.forEach { (name, value) ->
+                if (name.equals("Authorization", true) || name.equals("Content-Type", true)) {
+                    throw OAuthException(null, "reserved_token_header", name)
+                }
+                headers.keys.firstOrNull { it.equals(name, true) }?.let(headers::remove)
+                headers[name] = value
+            }
+        }
         when (config.clientAuth) {
             OAuthClientAuth.CLIENT_SECRET_BASIC -> {
                 val credentials = "${formEncode(config.clientId)}:${formEncode(config.clientSecret.orEmpty())}"
@@ -260,7 +304,7 @@ class OAuthFlowRunner(
         val request = CoreRequest(uri, "POST", headers, HttpRequest.BodyPublishers.ofString(body), hasCredentials = true)
         return try {
             val response = core.fetch(request, hook)
-            Reply(response.response.status, response.body)
+            Reply(response.response.status, response.body, ResponseEvaluator.header(response.response.headers, "Set-Cookie"))
         } catch (e: HttpCoreException) {
             throw OAuthException(null, "request_failed", e.message, e)
         }
@@ -301,9 +345,20 @@ class OAuthFlowRunner(
         return this
     }
 
-    private fun withQuery(url: String, params: Map<String, String>): String {
-        val query = params.entries.joinToString("&") { "${formEncode(it.key)}=${formEncode(it.value)}" }
-        return url + (if (url.contains('?')) "&" else "?") + query
+    private fun withQuery(url: String, params: Map<String, String>): String =
+        withQuery(url, params.entries.map { it.key to it.value })
+
+    private fun withQuery(url: String, params: List<Pair<String, String>>): String {
+        if (params.isEmpty()) return url
+        val beforeFragment = url.substringBefore('#')
+        val fragment = if ('#' in url) "#" + url.substringAfter('#') else ""
+        val separator = when {
+            '?' !in beforeFragment -> "?"
+            beforeFragment.endsWith('?') || beforeFragment.endsWith('&') -> ""
+            else -> "&"
+        }
+        val query = params.joinToString("&") { "${formEncode(it.first)}=${formEncode(it.second)}" }
+        return beforeFragment + separator + query + fragment
     }
 
     private fun formEncode(value: String): String = URLEncoder.encode(value, Charsets.UTF_8)
@@ -311,6 +366,10 @@ class OAuthFlowRunner(
     private companion object {
         const val DISCOVERY_PATH = "/.well-known/openid-configuration"
         const val DEVICE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:device_code"
+        const val TOKEN_EXCHANGE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:token-exchange"
+        val PROTECTED_AUTHORIZATION_PARAMS = setOf(
+            "response_type", "client_id", "redirect_uri", "state", "code_challenge", "code_challenge_method", "nonce"
+        )
         const val DEFAULT_DEVICE_INTERVAL_SECONDS = 5L
         const val DEFAULT_DEVICE_EXPIRY_SECONDS = 600L
         const val SLOW_DOWN_STEP_SECONDS = 5L

@@ -2,6 +2,7 @@ package com.sk.devutils.util.convert
 
 import com.sk.cryptoutils.crypto.spi.CancellationToken
 import com.sk.cryptoutils.crypto.spi.ProgressSink
+import com.sk.devutils.util.CatalogConsolidation
 import com.sk.devutils.util.spi.OutputKind
 import com.sk.devutils.util.spi.PreviewModel
 import com.sk.devutils.util.spi.UtilityRequest
@@ -38,6 +39,18 @@ class QrToolsTest {
             assertEquals(256, image.width)
             assertContentEquals(input, reader.run(request(generated.output)).output)
         }
+    }
+
+    @Test
+    fun `combined tool reads generated images and migrates legacy reader options`() {
+        val input = "Hello, 世界 🌍".toByteArray(Charsets.UTF_8)
+        val generated = generator.run(request(input))
+        val migrated = CatalogConsolidation.migrateOptions("qr-reader", emptyMap())
+        assertEquals(mapOf("action" to "read"), migrated)
+        val decoded = generator.run(request(generated.output, migrated))
+        assertEquals(OutputKind.TEXT, decoded.outputKind)
+        assertContentEquals(input, decoded.output)
+        assertTrue(generator.validate(request(byteArrayOf(1), mapOf("action" to "invalid"))).isNotEmpty())
     }
 
     @Test
