@@ -18,6 +18,13 @@ class DiffEngineTest {
     }
 
     @Test
+    fun identicalInputMatchesEquivalentLineEndingsWithNormalization() {
+        val options = DiffOptions(ignoreCase = true, ignoreWhitespace = true, granularity = DiffGranularity.CHARACTER)
+        val text = " Alpha \r\n\r\nbeta\r\n"
+        assertEquals(DiffEngine.compare(text, " Alpha \n\nbeta\n", options), DiffEngine.compare(text, text, options))
+    }
+
+    @Test
     fun lineDeltasAreClassifiedAndCounted() {
         val report = DiffEngine.compare("keep\nold\nkeep2\ngone\nend", "keep\nnew\nkeep2\nend\nextra")
         assertEquals(
@@ -139,5 +146,6 @@ class DiffEngineTest {
             override val cancelled: Boolean = true
         }
         assertFailsWith<DiffCancelledException> { DiffEngine.compare("a", "b", DiffOptions(), cancelled) }
+        assertFailsWith<DiffCancelledException> { DiffEngine.compare("", "", DiffOptions(), cancelled) }
     }
 }

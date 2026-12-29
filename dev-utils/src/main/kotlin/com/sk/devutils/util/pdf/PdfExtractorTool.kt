@@ -45,15 +45,20 @@ class PdfExtractorTool(private val limits: PdfDocumentLimits = PdfDocumentLimits
     override fun supportsStreaming(): Boolean = false
 
     override fun validate(request: UtilityRequest): List<UtilityFinding> {
-        val action = request.options[ACTION] ?: ACTION_INFO
-        if (action !in ACTIONS) {
-            return listOf(UtilityFinding(ACTION, "Unknown action '$action'", ACTIONS, null))
-        }
-        if (request.input.isEmpty()) return listOf(UtilityFinding(null, "No PDF input given", emptyList(), null))
+        requestFinding(request)?.let { return listOf(it) }
         return when (val opened = PdfPasswordOption.open(request.input, PdfPasswordOption.passwordFrom(request), limits)) {
             is PdfOpenResult.Rejected -> listOf(opened.finding)
             is PdfOpenResult.Opened -> opened.document.use { pagesFinding(it, request) }
         }
+    }
+
+    private fun requestFinding(request: UtilityRequest): UtilityFinding? {
+        val action = request.options[ACTION] ?: ACTION_INFO
+        if (action !in ACTIONS) {
+            return UtilityFinding(ACTION, "Unknown action '$action'", ACTIONS, null)
+        }
+        if (request.input.isEmpty()) return UtilityFinding(null, "No PDF input given", emptyList(), null)
+        return null
     }
 
     private fun pagesFinding(document: PDDocument, request: UtilityRequest): List<UtilityFinding> {
@@ -62,11 +67,15 @@ class PdfExtractorTool(private val limits: PdfDocumentLimits = PdfDocumentLimits
     }
 
     override fun run(request: UtilityRequest): UtilityResult {
-        val findings = validate(request)
-        require(findings.isEmpty()) { findings.joinToString("; ") { it.reason } }
-        val opened = PdfPasswordOption.open(request.input, PdfPasswordOption.passwordFrom(request), limits)
-        val document = (opened as PdfOpenResult.Opened).document
-        return document.use { execute(it, request) }
+        requestFinding(request)?.let { throw IllegalArgumentException(it.reason) }
+        return when (val opened = PdfPasswordOption.open(request.input, PdfPasswordOption.passwordFrom(request), limits)) {
+            is PdfOpenResult.Rejected -> throw IllegalArgumentException(opened.finding.reason)
+            is PdfOpenResult.Opened -> opened.document.use { document ->
+                val findings = pagesFinding(document, request)
+                require(findings.isEmpty()) { findings.joinToString("; ") { it.reason } }
+                execute(document, request)
+            }
+        }
     }
 
     private fun execute(document: PDDocument, request: UtilityRequest): UtilityResult {

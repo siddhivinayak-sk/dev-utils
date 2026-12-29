@@ -91,6 +91,20 @@ tasks.jacocoTestReport {
         html.required.set(true)
     }
 }
+tasks.register<Test>("performanceBaseline") {
+    group = LifecycleBasePlugin.VERIFICATION_GROUP
+    description = "Measures synthetic catalog, session, notes, diff, PDF, duplicate-file, and example workloads."
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform()
+    filter { includeTestsMatching("com.sk.devutils.performance.PerformanceBaselineTest") }
+    extensions.configure<JacocoTaskExtension> { isEnabled = false }
+    systemProperty("devutils.performanceBaseline", "true")
+    systemProperty("java.awt.headless", "true")
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    testLogging.showStandardStreams = true
+    outputs.upToDateWhen { false }
+}
 tasks.jar {
     archiveClassifier.set("plain")
     manifest {

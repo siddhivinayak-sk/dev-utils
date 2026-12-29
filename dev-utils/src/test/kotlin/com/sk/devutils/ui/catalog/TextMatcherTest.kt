@@ -94,6 +94,16 @@ class TextMatcherTest {
     }
 
     @Test
+    fun `ranking preserves phrase matching and whitespace semantics`() {
+        val utilities = listOf(
+            CatalogFakeUtility("reverse", "Compare Text", UtilityCategory.INSPECTION),
+            CatalogFakeUtility("phrase", "Text Compare", UtilityCategory.INSPECTION)
+        )
+        assertEquals(listOf("phrase", "reverse"), TextMatcher.rank(utilities, " Text Compare ").map { it.descriptor.id })
+        assertEquals(listOf("reverse", "phrase"), TextMatcher.rank(utilities, " Text  Compare ").map { it.descriptor.id })
+    }
+
+    @Test
     fun `name scores and summary scores follow the same tiers`() {
         assertTrue(TextMatcher.nameScore("Open Settings", "open")!! > TextMatcher.nameScore("Reopen", "open")!!)
         assertTrue(TextMatcher.nameScore("Open", "open")!! > TextMatcher.summaryScore("Open", "open")!!)

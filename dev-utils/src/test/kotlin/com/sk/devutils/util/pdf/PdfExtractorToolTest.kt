@@ -25,6 +25,7 @@ import java.io.ByteArrayOutputStream
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -137,6 +138,28 @@ class PdfExtractorToolTest {
         assertEquals(PdfExtractorTool.PAGES, tool.validate(request(pdf, PdfExtractorTool.PAGES to "x-y")).single().optionKey)
         val limited = PdfExtractorTool(PdfDocumentLimits(maxPages = 1)).validate(request(pdf))
         assertContains(limited.single().reason, "1 pages")
+    }
+
+    @Test
+    fun runRejectsInvalidRequestsWithValidationReasons() {
+        val pdf = sample()
+        val protectedPdf = sample("secret")
+        val requests = listOf(
+            request(byteArrayOf(), PdfExtractorTool.ACTION to "unknown"),
+            request(byteArrayOf()),
+            request("not a pdf".toByteArray()),
+            request(pdf, PdfExtractorTool.PAGES to "5"),
+            request(protectedPdf),
+            request(protectedPdf, PdfPasswordOption.KEY to "wrong")
+        )
+        for (request in requests) {
+            val expected = tool.validate(request).single().reason
+            assertEquals(expected, assertFailsWith<IllegalArgumentException> { tool.run(request) }.message)
+        }
+        val limited = PdfExtractorTool(PdfDocumentLimits(maxPages = 1))
+        val request = request(pdf)
+        val expected = limited.validate(request).single().reason
+        assertEquals(expected, assertFailsWith<IllegalArgumentException> { limited.run(request) }.message)
     }
 
     @Test

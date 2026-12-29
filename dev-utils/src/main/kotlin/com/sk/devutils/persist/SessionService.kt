@@ -245,30 +245,47 @@ class SessionService(
                 CLEAR_STATEMENTS.forEach { statement.execute(it) }
             }
             insertHeader(state)
-            state.tabs.forEachIndexed { ordinal, tab -> insertTab(ordinal, tab) }
+            if (state.tabs.isNotEmpty()) {
+                connection.prepareStatement(INSERT_TAB).use { statement ->
+                    state.tabs.forEachIndexed { ordinal, tab -> insertTab(statement, ordinal, tab) }
+                }
+            }
             insertStrings(INSERT_FAVORITE, state.favorites)
-            state.recentFiles.forEachIndexed { ordinal, file -> insertRecentFile(ordinal, file) }
+            if (state.recentFiles.isNotEmpty()) {
+                connection.prepareStatement(INSERT_RECENT_FILE).use { statement ->
+                    state.recentFiles.forEachIndexed { ordinal, file -> insertRecentFile(statement, ordinal, file) }
+                }
+            }
             insertStrings(INSERT_DISMISSED, state.dismissedSecurityNotices)
-            state.recipes.forEachIndexed { ordinal, recipe -> insertRecipe(ordinal, recipe) }
+            if (state.recipes.isNotEmpty()) {
+                connection.prepareStatement(INSERT_RECIPE).use { recipeStatement ->
+                    connection.prepareStatement(INSERT_RECIPE_STEP).use { stepStatement ->
+                        state.recipes.forEachIndexed { ordinal, recipe ->
+                            insertRecipe(recipeStatement, stepStatement, ordinal, recipe)
+                        }
+                    }
+                }
+            }
             insertStrings(INSERT_RECENT_UTILITY, state.recentUtilities)
         }
     }
 
-    private fun insertRecipe(ordinal: Int, recipe: Recipe) {
-        connection.prepareStatement(INSERT_RECIPE).use { statement ->
-            statement.setInt(1, ordinal)
-            statement.setString(2, recipe.id)
-            statement.setString(3, recipe.name)
-            statement.executeUpdate()
-        }
-        connection.prepareStatement(INSERT_RECIPE_STEP).use { statement ->
-            recipe.steps.forEachIndexed { stepOrdinal, step ->
-                statement.setInt(1, ordinal)
-                statement.setInt(2, stepOrdinal)
-                statement.setString(3, step.utilityId)
-                statement.setString(4, codec.encodeStringMap(step.options))
-                statement.executeUpdate()
-            }
+    private fun insertRecipe(
+        recipeStatement: PreparedStatement,
+        stepStatement: PreparedStatement,
+        ordinal: Int,
+        recipe: Recipe
+    ) {
+        recipeStatement.setInt(1, ordinal)
+        recipeStatement.setString(2, recipe.id)
+        recipeStatement.setString(3, recipe.name)
+        recipeStatement.executeUpdate()
+        recipe.steps.forEachIndexed { stepOrdinal, step ->
+            stepStatement.setInt(1, ordinal)
+            stepStatement.setInt(2, stepOrdinal)
+            stepStatement.setString(3, step.utilityId)
+            stepStatement.setString(4, codec.encodeStringMap(step.options))
+            stepStatement.executeUpdate()
         }
     }
 
@@ -287,32 +304,28 @@ class SessionService(
         }
     }
 
-    private fun insertTab(ordinal: Int, tab: PersistedTab) {
-        connection.prepareStatement(INSERT_TAB).use { statement ->
-            statement.setInt(1, ordinal)
-            statement.setString(2, tab.utilityId)
-            statement.setString(3, tab.title)
-            statement.setString(4, codec.encodeStringMap(tab.options))
-            statement.setString(5, codec.contentKind(tab.inputContent))
-            bindNullableString(statement, 6, codec.contentText(tab.inputContent))
-            bindNullableLong(statement, 7, codec.originalBytes(tab.inputContent))
-            statement.setString(8, tab.charset)
-            statement.setString(9, tab.lineEnding.name)
-            bindNullableString(statement, 10, tab.presetId?.toString())
-            bindNullableString(statement, 11, tab.secondaryText)
-            if (tab.autoRun == null) statement.setNull(12, Types.BOOLEAN) else statement.setBoolean(12, tab.autoRun)
-            statement.executeUpdate()
-        }
+    private fun insertTab(statement: PreparedStatement, ordinal: Int, tab: PersistedTab) {
+        statement.setInt(1, ordinal)
+        statement.setString(2, tab.utilityId)
+        statement.setString(3, tab.title)
+        statement.setString(4, codec.encodeStringMap(tab.options))
+        statement.setString(5, codec.contentKind(tab.inputContent))
+        bindNullableString(statement, 6, codec.contentText(tab.inputContent))
+        bindNullableLong(statement, 7, codec.originalBytes(tab.inputContent))
+        statement.setString(8, tab.charset)
+        statement.setString(9, tab.lineEnding.name)
+        bindNullableString(statement, 10, tab.presetId?.toString())
+        bindNullableString(statement, 11, tab.secondaryText)
+        if (tab.autoRun == null) statement.setNull(12, Types.BOOLEAN) else statement.setBoolean(12, tab.autoRun)
+        statement.executeUpdate()
     }
 
-    private fun insertRecentFile(ordinal: Int, file: RecentFile) {
-        connection.prepareStatement(INSERT_RECENT_FILE).use { statement ->
-            statement.setInt(1, ordinal)
-            statement.setString(2, file.path)
-            statement.setString(3, file.charset)
-            statement.setString(4, codec.encodeInstant(file.lastUsedAt))
-            statement.executeUpdate()
-        }
+    private fun insertRecentFile(statement: PreparedStatement, ordinal: Int, file: RecentFile) {
+        statement.setInt(1, ordinal)
+        statement.setString(2, file.path)
+        statement.setString(3, file.charset)
+        statement.setString(4, codec.encodeInstant(file.lastUsedAt))
+        statement.executeUpdate()
     }
 
     private fun insertStrings(insert: String, values: List<String>) {

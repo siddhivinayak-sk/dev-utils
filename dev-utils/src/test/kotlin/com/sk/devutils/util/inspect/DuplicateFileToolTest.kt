@@ -114,6 +114,23 @@ class DuplicateFileToolTest {
     }
 
     @Test
+    fun detectsDuplicatesAcrossBufferBoundaries() {
+        val sizes = listOf(1, 65_535, 65_536, 65_537)
+        sizes.forEach { size ->
+            val bytes = ByteArray(size) { (it % 127).toByte() }
+            Files.write(root.resolve("$size-a"), bytes)
+            Files.write(root.resolve("$size-b"), bytes)
+            bytes[bytes.lastIndex] = (bytes.last() + 1).toByte()
+            Files.write(root.resolve("$size-c"), bytes)
+        }
+        val report = mapper.readTree(DuplicateFileTool().run(request(root.toString())).output)
+        assertEquals(12, report.get("files").asInt())
+        assertEquals(sizes, report.get("duplicateGroups").toList().map { it.get("size").asInt() }.sorted())
+        assertEquals(sizes.sum() * 5, report.get("bytesRead").asInt())
+        assertTrue(report.get("duplicateGroups").all { it.get("paths").size() == 2 })
+    }
+
+    @Test
     fun boundsNonTraversedDirectoriesEvenWhenNoFilesAreFound() {
         Files.createDirectory(root.resolve("one"))
         Files.createDirectory(root.resolve("two"))

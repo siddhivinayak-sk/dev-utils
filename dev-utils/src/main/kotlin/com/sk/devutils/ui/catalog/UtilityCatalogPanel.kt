@@ -173,9 +173,9 @@ class UtilityCatalogPanel(
             rebuilding = false
         }
         restoreSelection(previous)
-        val matches = filterModel.matchCount(searchField.text)
+        val hasMatches = groups.any { !it.isFavorites && it.utilities.isNotEmpty() }
         emptyLabel.text = Messages.text("catalog.empty", searchField.text.trim())
-        emptyLabel.isVisible = filtering && matches == 0
+        emptyLabel.isVisible = filtering && !hasMatches
         revalidate()
         repaint()
     }

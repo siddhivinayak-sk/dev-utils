@@ -61,6 +61,20 @@ class NotesRepositoryTest {
     }
 
     @Test
+    fun noteLookupAndDuplicationKeepOnlyTheSelectedNotesTags() {
+        val (repository, _) = open()
+        repository.use {
+            val store = it.store()
+            val selected = store.save(store.create("selected").copy(tags = setOf("alpha", "beta")))
+            store.save(store.create("other").copy(tags = setOf("other")))
+            val untagged = store.create("untagged")
+            assertEquals(setOf("alpha", "beta"), nn(store.get(selected.id)).tags)
+            assertEquals(setOf("alpha", "beta"), nn(store.duplicate(selected.id)).tags)
+            assertTrue(nn(store.get(untagged.id)).tags.isEmpty())
+        }
+    }
+
+    @Test
     fun trashRestoreAndPurgeFollowTheNoteLifecycle() {
         val (repository, _) = open()
         repository.use {
@@ -84,12 +98,15 @@ class NotesRepositoryTest {
         val (repository, _) = open()
         repository.use {
             val store = it.store()
-            val body = store.save(store.create("plain").copy(body = "needle in text"))
+            val body = store.save(store.create("plain").copy(body = "needle in text", tags = setOf("body-tag")))
             val title = store.save(store.create("Needle title"))
             val tag = store.save(store.create("tagged").copy(tags = setOf("needles")))
             val secret = store.save(store.create("hidden").copy(body = "needle secret", protected = true))
-            val hits = store.search("NEEDLE").map { n -> n.id }.toSet()
-            assertEquals(setOf(body.id, title.id, tag.id), hits)
+            val hits = store.search("NEEDLE").associateBy { n -> n.id }
+            assertEquals(setOf(body.id, title.id, tag.id), hits.keys)
+            assertEquals(setOf("body-tag"), nn(hits[body.id]).tags)
+            assertEquals(setOf("needles"), nn(hits[tag.id]).tags)
+            assertEquals(setOf("body-tag"), store.search("needle in text").single().tags)
             assertFalse(secret.id in hits)
             assertTrue(store.search("100%").isEmpty())
         }

@@ -60,7 +60,7 @@ class NotesStore(
     fun get(id: UUID): Note? =
         read {
             select(SELECT_BY_ID, { setString(1, id.toString()) }, ::readRow).firstOrNull()?.let { row ->
-                withBody(row, loadTags()[row.id].orEmpty())
+                withBody(row, tagsFor(row.id))
             }
         }
 
@@ -141,7 +141,7 @@ class NotesStore(
         mutate {
             val source = select(SELECT_BY_ID, { setString(1, id.toString()) }, ::readRow).firstOrNull()
                 ?: return@mutate null
-            val revealed = withBody(source, loadTags()[source.id].orEmpty())
+            val revealed = withBody(source, tagsFor(source.id))
             if (revealed.protected && revealed.bodyWithheld) {
                 throw MasterPasswordLockedException("Master password protection is locked")
             }
@@ -231,6 +231,10 @@ class NotesStore(
     private fun summaries(sql: String, bind: PreparedStatement.() -> Unit): List<Note> {
         val rows = select(sql, bind, ::readRow)
         if (rows.isEmpty()) return emptyList()
+        if (rows.size == 1) {
+            val row = rows.single()
+            return listOf(row.toNote(null, row.protected, tagsFor(row.id)))
+        }
         val tags = loadTags()
         return rows.map { it.toNote(null, it.protected, tags[it.id].orEmpty()) }
     }
@@ -308,6 +312,12 @@ class NotesStore(
         }.forEach { (id, tag) -> result.getOrPut(id) { LinkedHashSet() }.add(tag) }
         return result
     }
+
+    private fun tagsFor(id: UUID): Set<String> =
+        select(
+            "SELECT tag FROM note_tag WHERE note_id = CAST(? AS UUID) ORDER BY tag",
+            { setString(1, id.toString()) }
+        ) { it.getString(1) }.toCollection(LinkedHashSet())
 
     private fun selectCreatedAt(id: UUID): Instant? =
         select("SELECT created_at FROM note WHERE id = CAST(? AS UUID)", { setString(1, id.toString()) }) {

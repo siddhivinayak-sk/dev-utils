@@ -22,16 +22,17 @@ object TextMatcher {
 
     const val EMPTY_QUERY_SCORE: Int = 0
 
-    fun tokens(query: String): List<String> =
-        NameMatcher.normalize(query).split(WHITESPACE).filter { it.isNotEmpty() }
+    fun tokens(query: String): List<String> = parsed(query).tokens
 
-    fun score(descriptor: UtilityDescriptor, query: String): Int? {
+    fun score(descriptor: UtilityDescriptor, query: String): Int? = score(descriptor, parsed(query))
+
+    private fun score(descriptor: UtilityDescriptor, query: ParsedQuery): Int? {
         val name = fold(descriptor.displayName)
         val keywords = descriptor.keywords.map(::fold)
         val summary = fold(descriptor.summary)
         val category = fold(CatalogFilterModel.categoryLabel(descriptor.category))
         val options = optionTerms(descriptor)
-        return scoreTokens(query) { token ->
+        return scoreTokens(query.tokens) { token ->
             maxOfNotNull(
                 kindOf(name, token)?.plus(NAME_TIER),
                 keywords.mapNotNull { kindOf(it, token) }.maxOrNull()?.plus(KEYWORD_TIER),
@@ -44,19 +45,21 @@ object TextMatcher {
 
     fun nameScore(name: String, query: String): Int? {
         val folded = fold(name)
-        return scoreTokens(query) { token -> kindOf(folded, token)?.plus(NAME_TIER) }
-            ?.let { total -> maxOf(total, phraseScore(folded, query) ?: total) }
+        val parsed = parsed(query)
+        return scoreTokens(parsed.tokens) { token -> kindOf(folded, token)?.plus(NAME_TIER) }
+            ?.let { total -> maxOf(total, phraseScore(folded, parsed) ?: total) }
     }
 
     fun summaryScore(text: String, query: String): Int? {
         val folded = fold(text)
-        return scoreTokens(query) { token -> kindOf(folded, token)?.plus(SUMMARY_TIER) }
+        return scoreTokens(tokens(query)) { token -> kindOf(folded, token)?.plus(SUMMARY_TIER) }
     }
 
     fun rank(utilities: List<Utility>, query: String): List<Utility> {
-        if (tokens(query).isEmpty()) return utilities
+        val parsed = parsed(query)
+        if (parsed.tokens.isEmpty()) return utilities
         return utilities
-            .mapNotNull { utility -> score(utility.descriptor, query)?.let { utility to it } }
+            .mapNotNull { utility -> score(utility.descriptor, parsed)?.let { utility to it } }
             .sortedWith(compareByDescending<Pair<Utility, Int>> { it.second }.thenBy { fold(it.first.descriptor.displayName) })
             .map { it.first }
     }
@@ -81,18 +84,23 @@ object TextMatcher {
         terms
     }
 
-    private fun scoreTokens(query: String, perToken: (String) -> Int?): Int? {
-        val tokens = tokens(query)
+    private data class ParsedQuery(val normalized: String, val tokens: List<String>)
+
+    private fun parsed(query: String): ParsedQuery {
+        val normalized = NameMatcher.normalize(query)
+        return ParsedQuery(normalized, normalized.split(WHITESPACE).filter { it.isNotEmpty() })
+    }
+
+    private fun scoreTokens(tokens: List<String>, perToken: (String) -> Int?): Int? {
         if (tokens.isEmpty()) return EMPTY_QUERY_SCORE
         var total = 0
         for (token in tokens) total += perToken(token) ?: return null
         return total
     }
 
-    private fun phraseScore(name: String, query: String): Int? {
-        val tokens = tokens(query)
-        if (tokens.size < 2) return null
-        return kindOf(name, NameMatcher.normalize(query))?.plus(NAME_TIER)?.times(tokens.size)
+    private fun phraseScore(name: String, query: ParsedQuery): Int? {
+        if (query.tokens.size < 2) return null
+        return kindOf(name, query.normalized)?.plus(NAME_TIER)?.times(query.tokens.size)
     }
 
     private fun kindOf(text: String, token: String): Int? {

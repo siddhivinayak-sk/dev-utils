@@ -10,6 +10,8 @@ import com.sk.devutils.ui.shell.UtilityTab
 import com.sk.devutils.ui.tab.OptionValidator
 import com.sk.devutils.ui.tab.UtilityTabSettings
 import com.sk.devutils.ui.tab.UtilityTabView
+import com.sk.devutils.util.examples.ExampleImages
+import com.sk.devutils.util.examples.ExamplePdfs
 import com.sk.devutils.util.spi.InputKind
 import com.sk.devutils.util.spi.Utility
 import com.sk.devutils.util.spi.UtilityReadiness
@@ -84,6 +86,18 @@ class UtilityExamplesTest {
                     }
                 }
             }
+        }
+    }
+
+    @Test
+    fun generatedBinaryExamplesDoNotShareMutableBytes() {
+        listOf(ExamplePdfs::sample, ExampleImages::png).forEach { example ->
+            val first = example()
+            val second = example()
+            val original = second.bytes[0]
+            first.bytes[0] = (original.toInt() xor 0xff).toByte()
+            assertEquals(original, second.bytes[0])
+            assertEquals(original, example().bytes[0])
         }
     }
 

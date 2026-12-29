@@ -19,6 +19,11 @@ object DiffEngine {
         options: DiffOptions = DiffOptions(),
         cancellation: CancellationToken = CancellationToken.NEVER
     ): DiffReport {
+        if (left == right) {
+            checkCancelled(cancellation)
+            val lines = splitLines(left)
+            return ReportBuilder(lines, lines, options, cancellation).finish()
+        }
         val leftLines = splitLines(left)
         val rightLines = splitLines(right)
         val leftKeys = leftLines.map { normalizeLine(it, options) }

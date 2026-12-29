@@ -4,8 +4,11 @@ import com.sk.devutils.persist.FavoritesStore
 import com.sk.devutils.persist.StoreTestDatabase.newLocation
 import com.sk.devutils.persist.StoreTestDatabase.withSession
 import com.sk.devutils.util.spi.UtilityCategory
+import javax.swing.JLabel
+import javax.swing.SwingUtilities
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class UtilityCatalogPanelTest {
@@ -45,6 +48,23 @@ class UtilityCatalogPanelTest {
                 listOf(CatalogGroupKey.Category(UtilityCategory.ENCODING) to listOf("base64")),
                 panel.groups().map { group -> group.key to group.utilities.map { it.descriptor.id } }
             )
+        }
+    }
+
+    @Test
+    fun `empty search notice tracks matching groups including favorites`() {
+        withSession(newLocation()) { service ->
+            SwingUtilities.invokeAndWait {
+                val panel = UtilityCatalogPanel(CatalogSamples.registry(), FavoritesStore(service)) {}
+                val emptyLabel = panel.components.filterIsInstance<JLabel>().single()
+                panel.setFavorite(CatalogSamples.json, true)
+                panel.filterText = "json"
+                assertFalse(emptyLabel.isVisible)
+                panel.filterText = "no matching utility"
+                assertTrue(emptyLabel.isVisible)
+                panel.filterText = ""
+                assertFalse(emptyLabel.isVisible)
+            }
         }
     }
 }

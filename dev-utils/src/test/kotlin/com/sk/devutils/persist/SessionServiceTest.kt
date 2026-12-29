@@ -5,6 +5,7 @@ import com.sk.cryptoutils.persist.store.DatabaseLocation
 import com.sk.cryptoutils.persist.store.StorageDirectory
 import java.sql.Connection
 import java.time.Instant
+import java.util.UUID
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -182,8 +183,13 @@ class SessionServiceTest {
             windowMaximized = true,
             appearance = PersistedAppearance(linkedMapOf("theme" to "intellij:one-dark", "uiFontSize" to "13")),
             tabs = listOf(
-                tab("base64", "Base64 \"quoted\"", TabContent.Stored("line1\r\nline2\n日本語 \uD83D\uDE00")),
-                tab("json-formatter", "JSON", TabContent.Stored(""), mapOf("indent" to "2", "sortKeys" to "true")),
+                tab("base64", "Base64 \"quoted\"", TabContent.Stored("line1\r\nline2\n日本語 \uD83D\uDE00")).copy(
+                    presetId = UUID.fromString("12345678-1234-1234-1234-123456789abc"),
+                    secondaryText = "secondary",
+                    autoRun = true
+                ),
+                tab("json-formatter", "JSON", TabContent.Stored(""), mapOf("indent" to "2", "sortKeys" to "true"))
+                    .copy(autoRun = false),
                 tab("gzip", "Gzip", TabContent.Truncated(5_000_000), lineEnding = LineEnding.CR)
             ),
             activeTabIndex = 2,
@@ -202,7 +208,8 @@ class SessionServiceTest {
                         PipelineStep("json-formatter", linkedMapOf("indent" to "4", "sortKeys" to "false"))
                     )
                 ),
-                Recipe("r-2", "Empty", emptyList())
+                Recipe("r-2", "Empty", emptyList()),
+                Recipe("r-3", "Single step", listOf(PipelineStep("gzip", emptyMap())))
             )
         )
         return listOf(empty, closedAll, multiTab)

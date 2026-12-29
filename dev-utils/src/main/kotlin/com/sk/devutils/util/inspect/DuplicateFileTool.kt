@@ -171,7 +171,7 @@ class DuplicateFileTool internal constructor(
         checkSnapshot(file)
         val digest = MessageDigest.getInstance("SHA-256")
         Files.newInputStream(file.path, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS).use { input ->
-            val buffer = ByteArray(BUFFER_SIZE)
+            val buffer = ByteArray(minOf(BUFFER_SIZE.toLong(), file.size).toInt())
             var remaining = file.size
             while (remaining > 0) {
                 checkCancelled(cancellation)
@@ -203,8 +203,8 @@ class DuplicateFileTool internal constructor(
     private fun streamsEqual(
         left: InputStream, right: InputStream, a: Snapshot, b: Snapshot, budget: Budget, cancellation: CancellationToken
     ): Boolean {
-        val first = ByteArray(BUFFER_SIZE)
-        val second = ByteArray(BUFFER_SIZE)
+        val first = ByteArray(minOf(BUFFER_SIZE.toLong(), a.size).toInt())
+        val second = ByteArray(first.size)
         var remaining = a.size
         while (remaining > 0) {
             checkCancelled(cancellation)

@@ -403,6 +403,10 @@ The default DuckDB JAR has no macOS x64 library. When Gradle runs on an Intel Ma
 
 `./gradlew :dev-utils:shadedJarLaunchTest` starts the shaded JAR with `--version` and `--smoke-test` in a child JVM as an automated check.
 
+### Performance baseline
+
+Run `./gradlew :dev-utils:performanceBaseline` to measure synthetic catalog filtering, session persistence, note lookup and search, text comparison, PDF extraction, duplicate-file scanning, and copying generated examples. PDF measurements include runs with and without an extra validation pass. The database workloads use in-memory and temporary disk-backed databases. The task reports warm-run p50 and p95 timings without enforcing thresholds. For duplicate-file scanning, it also reports current-thread allocated bytes when supported by the JVM; this is not peak memory usage. Compare repeated runs on the same machine; it does not measure application startup or real-display rendering.
+
 ## Build the packages locally
 
 `jpackage` cannot cross-compile, so each machine builds only the packages of its own operating system and CPU architecture (the host platform). The build fails with the list of supported platforms on any other host, for example Windows on Arm. All outputs go to `dev-utils/build/dist`.

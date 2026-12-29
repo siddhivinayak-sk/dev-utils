@@ -17,8 +17,9 @@ internal object ExamplePdfs {
         "Dev Utils sample page 1. Contact ada@example.com for details.",
         "Dev Utils sample page 2."
     )
+    private val sampleBytes by lazy { build(lines) }
 
-    fun sample(): ExampleBinary = ExampleBinary("sample.pdf", build(lines))
+    fun sample(): ExampleBinary = ExampleBinary("sample.pdf", sampleBytes.copyOf())
 
     fun blank(): ExampleBinary = ExampleBinary("blank.pdf", blankBytes())
 

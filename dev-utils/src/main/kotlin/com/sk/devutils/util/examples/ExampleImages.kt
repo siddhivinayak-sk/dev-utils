@@ -9,8 +9,9 @@ internal object ExampleImages {
 
     private const val WIDTH = 96
     private const val HEIGHT = 64
+    private val pngBytes by lazy { encode("png") }
 
-    fun png(): ExampleBinary = ExampleBinary("sample.png", encode("png"))
+    fun png(): ExampleBinary = ExampleBinary("sample.png", pngBytes.copyOf())
 
     fun jpeg(): ExampleBinary = ExampleBinary("sample.jpg", encode("jpg"))
 
