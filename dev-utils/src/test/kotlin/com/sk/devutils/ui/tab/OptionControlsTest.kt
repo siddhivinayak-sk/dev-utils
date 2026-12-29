@@ -170,10 +170,11 @@ class OptionControlsTest {
         assertEquals("PEM private key, 1.7 KB", field.summaryLabel.text)
         assertEquals("Private key: PEM private key, 1.7 KB", field.summaryLabel.accessibleContext.accessibleName)
         assertTrue(field.clearButton.isEnabled)
-        assertEquals("Edit...", field.editButton.text)
-        assertEquals("Load from File...", field.loadButton.text)
-        assertEquals("Paste", field.pasteButton.text)
-        assertEquals("Clear", field.clearButton.text)
+        listOf(field.editButton, field.loadButton, field.pasteButton, field.clearButton).forEach {
+            assertEquals("", it.text)
+            assertNotNull(it.icon)
+            assertFalse(it.toolTipText.isNullOrBlank())
+        }
         assertEquals("Edit Private key", field.editButton.accessibleContext.accessibleName)
         pem.lines().filter { it.length > 16 && !it.startsWith("-----") }.forEach { assertNoSecretShown(form, it) }
         val hexKey = "a1".repeat(32)

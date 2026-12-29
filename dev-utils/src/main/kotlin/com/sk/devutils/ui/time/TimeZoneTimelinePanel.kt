@@ -1,6 +1,8 @@
 package com.sk.devutils.ui.time
 
 import com.sk.devutils.i18n.Messages
+import com.sk.devutils.ui.shell.ActionButtons
+import com.sk.devutils.ui.shell.ActionIcons
 import com.sk.devutils.util.spi.PreviewModel
 import java.awt.BorderLayout
 import java.awt.FlowLayout
@@ -27,6 +29,7 @@ internal class TimeZoneTimelinePanel(private val model: PreviewModel.TimeZoneTim
     private var updating = false
 
     init {
+        ActionButtons.configure(reset, ActionIcons.RESET)
         val rows = JPanel().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS) }
         model.zones.forEach { zone ->
             val slider = JSlider(0, MINUTES_PER_DAY - 1).apply {

@@ -304,13 +304,15 @@ class HttpOAuthPanel(
             "http.oauth.copyToken", "http.oauth.deviceCopy", "http.oauth.copyConsole" -> ActionIcons.COPY
             "http.oauth.clear", "http.oauth.clearConsole" -> ActionIcons.CLEAR
             "http.oauth.stop", "http.cancel" -> ActionIcons.CANCEL
-            "http.oauth.restart", "http.oauth.refresh" -> ActionIcons.PRESET_REVERT
-            "http.oauth.console" -> ActionIcons.INFO_NAME
+            "http.oauth.restart", "http.oauth.refresh" -> ActionIcons.REFRESH
+            "http.oauth.console" -> ActionIcons.CONSOLE
             "http.oauth.revoke" -> ActionIcons.CLOSE_ALL
-            "http.oauth.introspect" -> ActionIcons.KEY
+            "http.oauth.introspect" -> ActionIcons.FIND
+            "http.oauth.showRedirect", "http.oauth.deviceOpen" -> ActionIcons.LINK
+            "http.oauth.discover" -> ActionIcons.FIND
             else -> null
         }
-        if (icon != null && key != "http.oauth.refresh") return HttpUi.iconButton(key, icon, action)
+        if (icon != null && key !in setOf("http.oauth.refresh", "http.oauth.discover")) return HttpUi.iconButton(key, icon, action)
         val button = JButton(Messages.text(key)).apply {
             name = key
             accessibleContext.accessibleName = text

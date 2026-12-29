@@ -2,6 +2,9 @@ package com.sk.devutils.ui.http
 
 import com.sk.devutils.i18n.Messages
 import com.sk.devutils.ui.shell.DialogSupport
+import com.sk.devutils.ui.shell.ActionButtons
+import com.sk.devutils.ui.shell.ActionIcons
+import com.sk.devutils.ui.tab.WrapLayout
 import com.sk.devutils.util.http.ExchangeFilter
 import com.sk.devutils.util.http.HarFormatException
 import com.sk.devutils.util.http.HttpClientSession
@@ -49,22 +52,22 @@ class HttpTrafficPanel(
     init {
         table.selectionModel.selectionMode = ListSelectionModel.MULTIPLE_INTERVAL_SELECTION
         table.accessibleContext.accessibleName = Messages.text("http.traffic.table")
-        val filters = JPanel(FlowLayout(FlowLayout.LEFT))
+        val filters = JPanel(WrapLayout(FlowLayout.LEFT))
         filters.add(JLabel(Messages.text("http.traffic.method")))
         filters.add(methodField)
         filters.add(JLabel(Messages.text("http.traffic.host")))
         filters.add(hostField)
         filters.add(JLabel(Messages.text("http.traffic.text")))
         filters.add(textField)
-        filters.add(button("http.traffic.apply") { refresh() })
+        filters.add(button("http.traffic.apply", ActionIcons.FIND, primary = true) { refresh() })
         filters.add(revealBox)
-        val actions = JPanel(FlowLayout(FlowLayout.LEFT))
-        actions.add(button("http.traffic.clear") { clear() })
-        actions.add(button("http.traffic.compare") { compare() })
-        actions.add(button("http.traffic.exportHar") { exportHar() })
+        val actions = JPanel(WrapLayout(FlowLayout.LEFT))
+        actions.add(button("http.traffic.clear", ActionIcons.CLEAR) { clear() })
+        actions.add(button("http.traffic.compare", ActionIcons.SIDE_BY_SIDE) { compare() })
+        actions.add(button("http.traffic.exportHar", ActionIcons.EXPORT) { exportHar() })
         actions.add(includeSecretsBox)
-        actions.add(button("http.traffic.importHar") { importHar() })
-        actions.add(button("http.traffic.sendToClient") { sendSelected() })
+        actions.add(button("http.traffic.importHar", ActionIcons.IMPORT) { importHar() })
+        actions.add(button("http.traffic.sendToClient", ActionIcons.MOVE) { sendSelected() })
         actions.add(summary)
         val top = JPanel(BorderLayout())
         top.add(filters, BorderLayout.NORTH)
@@ -187,11 +190,8 @@ class HttpTrafficPanel(
         }
     }
 
-    private fun button(key: String, action: () -> Unit): JButton {
-        val button = JButton(Messages.text(key))
-        button.addActionListener { action() }
-        return button
-    }
+    private fun button(key: String, icon: String, primary: Boolean = false, action: () -> Unit): JButton =
+        ActionButtons.button(key, icon, primary, action)
 
     companion object {
         private const val SPLIT = 0.5

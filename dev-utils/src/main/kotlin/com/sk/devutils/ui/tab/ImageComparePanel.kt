@@ -1,6 +1,8 @@
 package com.sk.devutils.ui.tab
 
 import com.sk.devutils.i18n.Messages
+import com.sk.devutils.ui.shell.ActionButtons
+import com.sk.devutils.ui.shell.ActionIcons
 import com.sk.devutils.util.spi.PreviewModel
 import java.awt.BorderLayout
 import java.awt.Dimension
@@ -127,6 +129,8 @@ class ImageComparePanel(val comparison: PreviewModel.ImageComparison) : JPanel(B
         actualButton.accessibleContext.accessibleName = Messages.text("preview.compare.actual.accessible")
         fitButton.toolTipText = Messages.text("preview.compare.fit.tooltip")
         actualButton.toolTipText = Messages.text("preview.compare.actual.tooltip")
+        ActionButtons.configure(fitButton, ActionIcons.FIT)
+        ActionButtons.configure(actualButton, ActionIcons.ACTUAL_SIZE)
         val group = ButtonGroup()
         group.add(fitButton)
         group.add(actualButton)

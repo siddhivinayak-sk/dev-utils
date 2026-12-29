@@ -3,6 +3,8 @@ package com.sk.devutils.ui.diff
 import com.formdev.flatlaf.FlatLaf
 import com.sk.devutils.app.UtilityLimits
 import com.sk.devutils.i18n.Messages
+import com.sk.devutils.ui.shell.ActionButtons
+import com.sk.devutils.ui.shell.ActionIcons
 import com.sk.devutils.ui.error.ErrorNotice
 import com.sk.devutils.ui.error.RemediationCatalog
 import com.sk.devutils.ui.settings.AppearanceService
@@ -123,6 +125,11 @@ class DiffViewer(
     private var updatingControls = false
 
     init {
+        ActionButtons.configure(previousButton, ActionIcons.PREVIOUS)
+        ActionButtons.configure(nextButton, ActionIcons.NEXT)
+        ActionButtons.configure(cancelButton, ActionIcons.CANCEL)
+        ActionButtons.configure(sideBySideButton, ActionIcons.SIDE_BY_SIDE)
+        ActionButtons.configure(inlineButton, ActionIcons.INLINE)
         leftArea.accessibleContext.accessibleName = Messages.text("diff.left")
         rightArea.accessibleContext.accessibleName = Messages.text("diff.right")
         inlineArea.accessibleContext.accessibleName = Messages.text("diff.view.inline")

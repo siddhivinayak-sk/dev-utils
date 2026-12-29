@@ -3,6 +3,8 @@ package com.sk.devutils.ui.key
 import com.sk.cryptoutils.app.AppLogger
 import com.sk.devutils.i18n.Messages
 import com.sk.devutils.ui.shell.DialogSupport
+import com.sk.devutils.ui.shell.ActionButtons
+import com.sk.devutils.ui.shell.ActionIcons
 import com.sk.devutils.ui.tab.KeySummary
 import com.sk.devutils.ui.tab.OptionBackground
 import com.sk.devutils.ui.tab.OptionForm
@@ -67,6 +69,9 @@ class KeyGeneratorPanel(
         get() = generated?.pairText
 
     init {
+        ActionButtons.configure(generateButton, ActionIcons.GENERATE, primary = true)
+        ActionButtons.configure(copyPublicButton, ActionIcons.COPY)
+        ActionButtons.configure(copyPrivateButton, ActionIcons.COPY)
         border = BorderFactory.createEmptyBorder(GAP, GAP, GAP, GAP)
         publicArea.isEditable = false
         publicArea.lineWrap = true

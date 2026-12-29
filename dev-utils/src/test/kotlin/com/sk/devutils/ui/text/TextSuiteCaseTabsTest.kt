@@ -50,7 +50,7 @@ class TextSuiteCaseTabsTest {
                 panel.undo()
                 assertEquals("hello world", panel.inputText)
                 panel.setInput("changed")
-                val replace = components(panel).filterIsInstance<JButton>().single { it.text == "Replace input with output" }
+                val replace = components(panel).filterIsInstance<JButton>().single { it.accessibleContext.accessibleName == "Replace input with output" }
                 assertFalse(replace.isEnabled)
             }
         } finally {

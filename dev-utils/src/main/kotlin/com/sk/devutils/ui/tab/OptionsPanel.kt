@@ -2,6 +2,8 @@ package com.sk.devutils.ui.tab
 
 import com.formdev.flatlaf.FlatClientProperties
 import com.sk.devutils.i18n.Messages
+import com.sk.devutils.ui.shell.ActionButtons
+import com.sk.devutils.ui.shell.ActionIcons
 import java.awt.BorderLayout
 import java.awt.Dimension
 import javax.swing.BorderFactory
@@ -26,6 +28,7 @@ class OptionsPanel(title: String) : JPanel(BorderLayout()) {
         resetButton.toolTipText = Messages.text("option.reset.tooltip")
         resetButton.accessibleContext.accessibleName = Messages.text("option.reset")
         resetButton.accessibleContext.accessibleDescription = Messages.text("option.reset.tooltip")
+        ActionButtons.configure(resetButton, ActionIcons.RESET)
         resetButton.putClientProperty(FlatClientProperties.BUTTON_TYPE, FlatClientProperties.BUTTON_TYPE_TOOLBAR_BUTTON)
         resetButton.addActionListener { form?.resetToDefaults() }
         resetButton.isEnabled = false

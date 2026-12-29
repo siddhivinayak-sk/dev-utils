@@ -27,6 +27,38 @@ object ActionIcons {
     const val NEW_FOLDER = "new-folder"
     const val NEW_REQUEST = "new-request"
     const val RENAME = "rename"
+    const val SAVE_COLLECTION = "save-collection"
+    const val UPDATE = "update"
+    const val EXPORT = "export"
+    const val IMPORT = "import"
+    const val FIND = "find"
+    const val REPLACE = "replace"
+    const val GO_TO_LINE = "go-to-line"
+    const val WORD_WRAP = "word-wrap"
+    const val FORMAT = "format"
+    const val ADD = "add"
+    const val REMOVE = "remove"
+    const val DELETE = "delete"
+    const val MOVE = "move"
+    const val REFRESH = "refresh"
+    const val RESET = "reset"
+    const val UNDO = "undo"
+    const val PREVIOUS = "previous"
+    const val NEXT = "next"
+    const val PAUSE = "pause"
+    const val LAP = "lap"
+    const val FAVORITE = "favorite"
+    const val CONNECT = "connect"
+    const val DISCONNECT = "disconnect"
+    const val SIDE_BY_SIDE = "side-by-side"
+    const val INLINE = "inline"
+    const val HEX = "hex"
+    const val LINK = "link"
+    const val CONSOLE = "console"
+    const val FIT = "fit"
+    const val ACTUAL_SIZE = "actual-size"
+    const val BACK = "back"
+    const val FORWARD = "forward"
 
     const val INFO = "icons/actions/info.svg"
     const val INLINE_SIZE = 14
@@ -39,7 +71,10 @@ object ActionIcons {
 
     val NAMES: List<String> = listOf(
         RUN, AUTO_RUN, CANCEL, OPEN, SAVE, COPY, CLEAR, SWAP, PASTE, EXAMPLE, PRESET_SAVE, PRESET_REVERT, HELP, INFO_NAME, KEY, GENERATE,
-        SIDEBAR, CLOSE_ALL, NEW_COLLECTION, NEW_FOLDER, NEW_REQUEST, RENAME
+        SIDEBAR, CLOSE_ALL, NEW_COLLECTION, NEW_FOLDER, NEW_REQUEST, RENAME,
+        SAVE_COLLECTION, UPDATE, EXPORT, IMPORT, FIND, REPLACE, GO_TO_LINE, WORD_WRAP, FORMAT,
+        ADD, REMOVE, DELETE, MOVE, REFRESH, RESET, UNDO, PREVIOUS, NEXT, PAUSE, LAP, FAVORITE,
+        CONNECT, DISCONNECT, SIDE_BY_SIDE, INLINE, HEX, LINK, CONSOLE, FIT, ACTUAL_SIZE, BACK, FORWARD
     )
 
     private val cache = ConcurrentHashMap<Pair<String, Int>, FlatSVGIcon>()

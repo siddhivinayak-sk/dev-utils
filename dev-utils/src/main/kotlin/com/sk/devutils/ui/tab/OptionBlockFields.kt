@@ -2,6 +2,8 @@ package com.sk.devutils.ui.tab
 
 import com.sk.cryptoutils.app.AppLogger
 import com.sk.devutils.i18n.Messages
+import com.sk.devutils.ui.shell.ActionButtons
+import com.sk.devutils.ui.shell.ActionIcons
 import com.sk.devutils.util.spi.FileLoad
 import com.sk.devutils.util.spi.UtilityOption
 import java.awt.BorderLayout
@@ -45,6 +47,7 @@ class TextBlockField(
         isOpaque = false
         loadButton.toolTipText = Messages.text("option.file.load.tooltip")
         loadButton.accessibleContext.accessibleName = Messages.text("option.file.load.accessible", option.label)
+        ActionButtons.configure(loadButton, ActionIcons.OPEN)
         loadButton.addActionListener { loadFromFile() }
         val actions = JPanel(FlowLayout(FlowLayout.LEADING, 0, 0)).apply {
             isOpaque = false
@@ -165,6 +168,7 @@ class SecretBlockField(
 
     private fun actionButton(action: Action): JButton = JButton(action).apply {
         (action.getValue(ACCESSIBLE_NAME) as? String)?.let { accessibleContext.accessibleName = it }
+        ActionButtons.configure(this, ActionIcons.GENERATE)
     }
 
     fun paste() {
@@ -188,6 +192,12 @@ class SecretBlockField(
     private fun button(key: String, action: () -> Unit): JButton = JButton(Messages.text(key)).apply {
         toolTipText = Messages.text("$key.tooltip")
         accessibleContext.accessibleName = Messages.text("$key.accessible", option.label)
+        ActionButtons.configure(this, when (key) {
+            "option.secret.edit" -> ActionIcons.RENAME
+            "option.file.load" -> ActionIcons.OPEN
+            "option.secret.paste" -> ActionIcons.PASTE
+            else -> ActionIcons.CLEAR
+        })
         addActionListener { action() }
     }
 

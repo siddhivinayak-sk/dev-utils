@@ -1,6 +1,8 @@
 package com.sk.devutils.ui.help
 
 import com.sk.devutils.i18n.Messages
+import com.sk.devutils.ui.shell.ActionButtons
+import com.sk.devutils.ui.shell.ActionIcons
 import java.awt.BorderLayout
 import java.awt.Color
 import java.awt.Component
@@ -75,6 +77,9 @@ class HelpPanel(
         border = BorderFactory.createMatteBorder(0, 1, 0, 0, borderColor())
         preferredSize = Dimension(PREFERRED_WIDTH, PREFERRED_HEIGHT)
         configureControls()
+        ActionButtons.configure(backButton, ActionIcons.BACK)
+        ActionButtons.configure(forwardButton, ActionIcons.FORWARD)
+        ActionButtons.configure(closeButton, ActionIcons.CANCEL)
         val bar = JPanel(BorderLayout(GAP, 0))
         bar.border = BorderFactory.createEmptyBorder(GAP, GAP, GAP, GAP)
         val navigation = JPanel()

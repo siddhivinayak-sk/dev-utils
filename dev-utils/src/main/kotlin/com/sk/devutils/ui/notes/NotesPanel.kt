@@ -14,6 +14,9 @@ import com.sk.devutils.ui.pipeline.OutputForwarder
 import com.sk.devutils.ui.pipeline.SendOutputMenu
 import com.sk.devutils.ui.shell.AppFileChooser
 import com.sk.devutils.ui.shell.DialogSupport
+import com.sk.devutils.ui.shell.ActionButtons
+import com.sk.devutils.ui.shell.ActionIcons
+import com.sk.devutils.ui.tab.WrapLayout
 import com.sk.devutils.util.UtilityRegistry
 import com.sk.devutils.util.notes.ChecklistModel
 import com.sk.devutils.util.notes.NotesTransfer
@@ -95,6 +98,17 @@ class NotesPanel(
     private var closed = false
 
     init {
+        ActionButtons.configure(newButton, ActionIcons.NEW_REQUEST, primary = true)
+        ActionButtons.configure(duplicateButton, ActionIcons.COPY)
+        ActionButtons.configure(deleteButton, ActionIcons.DELETE)
+        ActionButtons.configure(restoreButton, ActionIcons.RESET)
+        ActionButtons.configure(purgeButton, ActionIcons.DELETE)
+        ActionButtons.configure(exportButton, ActionIcons.EXPORT)
+        ActionButtons.configure(importButton, ActionIcons.IMPORT)
+        ActionButtons.configure(backupButton, ActionIcons.SAVE)
+        ActionButtons.configure(restoreBackupButton, ActionIcons.RESET)
+        ActionButtons.configure(retryButton, ActionIcons.REFRESH)
+        titleField.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, Messages.text("notes.empty"))
         autosave.isRepeats = false
         list.selectionMode = ListSelectionModel.SINGLE_SELECTION
         list.cellRenderer = ListCellRenderer { source, note, _, selected, _ -> render(source, note, selected) }
@@ -523,7 +537,7 @@ class NotesPanel(
         if (note.tags.isEmpty()) "" else " <font color=\"gray\">${note.tags.joinToString(" ") { "#" + escape(it) }}</font>"
 
     private fun row(vararg components: Component): JPanel {
-        val panel = JPanel(FlowLayout(FlowLayout.LEADING, GAP, GAP / 2))
+        val panel = JPanel(WrapLayout(FlowLayout.LEADING, GAP, GAP / 2))
         components.forEach { panel.add(it) }
         return panel
     }

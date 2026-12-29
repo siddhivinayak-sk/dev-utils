@@ -2,6 +2,8 @@ package com.sk.devutils.ui.pipeline
 
 import com.sk.cryptoutils.app.AppLogger
 import com.sk.devutils.i18n.Messages
+import com.sk.devutils.ui.shell.ActionButtons
+import com.sk.devutils.ui.shell.ActionIcons
 import com.sk.devutils.ui.tab.UtilityTabView
 import com.sk.devutils.util.UtilityRegistry
 import com.sk.devutils.util.catalogLabel
@@ -34,6 +36,7 @@ object SendOutputMenu {
 
     fun button(registry: UtilityRegistry, forwarder: OutputForwarder, source: () -> ForwardedOutput?): JButton {
         val button = JButton(Messages.text(MENU_KEY))
+        ActionButtons.configure(button, ActionIcons.MOVE)
         button.addActionListener {
             val popup = JPopupMenu()
             entries(registry, forwarder, source).forEach { popup.add(it) }

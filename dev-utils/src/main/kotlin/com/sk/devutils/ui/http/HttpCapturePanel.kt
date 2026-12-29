@@ -2,6 +2,8 @@ package com.sk.devutils.ui.http
 
 import com.sk.devutils.i18n.Messages
 import com.sk.devutils.ui.tab.WrapLayout
+import com.sk.devutils.ui.shell.ActionButtons
+import com.sk.devutils.ui.shell.ActionIcons
 import com.sk.devutils.util.http.HttpClientSession
 import com.sk.devutils.util.http.capture.BypassList
 import com.sk.devutils.util.http.capture.CaExportFormat
@@ -45,6 +47,8 @@ class HttpCapturePanel(
     private val refreshTimer = Timer(REFRESH_MS) { onTraffic() }
 
     init {
+        ActionButtons.configure(startButton, ActionIcons.RUN, primary = true)
+        ActionButtons.configure(stopButton, ActionIcons.CANCEL)
         notes.lineWrap = true
         notes.wrapStyleWord = true
         bypassArea.accessibleContext.accessibleName = Messages.text("http.capture.bypass")
@@ -61,10 +65,10 @@ class HttpCapturePanel(
         form.add(row(JLabel(Messages.text("http.capture.bypass")), bypassArea))
         form.add(row(startButton, stopButton, status))
         form.add(row(
-            button("http.capture.ca.generate") { generateCa() },
-            button("http.capture.ca.export") { exportCa() },
-            button("http.capture.ca.regenerate") { regenerateCa() },
-            button("http.capture.ca.delete") { deleteCa() }
+            button("http.capture.ca.generate", ActionIcons.KEY) { generateCa() },
+            button("http.capture.ca.export", ActionIcons.EXPORT) { exportCa() },
+            button("http.capture.ca.regenerate", ActionIcons.REFRESH) { regenerateCa() },
+            button("http.capture.ca.delete", ActionIcons.DELETE) { deleteCa() }
         ))
         add(form, BorderLayout.NORTH)
         add(HttpUi.scroll(notes), BorderLayout.CENTER)
@@ -88,11 +92,8 @@ class HttpCapturePanel(
         return panel
     }
 
-    private fun button(key: String, action: () -> Unit): JButton {
-        val button = JButton(Messages.text(key))
-        button.addActionListener { action() }
-        return button
-    }
+    private fun button(key: String, icon: String, action: () -> Unit): JButton =
+        ActionButtons.button(key, icon, action = action)
 
     private fun start() {
         val port = portField.text.trim().toIntOrNull()

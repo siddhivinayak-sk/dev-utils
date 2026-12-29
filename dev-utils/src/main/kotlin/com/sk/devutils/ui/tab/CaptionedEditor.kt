@@ -1,6 +1,8 @@
 package com.sk.devutils.ui.tab
 
 import com.sk.devutils.i18n.Messages
+import com.sk.devutils.ui.shell.ActionButtons
+import com.sk.devutils.ui.shell.ActionIcons
 import java.awt.BorderLayout
 import java.awt.FlowLayout
 import javax.swing.BorderFactory
@@ -28,6 +30,7 @@ class CaptionedEditor(
         val openDescription = Messages.text("tab.input.open.accessible", caption)
         openButton.toolTipText = openDescription
         openButton.accessibleContext.accessibleName = openDescription
+        ActionButtons.configure(openButton, ActionIcons.OPEN)
         openButton.addActionListener { onOpen() }
         headerControls.isOpaque = false
         headerControls.add(openButton)

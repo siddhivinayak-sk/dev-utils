@@ -234,7 +234,7 @@ class ImageInputTest {
                     } else {
                         fun components(root: Component): List<Component> =
                             listOf(root) + if (root is Container) root.components.flatMap(::components) else emptyList()
-                        components(view).filterIsInstance<JButton>().single { it.text == "Paste image" }.doClick()
+                        components(view).filterIsInstance<JButton>().single { it.accessibleContext.accessibleName == "Paste image" }.doClick()
                     }
                 }
                 try {

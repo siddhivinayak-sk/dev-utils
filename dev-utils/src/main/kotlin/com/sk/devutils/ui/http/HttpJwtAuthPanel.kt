@@ -9,6 +9,8 @@ import com.sk.cryptoutils.crypto.spi.KeyFormat
 import com.sk.cryptoutils.crypto.spi.KeyMaterial
 import com.sk.cryptoutils.crypto.spi.SecretMaterial
 import com.sk.devutils.i18n.Messages
+import com.sk.devutils.ui.shell.ActionButtons
+import com.sk.devutils.ui.shell.ActionIcons
 import com.sk.devutils.ui.tab.WrapLayout
 import com.sk.devutils.util.http.HttpAuth
 import com.sk.devutils.util.http.HttpModelJson
@@ -47,11 +49,13 @@ internal class HttpJwtAuthPanel : JPanel(WrapLayout(FlowLayout.LEFT)) {
         add(algorithm)
         listOf(issuer, subject, audience, expires, keyId, claims, secret, base64, keyFile).forEach(::add)
         add(JButton(Messages.text("http.multipart.chooseFile")).also { button ->
+            ActionButtons.configure(button, ActionIcons.OPEN)
             button.addActionListener { HttpUi.chooseOpen(this)?.let { keyFile.text = it.toString() } }
         })
         add(filePassword)
         add(loaded)
         add(JButton(Messages.text("http.jwt.clearKey")).also { button ->
+            ActionButtons.configure(button, ActionIcons.CLEAR)
             button.addActionListener {
                 existingKey = null
                 secret.text = ""

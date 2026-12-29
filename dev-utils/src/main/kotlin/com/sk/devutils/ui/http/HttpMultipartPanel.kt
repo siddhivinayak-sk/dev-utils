@@ -2,6 +2,8 @@ package com.sk.devutils.ui.http
 
 import com.sk.devutils.i18n.Messages
 import com.sk.devutils.ui.shell.AppFileChooser
+import com.sk.devutils.ui.shell.ActionButtons
+import com.sk.devutils.ui.shell.ActionIcons
 import com.sk.devutils.util.http.MultipartPart
 import java.awt.BorderLayout
 import java.awt.FlowLayout
@@ -66,12 +68,15 @@ internal class HttpMultipartPanel : JPanel(BorderLayout()) {
         table.putClientProperty("terminateEditOnFocusLost", true)
         val controls = JPanel(FlowLayout(FlowLayout.LEFT))
         controls.add(JButton(Messages.text("http.multipart.addText")).also {
+            ActionButtons.configure(it, ActionIcons.ADD)
             it.addActionListener { addRow(Row("", false, "", "", "")) }
         })
         controls.add(JButton(Messages.text("http.multipart.addFiles")).also {
+            ActionButtons.configure(it, ActionIcons.OPEN)
             it.addActionListener { chooseFiles() }
         })
         controls.add(JButton(Messages.text("http.fields.remove")).also {
+            ActionButtons.configure(it, ActionIcons.REMOVE)
             it.addActionListener {
                 table.cellEditor?.stopCellEditing()
                 table.selectedRows.map(table::convertRowIndexToModel).sortedDescending().forEach { index ->

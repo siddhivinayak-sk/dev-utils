@@ -2,6 +2,8 @@ package com.sk.devutils.ui.tab
 
 import com.sk.cryptoutils.app.AppLogger
 import com.sk.devutils.i18n.Messages
+import com.sk.devutils.ui.shell.ActionButtons
+import com.sk.devutils.ui.shell.ActionIcons
 import java.awt.BorderLayout
 import java.awt.CardLayout
 import java.awt.Color
@@ -81,6 +83,11 @@ class ImageInputPanel(
         accessible(replaceButton, "image.input.replace")
         accessible(loadedPasteButton, "image.input.paste")
         accessible(clearButton, "image.input.clear")
+        ActionButtons.configure(openButton, ActionIcons.OPEN, primary = true)
+        ActionButtons.configure(pasteButton, ActionIcons.PASTE)
+        ActionButtons.configure(replaceButton, ActionIcons.OPEN)
+        ActionButtons.configure(loadedPasteButton, ActionIcons.PASTE)
+        ActionButtons.configure(clearButton, ActionIcons.CLEAR)
         accessible(thumbnailLabel, "image.input.thumbnail.empty")
         openButton.addActionListener { onOpen() }
         replaceButton.addActionListener { onOpen() }

@@ -175,9 +175,22 @@ class HttpRequestPanelsTest {
                         "Collection icons should fit on one row at the default sidebar width")
                     val send = components(panel).filterIsInstance<JButton>().single { it.text == "Send" }
                     val url = components(panel).filterIsInstance<JTextField>().single { it.accessibleContext.accessibleName == "URL" }
-                    assertEquals(SwingUtilities.convertPoint(send, 0, 0, panel).y,
-                        SwingUtilities.convertPoint(url, 0, 0, panel).y)
+                    assertEquals(SwingUtilities.convertPoint(send, 0, send.height / 2, panel).y,
+                        SwingUtilities.convertPoint(url, 0, url.height / 2, panel).y)
                     assertTrue(url.width >= 250, "URL width ${url.width}")
+                    val keys = listOf("http.tools.save", "http.collections.update", "http.tools.exportCollection")
+                    val icons = keys.map { key ->
+                        val icon = components(panel).filterIsInstance<JButton>().single { it.name == key }.icon
+                        val image = java.awt.image.BufferedImage(icon.iconWidth, icon.iconHeight, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+                        val graphics = image.createGraphics()
+                        try {
+                            icon.paintIcon(panel, graphics, 0, 0)
+                        } finally {
+                            graphics.dispose()
+                        }
+                        image.getRGB(0, 0, image.width, image.height, null, 0, image.width).toList()
+                    }
+                    assertEquals(keys.size, icons.toSet().size, "Save, Update and Export must have distinct rendered icons")
                     assertFalse((0 until mainTabs.tabCount).any { mainTabs.getTitleAt(it) == "Response" })
                     if (width == 1200) capture("request-response")
                     mainTabs.selectedComponent = components(panel).filterIsInstance<HttpOAuthPanel>().single()
@@ -447,7 +460,7 @@ class HttpRequestPanelsTest {
             try {
                 panel.showModel(HttpRequestModel(auth = HttpAuth.Bearer("token")))
                 val fields = components(panel)
-                val openOAuth = fields.filterIsInstance<JButton>().single { it.text == "Open OAuth 2.0" }
+                val openOAuth = fields.filterIsInstance<JButton>().single { it.accessibleContext.accessibleName == "Open OAuth 2.0" }
                 assertTrue(openOAuth.isVisible)
                 openOAuth.doClick()
                 assertTrue(fields.filterIsInstance<JTabbedPane>().any { it.selectedComponent is HttpOAuthPanel })
@@ -508,7 +521,7 @@ class HttpRequestPanelsTest {
         SwingUtilities.invokeAndWait {
             val panel = HttpOAuthPanel { }
             val fields = components(panel)
-            fields.filterIsInstance<JButton>().single { it.text == "Show redirect URL" }.doClick()
+            fields.filterIsInstance<JButton>().single { it.accessibleContext.accessibleName == "Show redirect URL" }.doClick()
             val redirect = fields.filterIsInstance<JTextField>().single { it.text.startsWith("http://127.0.0.1:") }.text
             port = URI.create(redirect).port
             assertTrue(port > 0)
@@ -527,9 +540,9 @@ class HttpRequestPanelsTest {
             table.setValueAt("updated", 0, 2)
             assertEquals(listOf(HttpField("name", "updated"), HttpField("name", "two", false)), panel.fields())
             table.setRowSelectionInterval(1, 1)
-            components(panel).filterIsInstance<JButton>().single { it.text == "Remove selected" }.doClick()
+            components(panel).filterIsInstance<JButton>().single { it.accessibleContext.accessibleName == "Remove selected" }.doClick()
             assertEquals(listOf(HttpField("name", "updated")), panel.fields())
-            components(panel).filterIsInstance<JButton>().single { it.text == "Add" }.doClick()
+            components(panel).filterIsInstance<JButton>().single { it.accessibleContext.accessibleName == "Add" }.doClick()
             table.cellEditor?.stopCellEditing()
             table.setValueAt("another", 1, 1)
             table.setValueAt("value", 1, 2)

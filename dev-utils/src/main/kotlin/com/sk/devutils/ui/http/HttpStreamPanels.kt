@@ -1,6 +1,9 @@
 package com.sk.devutils.ui.http
 
 import com.sk.devutils.i18n.Messages
+import com.sk.devutils.ui.shell.ActionButtons
+import com.sk.devutils.ui.shell.ActionIcons
+import com.sk.devutils.ui.tab.WrapLayout
 import com.sk.devutils.util.http.HttpClientCore
 import com.sk.devutils.util.http.HttpClientSettings
 import com.sk.devutils.util.http.stream.SseConfig
@@ -53,7 +56,9 @@ class HttpWebSocketPanel : JPanel(BorderLayout()), AutoCloseable {
     private val timer = Timer(REFRESH_MS) { refresh() }
 
     init {
-        val top = JPanel(FlowLayout(FlowLayout.LEFT))
+        ActionButtons.configure(connectButton, ActionIcons.CONNECT, primary = true)
+        ActionButtons.configure(disconnectButton, ActionIcons.DISCONNECT)
+        val top = JPanel(WrapLayout(FlowLayout.LEFT))
         top.add(JLabel("URL"))
         top.add(urlField)
         top.add(JLabel(Messages.text("http.stream.subprotocols")))
@@ -62,15 +67,15 @@ class HttpWebSocketPanel : JPanel(BorderLayout()), AutoCloseable {
         top.add(connectButton)
         top.add(disconnectButton)
         top.add(state)
-        val send = JPanel(FlowLayout(FlowLayout.LEFT))
-        send.add(button("http.stream.sendText") { sendText() })
-        send.add(button("http.stream.sendHex") { sendHex() })
-        send.add(button("http.stream.ping") { current()?.let { s -> guarded { s.sendPing() } } })
+        val send = JPanel(WrapLayout(FlowLayout.LEFT))
+        send.add(button("http.stream.sendText", ActionIcons.RUN, primary = true) { sendText() })
+        send.add(button("http.stream.sendHex", ActionIcons.HEX, primary = true) { sendHex() })
+        send.add(button("http.stream.ping", ActionIcons.CONNECT) { current()?.let { s -> guarded { s.sendPing() } } })
         send.add(JLabel(Messages.text("http.stream.filter")))
         send.add(filterField)
-        send.add(button("http.stream.clear") { current()?.log?.clear(); refresh() })
-        send.add(button("http.stream.exportJson") { export(StreamExportFormat.JSON) })
-        send.add(button("http.stream.exportText") { export(StreamExportFormat.TEXT) })
+        send.add(button("http.stream.clear", ActionIcons.CLEAR) { current()?.log?.clear(); refresh() })
+        send.add(button("http.stream.exportJson", ActionIcons.EXPORT) { export(StreamExportFormat.JSON) })
+        send.add(button("http.stream.exportText", ActionIcons.EXPORT) { export(StreamExportFormat.TEXT) })
         val north = JPanel(BorderLayout())
         north.add(top, BorderLayout.NORTH)
         north.add(HttpUi.scroll(headersArea), BorderLayout.CENTER)
@@ -88,11 +93,8 @@ class HttpWebSocketPanel : JPanel(BorderLayout()), AutoCloseable {
 
     private fun current(): WebSocketSession? = session
 
-    private fun button(key: String, action: () -> Unit): JButton {
-        val button = JButton(Messages.text(key))
-        button.addActionListener { action() }
-        return button
-    }
+    private fun button(key: String, icon: String, primary: Boolean = false, action: () -> Unit): JButton =
+        ActionButtons.button(key, icon, primary, action)
 
     private fun connect() {
         val uri = try {
@@ -199,7 +201,9 @@ class HttpSsePanel : JPanel(BorderLayout()), AutoCloseable {
     private val timer = Timer(REFRESH_MS) { refresh() }
 
     init {
-        val top = JPanel(FlowLayout(FlowLayout.LEFT))
+        ActionButtons.configure(startButton, ActionIcons.CONNECT, primary = true)
+        ActionButtons.configure(stopButton, ActionIcons.DISCONNECT)
+        val top = JPanel(WrapLayout(FlowLayout.LEFT))
         top.add(JLabel("URL"))
         top.add(urlField)
         top.add(JLabel("Last-Event-ID"))
@@ -208,17 +212,18 @@ class HttpSsePanel : JPanel(BorderLayout()), AutoCloseable {
         top.add(startButton)
         top.add(stopButton)
         top.add(state)
-        val bottom = JPanel(FlowLayout(FlowLayout.LEFT))
+        val bottom = JPanel(WrapLayout(FlowLayout.LEFT))
         bottom.add(JLabel(Messages.text("http.stream.filter")))
         bottom.add(filterField)
         bottom.add(JButton(Messages.text("http.stream.clear")).also { b ->
+            ActionButtons.configure(b, ActionIcons.CLEAR)
             b.addActionListener {
                 session?.log?.clear()
                 refresh()
             }
         })
-        bottom.add(JButton(Messages.text("http.stream.exportJson")).also { b -> b.addActionListener { export(StreamExportFormat.JSON) } })
-        bottom.add(JButton(Messages.text("http.stream.exportText")).also { b -> b.addActionListener { export(StreamExportFormat.TEXT) } })
+        bottom.add(ActionButtons.button("http.stream.exportJson", ActionIcons.EXPORT) { export(StreamExportFormat.JSON) })
+        bottom.add(ActionButtons.button("http.stream.exportText", ActionIcons.EXPORT) { export(StreamExportFormat.TEXT) })
         val north = JPanel(BorderLayout())
         north.add(top, BorderLayout.NORTH)
         north.add(HttpUi.scroll(headersArea), BorderLayout.CENTER)

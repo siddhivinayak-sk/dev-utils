@@ -1,24 +1,25 @@
 package com.sk.devutils.ui.convert
 
 import com.sk.devutils.i18n.Messages
+import com.sk.devutils.ui.editor.EditorRole
+import com.sk.devutils.ui.editor.RichEditor
 import com.sk.devutils.ui.tab.UtilityExampleTarget
 import com.sk.devutils.util.convert.ColorCodec
 import com.sk.devutils.util.spi.UtilityExample
 import java.awt.BorderLayout
 import java.awt.Color
+import java.awt.Dimension
 import javax.swing.JColorChooser
 import javax.swing.JLabel
 import javax.swing.JPanel
-import javax.swing.JScrollPane
-import javax.swing.JTextArea
 import javax.swing.JTextField
 import javax.swing.event.DocumentEvent
 import javax.swing.event.DocumentListener
 
-class ColorPanel : JPanel(BorderLayout(8, 8)), UtilityExampleTarget {
+class ColorPanel : JPanel(BorderLayout(8, 8)), UtilityExampleTarget, AutoCloseable {
     val input = JTextField("#336699")
     val chooser = JColorChooser(Color(0x33, 0x66, 0x99))
-    val output = JTextArea(6, 25)
+    val output = RichEditor(EditorRole.OUTPUT, withExample = false).apply { preferredSize = Dimension(0, 180) }
     val error = JLabel()
     private var updating = false
 
@@ -30,10 +31,9 @@ class ColorPanel : JPanel(BorderLayout(8, 8)), UtilityExampleTarget {
         entry.add(label, BorderLayout.WEST)
         entry.add(input, BorderLayout.CENTER)
         val bottom = JPanel(BorderLayout(0, 4))
-        output.isEditable = false
-        output.accessibleContext.accessibleName = Messages.text("utility.color.output")
+        output.textArea.accessibleContext.accessibleName = Messages.text("utility.color.output")
         bottom.add(error, BorderLayout.NORTH)
-        bottom.add(JScrollPane(output), BorderLayout.CENTER)
+        bottom.add(output, BorderLayout.CENTER)
         add(entry, BorderLayout.NORTH)
         add(chooser, BorderLayout.CENTER)
         add(bottom, BorderLayout.SOUTH)
@@ -77,6 +77,8 @@ class ColorPanel : JPanel(BorderLayout(8, 8)), UtilityExampleTarget {
         error.text = ""
         output.text = ColorCodec.formats(color).entries.joinToString("\n") { (name, value) -> "$name: $value" }
     }
+
+    override fun close() = output.close()
 
     override fun loadExample(example: UtilityExample): Boolean {
         if (ColorCodec.parse(example.input) == null) return false

@@ -16,6 +16,8 @@ import com.sk.devutils.persist.PresetSecrets
 import com.sk.devutils.persist.PresetSecretsLocked
 import com.sk.devutils.persist.PresetSummary
 import com.sk.devutils.ui.shell.TabTitles
+import com.sk.devutils.ui.shell.ActionButtons
+import com.sk.devutils.ui.shell.ActionIcons
 import com.sk.devutils.ui.tab.UtilityTabView
 import com.sk.devutils.util.spi.InputKind
 import com.sk.devutils.util.spi.SecretOptions
@@ -125,9 +127,9 @@ class PresetBar(
         })
         add(label)
         add(selector)
-        add(JButton(saveAction))
-        add(JButton(saveAsAction))
-        add(JButton(revertAction))
+        add(ActionButtons.configure(JButton(saveAction), ActionIcons.SAVE))
+        add(ActionButtons.configure(JButton(saveAsAction), ActionIcons.PRESET_SAVE))
+        add(ActionButtons.configure(JButton(revertAction), ActionIcons.RESET))
         contentSubscription = view.addContentListener { contentChanged() }
         changeSubscription = service.addChangeListener(::presetChanged)
         updateDisplay()

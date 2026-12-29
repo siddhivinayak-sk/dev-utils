@@ -1,6 +1,8 @@
 package com.sk.devutils.ui.tab
 
 import com.sk.devutils.i18n.Messages
+import com.sk.devutils.ui.shell.ActionButtons
+import com.sk.devutils.ui.shell.ActionIcons
 import java.awt.BorderLayout
 import java.awt.Component
 import java.awt.FlowLayout
@@ -36,6 +38,8 @@ class OperationHistoryPanel(
     private val subscription: AutoCloseable
 
     init {
+        ActionButtons.configure(restoreButton, ActionIcons.RESET)
+        ActionButtons.configure(clearButton, ActionIcons.CLEAR)
         list.selectionMode = ListSelectionModel.SINGLE_SELECTION
         list.cellRenderer = EntryRenderer(sensitiveInput)
         list.accessibleContext.accessibleName = Messages.text("tab.history")

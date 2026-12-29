@@ -1,6 +1,8 @@
 package com.sk.devutils.ui.time
 
 import com.sk.devutils.i18n.Messages
+import com.sk.devutils.ui.shell.ActionButtons
+import com.sk.devutils.ui.shell.ActionIcons
 import com.sk.devutils.ui.tab.UtilityExampleTarget
 import com.sk.devutils.util.spi.UtilityExample
 import com.sk.devutils.util.time.Chronometer
@@ -27,6 +29,8 @@ class ChronometerPanel(private val chronometer: Chronometer = Chronometer()) :
     private val timer = Timer(40) { refresh() }
 
     init {
+        ActionButtons.configure(lapButton, ActionIcons.LAP)
+        ActionButtons.configure(resetButton, ActionIcons.RESET)
         display.font = display.font.deriveFont(Font.BOLD, display.font.size2D * 2f)
         display.accessibleContext.accessibleName = text("elapsed")
         val buttons = JPanel(FlowLayout(FlowLayout.CENTER))
@@ -66,6 +70,9 @@ class ChronometerPanel(private val chronometer: Chronometer = Chronometer()) :
         val elapsed = chronometer.elapsedNanos()
         display.text = Chronometer.formatMillis(elapsed / 1_000_000)
         startButton.text = text(if (chronometer.running) "pause" else if (elapsed > 0) "resume" else "start")
+        startButton.accessibleContext.accessibleName = startButton.text
+        startButton.toolTipText = startButton.text
+        ActionButtons.configure(startButton, if (chronometer.running) ActionIcons.PAUSE else ActionIcons.RUN, primary = true)
         lapButton.isEnabled = chronometer.running && chronometer.lapCount < Chronometer.MAX_LAPS
         resetButton.isEnabled = chronometer.running || elapsed > 0 || chronometer.lapCount > 0
     }

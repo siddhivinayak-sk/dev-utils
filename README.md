@@ -47,6 +47,12 @@ Catalog search includes utility option names and actions, such as XPath. Text Su
 
 The OAuth 2.0 tab supports discovery, authorization code with or without PKCE, token exchange, externally supplied refresh tokens and additional request parameters. Choose IP, localhost or a locally mapped loopback hostname for the callback. Stop/Restart authorization, Clear OAuth, Copy access token and the local raw OAuth console help diagnose browser and server failures. Tokens applied with Use as bearer renew automatically before sending when their expiry is known. HTTP/OAuth warning dialogs are optional and off by default in the panel; TLS validation stays enabled. Raw logs, token responses and Set-Cookie headers remain behind Reveal secrets and are not persisted. HTML previews disable scripts, navigation and external resources. See the [HTTP Client guide](dev-utils/src/main/resources/docs/utilities/http-client.md) for behavior, limits and the grounded Postman feature comparison.
 
+Utility screens use a shared action-icon vocabulary. Primary actions retain a label and an icon; secondary toolbar actions are icon-only, with descriptive tooltips, accessible names and keyboard focus. Copy, paste, open, save, clear, import and export use the same icons throughout the catalog. HTTP Client distinguishes Save to collection (folder with an incoming arrow), Update selected request (edited document) and Export (outgoing arrow). Notes and Text Suite toolbars wrap on smaller windows, and Color uses the shared output editor for copying and saving color formats. Empty output and note screens provide guidance without inserting placeholder text into saved or copied content.
+
+Editor toolbars wrap when space is limited, keeping every action available in narrow side-by-side editors and at increased UI zoom.
+
+The icon treatment follows [icon usability guidance](https://www.nngroup.com/articles/icon-usability/) and the existing [FlatLaf toolbar-button style](https://www.formdev.com/flatlaf/components/button/).
+
 ## Certificate and keystore capabilities
 
 These features are distributed among Certificate and PKI Tools, Keystore, Key Generator, Parameter Export, and the crypto utilities. They are not complete replacements for OpenSSL or keytool.

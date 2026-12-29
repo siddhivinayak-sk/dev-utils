@@ -67,8 +67,9 @@ class DetailsAndWarningsTest {
                 copied::add,
                 messages::add
             )
-            assertEquals("Copy as Text", panel.textButton.text)
-            assertEquals("Copy as JSON", panel.jsonButton.text)
+            assertEquals("", panel.textButton.text)
+            assertEquals("", panel.jsonButton.text)
+            assertEquals("Copy the details as JSON", panel.jsonButton.accessibleContext.accessibleName)
             assertEquals("Copy the details as text", panel.textButton.accessibleContext.accessibleName)
             assertEquals(3, panel.table.rowCount)
             assertEquals("Variant", panel.table.getValueAt(0, 0))

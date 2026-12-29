@@ -3,6 +3,7 @@ package com.sk.devutils.ui.http
 import com.sk.devutils.i18n.Messages
 import com.sk.devutils.ui.shell.DialogSupport
 import com.sk.devutils.ui.shell.ActionIcons
+import com.sk.devutils.ui.shell.ActionButtons
 import com.sk.devutils.ui.tab.WrapLayout
 import com.sk.devutils.ui.editor.RichEditor
 import com.sk.devutils.util.spi.SyntaxStyle
@@ -144,7 +145,7 @@ class HttpClientPanel(
     private var sendWorker: Thread? = null
     private val collectionEditor = CollectionEditor(session.collections)
     private val collectionActions = mutableListOf<Pair<javax.swing.AbstractButton, () -> Boolean>>()
-    private val updateRequestButton = HttpUi.iconButton("http.collections.update", ActionIcons.SAVE) { updateCollectionRequest() }
+    private val updateRequestButton = HttpUi.iconButton("http.collections.update", ActionIcons.UPDATE) { updateCollectionRequest() }
     private var lastResult: HttpResult? = null
     private var historyIds: List<String> = emptyList()
     private var updatingEnvironments = false
@@ -190,6 +191,8 @@ class HttpClientPanel(
         cancelButton.isEnabled = false
         cancelButton.icon = ActionIcons.cancel()
         sendButton.icon = ActionIcons.run()
+        ActionButtons.configure(cancelButton, ActionIcons.CANCEL)
+        ActionButtons.configure(openOAuth, ActionIcons.KEY)
         progress.isVisible = false
         val request = requestPanel().apply { minimumSize = Dimension(0, 160) }
         val response = responsePanel().apply { minimumSize = Dimension(0, 120) }
@@ -460,13 +463,13 @@ class HttpClientPanel(
         auth.add(revealBox)
         val tools = JPanel(WrapLayout(FlowLayout.LEFT))
         tools.add(HttpUi.iconButton("http.tools.curl", ActionIcons.PASTE) { importCurl() })
-        tools.add(HttpUi.iconButton("http.tools.exportCurl", ActionIcons.COPY) { showCode(CodeLanguage.CURL) })
+        tools.add(HttpUi.iconButton("http.tools.exportCurl", ActionIcons.EXPORT) { showCode(CodeLanguage.CURL) })
         tools.add(HttpUi.iconButton("http.tools.code", ActionIcons.GENERATE) { showCode() })
-        tools.add(HttpUi.iconButton("http.tools.save", ActionIcons.SAVE) { saveToCollection() })
+        tools.add(HttpUi.iconButton("http.tools.save", ActionIcons.SAVE_COLLECTION) { saveToCollection() })
         tools.add(updateRequestButton)
-        tools.add(HttpUi.iconButton("http.tools.importFile", ActionIcons.OPEN) { importFile() })
-        tools.add(HttpUi.iconButton("http.tools.exportPostman", ActionIcons.PRESET_SAVE) { exportPostman() })
-        tools.add(HttpUi.iconButton("http.tools.exportCollection", ActionIcons.SAVE) { exportCollection() })
+        tools.add(HttpUi.iconButton("http.tools.importFile", ActionIcons.IMPORT) { importFile() })
+        tools.add(HttpUi.iconButton("http.tools.exportPostman", ActionIcons.EXPORT) { exportPostman() })
+        tools.add(HttpUi.iconButton("http.tools.exportCollection", ActionIcons.EXPORT) { exportCollection() })
         val bodyHead = JPanel(WrapLayout(FlowLayout.LEFT))
         bodyHead.add(JLabel(Messages.text("http.request.body")))
         bodyHead.add(bodyTypeBox)
@@ -642,15 +645,15 @@ class HttpClientPanel(
         action("http.collections.folder", ActionIcons.NEW_FOLDER, hasCollections) { newFolder() }
         action("http.collections.request", ActionIcons.NEW_REQUEST, hasCollections) { newCollectionRequest() }
         action("http.collections.rename", ActionIcons.RENAME, selected) { renameCollectionItem() }
-        action("http.collections.move", ActionIcons.SWAP, {
+        action("http.collections.move", ActionIcons.MOVE, {
             selectedLocation()?.let { location ->
                 if (location.items.isEmpty()) session.collections.size > 1
                 else collectionEditor.destinations().any { !location.contains(it.first) }
             } == true
         }) { moveCollectionItem() }
         action("http.collections.duplicate", ActionIcons.COPY, selected) { duplicateCollectionItem() }
-        action("http.collections.export", ActionIcons.PRESET_SAVE, selected) { exportCollection() }
-        action("http.collections.delete", ActionIcons.CLEAR, selected) { deleteFromTree() }
+        action("http.collections.export", ActionIcons.EXPORT, selected) { exportCollection() }
+        action("http.collections.delete", ActionIcons.DELETE, selected) { deleteFromTree() }
         collectionPanel.add(controls, BorderLayout.NORTH)
         tree.addMouseListener(object : MouseAdapter() {
             private fun select(e: MouseEvent) {
@@ -682,9 +685,7 @@ class HttpClientPanel(
     }
 
     private fun button(key: String, action: () -> Unit): JButton {
-        val button = JButton(Messages.text(key))
-        button.addActionListener { action() }
-        return button
+        return HttpUi.iconButton(key, if (key == "http.history.clear") ActionIcons.CLEAR else ActionIcons.OPEN, action)
     }
 
     private fun send() {
@@ -940,6 +941,7 @@ class HttpClientPanel(
         head.add(language)
         head.add(shell)
         head.add(JButton(Messages.text("http.copy")).also { b ->
+            ActionButtons.configure(b, ActionIcons.COPY)
             b.addActionListener {
                 java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(java.awt.datatransfer.StringSelection(area.text), null)
             }

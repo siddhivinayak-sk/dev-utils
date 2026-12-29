@@ -3,6 +3,8 @@ package com.sk.devutils.ui.text
 import com.sk.devutils.i18n.Messages
 import com.sk.devutils.ui.diff.DiffViewer
 import com.sk.devutils.ui.shell.DialogSupport
+import com.sk.devutils.ui.shell.ActionButtons
+import com.sk.devutils.ui.shell.ActionIcons
 import com.sk.devutils.ui.tab.WrapLayout
 import com.sk.devutils.util.inspect.RegexCancelledException
 import com.sk.devutils.util.inspect.RegexGuard
@@ -120,6 +122,16 @@ class TextSuitePanel(
     private val filterTimer = Timer(FILTER_DELAY_MS) { rebuildList() }
 
     init {
+        ActionButtons.configure(runButton, ActionIcons.RUN, primary = true)
+        ActionButtons.configure(allCaseButton, ActionIcons.FORMAT, primary = true)
+        ActionButtons.configure(replaceButton, ActionIcons.SWAP)
+        ActionButtons.configure(undoButton, ActionIcons.UNDO)
+        ActionButtons.configure(cancelButton, ActionIcons.CANCEL)
+        ActionButtons.configure(favoriteButton, ActionIcons.FAVORITE)
+        ActionButtons.configure(findAllButton, ActionIcons.FIND, primary = true)
+        ActionButtons.configure(replaceAllButton, ActionIcons.REPLACE, primary = true)
+        filterField.putClientProperty("JTextField.placeholderText", Messages.text("textsuite.filter"))
+        filterField.putClientProperty("JTextField.showClearButton", true)
         filterTimer.isRepeats = false
         input.accessibleContext.accessibleName = Messages.text("textsuite.input")
         output.accessibleContext.accessibleName = Messages.text("textsuite.output")
@@ -222,7 +234,10 @@ class TextSuitePanel(
         resultTabs.tabLayoutPolicy = JTabbedPane.SCROLL_TAB_LAYOUT
         resultTabs.accessibleContext.accessibleName = Messages.text("textsuite.output")
         resultTabs.addTab(Messages.text("textsuite.output"), JScrollPane(output))
-        val texts = JSplitPane(JSplitPane.VERTICAL_SPLIT, JScrollPane(input), resultTabs)
+        val inputPanel = JPanel(BorderLayout())
+        inputPanel.add(JLabel(Messages.text("textsuite.input")), BorderLayout.NORTH)
+        inputPanel.add(JScrollPane(input), BorderLayout.CENTER)
+        val texts = JSplitPane(JSplitPane.VERTICAL_SPLIT, inputPanel, resultTabs)
         texts.resizeWeight = TEXT_SPLIT
         val center = JPanel(BorderLayout())
         center.add(top, BorderLayout.NORTH)
@@ -400,9 +415,9 @@ class TextSuitePanel(
         }
         parameterPanel.revalidate()
         parameterPanel.repaint()
-        favoriteButton.text = Messages.text(
+        setFavoriteLabel(Messages.text(
             if (favorites?.isFavorite(action.id) == true) "textsuite.unfavorite" else "textsuite.favorite"
-        )
+        ))
         updateScope()
         updateButtons()
     }
@@ -513,8 +528,13 @@ class TextSuitePanel(
         val action = selectedAction ?: return
         val store = favorites ?: return
         store.setFavorite(action.id, !store.isFavorite(action.id))
-        favoriteButton.text = Messages.text(if (store.isFavorite(action.id)) "textsuite.unfavorite" else "textsuite.favorite")
+        setFavoriteLabel(Messages.text(if (store.isFavorite(action.id)) "textsuite.unfavorite" else "textsuite.favorite"))
         rebuildList()
+    }
+
+    private fun setFavoriteLabel(label: String) {
+        favoriteButton.accessibleContext.accessibleName = label
+        favoriteButton.toolTipText = label
     }
 
     private fun execute(action: TextAction, params: Map<String, String>) {

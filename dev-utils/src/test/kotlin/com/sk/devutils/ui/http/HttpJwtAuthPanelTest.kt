@@ -95,7 +95,7 @@ class HttpJwtAuthPanelTest {
             val key = KeyMaterial.Symmetric(SecretMaterial(ByteArray(32), KeyFormat.RAW_BASE64), 256)
             panel.show(HttpAuth.JwtBearer(key = key))
             assertSame(key, panel.auth().key)
-            components(panel).filterIsInstance<JButton>().single { it.text == "Clear signing key" }.doClick()
+            components(panel).filterIsInstance<JButton>().single { it.accessibleContext.accessibleName == "Clear signing key" }.doClick()
             assertNull(panel.auth().key)
         }
     }

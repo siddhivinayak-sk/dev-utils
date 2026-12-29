@@ -2,6 +2,8 @@ package com.sk.devutils.ui.tab
 
 import com.sk.cryptoutils.app.AppLogger
 import com.sk.devutils.i18n.Messages
+import com.sk.devutils.ui.shell.ActionButtons
+import com.sk.devutils.ui.shell.ActionIcons
 import com.sk.devutils.ui.editor.EditorRole
 import com.sk.devutils.ui.editor.RichEditor
 import com.sk.devutils.ui.settings.AppearanceService
@@ -55,6 +57,10 @@ class BinaryOutputPanel(
         accessible(copyBase64Button, "output.binary.copyBase64")
         accessible(copyDataUriButton, "output.binary.copyDataUri")
         accessible(hexButton, "output.binary.hex")
+        ActionButtons.configure(saveButton, ActionIcons.SAVE)
+        ActionButtons.configure(copyBase64Button, ActionIcons.COPY)
+        ActionButtons.configure(copyDataUriButton, ActionIcons.COPY)
+        ActionButtons.configure(hexButton, ActionIcons.HEX)
         hexEditor.textArea.accessibleContext.accessibleName = Messages.text("output.binary.hex.view")
         hexEditor.accessibleContext.accessibleName = Messages.text("output.binary.hex.view")
         getAccessibleContext().accessibleName = Messages.text("output.binary.panel")
@@ -117,7 +123,7 @@ class BinaryOutputPanel(
             text.add(label)
             text.add(Box.createVerticalStrut(LINE_GAP))
         }
-        val buttons = JPanel(FlowLayout(FlowLayout.LEADING, BUTTON_GAP, 0))
+        val buttons = JPanel(WrapLayout(FlowLayout.LEADING, BUTTON_GAP, 0))
         buttons.isOpaque = false
         buttons.alignmentX = Component.LEFT_ALIGNMENT
         listOf(saveButton, copyBase64Button, copyDataUriButton, hexButton).forEach(buttons::add)

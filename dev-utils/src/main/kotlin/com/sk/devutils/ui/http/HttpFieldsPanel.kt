@@ -1,6 +1,8 @@
 package com.sk.devutils.ui.http
 
 import com.sk.devutils.i18n.Messages
+import com.sk.devutils.ui.shell.ActionButtons
+import com.sk.devutils.ui.shell.ActionIcons
 import com.sk.devutils.util.http.HttpField
 import java.awt.BorderLayout
 import java.awt.FlowLayout
@@ -50,6 +52,7 @@ internal class HttpFieldsPanel(name: String) : JPanel(BorderLayout()) {
         table.columnModel.getColumn(0).maxWidth = 80
         val controls = JPanel(FlowLayout(FlowLayout.LEFT))
         controls.add(JButton(Messages.text("http.fields.add")).also {
+            ActionButtons.configure(it, ActionIcons.ADD)
             it.addActionListener {
                 val index = rows.size
                 rows.add(HttpField(""))
@@ -59,6 +62,7 @@ internal class HttpFieldsPanel(name: String) : JPanel(BorderLayout()) {
             }
         })
         controls.add(JButton(Messages.text("http.fields.remove")).also {
+            ActionButtons.configure(it, ActionIcons.REMOVE)
             it.addActionListener {
                 table.cellEditor?.stopCellEditing()
                 table.selectedRows.map(table::convertRowIndexToModel).sortedDescending().forEach { index ->

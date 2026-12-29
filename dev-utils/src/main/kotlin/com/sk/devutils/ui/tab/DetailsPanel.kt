@@ -2,6 +2,7 @@ package com.sk.devutils.ui.tab
 
 import com.sk.devutils.i18n.Messages
 import com.sk.devutils.ui.shell.ActionIcons
+import com.sk.devutils.ui.shell.ActionButtons
 import java.awt.BorderLayout
 import java.awt.Component
 import java.awt.FlowLayout
@@ -48,12 +49,12 @@ class DetailsPanel(
         table.columnModel.getColumn(VALUE_COLUMN).cellRenderer = renderer
         table.getAccessibleContext().accessibleName = Messages.text("details.accessible")
         installPopup()
-        textButton.icon = ActionIcons.copy(ActionIcons.INLINE_SIZE)
-        jsonButton.icon = ActionIcons.copy(ActionIcons.INLINE_SIZE)
         textButton.toolTipText = Messages.text("details.copyText.tooltip")
         jsonButton.toolTipText = Messages.text("details.copyJson.tooltip")
         textButton.getAccessibleContext().accessibleName = Messages.text("details.copyText.accessible")
         jsonButton.getAccessibleContext().accessibleName = Messages.text("details.copyJson.accessible")
+        ActionButtons.configure(textButton, ActionIcons.COPY)
+        ActionButtons.configure(jsonButton, ActionIcons.COPY)
         textButton.addActionListener { copyText() }
         jsonButton.addActionListener { copyJson() }
         val bar = JPanel(FlowLayout(FlowLayout.LEFT))

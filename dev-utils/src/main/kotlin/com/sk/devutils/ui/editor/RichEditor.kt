@@ -11,14 +11,17 @@ import com.sk.devutils.ui.error.RemediationCatalog
 import com.sk.devutils.ui.settings.AppearanceService
 import com.sk.devutils.ui.settings.EditorAppearance
 import com.sk.devutils.ui.shell.ActionIcons
+import com.sk.devutils.ui.shell.ActionButtons
 import com.sk.devutils.ui.tab.ClipboardImageReader
 import com.sk.devutils.ui.tab.ClipboardSource
 import com.sk.devutils.ui.tab.ClipboardTextReader
+import com.sk.devutils.ui.tab.WrapLayout
 import com.sk.devutils.util.format.StructuredOutcome
 import com.sk.devutils.util.format.StructuredOutput
 import com.sk.devutils.util.spi.SyntaxStyle
 import com.sk.devutils.util.spi.TextPosition
 import java.awt.BorderLayout
+import java.awt.FlowLayout
 import java.awt.Color
 import java.awt.Dialog
 import java.awt.Dimension
@@ -183,6 +186,7 @@ class RichEditor(
         extendPopupMenu()
         bindKeys()
         wordWrap = false
+        if (role == EditorRole.OUTPUT) placeholder = Messages.text("editor.output.placeholder")
         refreshMetrics()
         refreshFormatAvailability()
     }
@@ -387,11 +391,13 @@ class RichEditor(
         val toolBar = JToolBar()
         toolBar.isFloatable = false
         toolBar.isRollover = true
+        toolBar.layout = WrapLayout(FlowLayout.LEADING, 0, 0)
         wrapButton.action = wordWrapAction
+        ActionButtons.configure(wrapButton, ActionIcons.WORD_WRAP)
         toolBar.add(wrapButton)
-        toolBar.add(findAction)
-        toolBar.add(replaceAction)
-        toolBar.add(goToLineAction)
+        ActionButtons.configure(toolBar.add(findAction), ActionIcons.FIND)
+        ActionButtons.configure(toolBar.add(replaceAction), ActionIcons.REPLACE)
+        ActionButtons.configure(toolBar.add(goToLineAction), ActionIcons.GO_TO_LINE)
         if (role == EditorRole.INPUT) {
             toolBar.addSeparator()
             addNamed(toolBar, pasteAction)
@@ -400,12 +406,12 @@ class RichEditor(
         }
         if (role == EditorRole.OUTPUT) {
             formatButton.toolTipText = Messages.text("editor.action.format.tooltip")
-            formatButton.isFocusable = false
+            ActionButtons.configure(formatButton, ActionIcons.FORMAT)
             toolBar.add(formatButton)
             toolBar.addSeparator()
-            toolBar.add(copyOutputAction)
+            ActionButtons.configure(toolBar.add(copyOutputAction), ActionIcons.COPY)
             toolBar.add(copyAsButton())
-            toolBar.add(saveOutputAction)
+            ActionButtons.configure(toolBar.add(saveOutputAction), ActionIcons.SAVE)
             addNamed(toolBar, clearAction)
         }
         return toolBar
@@ -414,10 +420,16 @@ class RichEditor(
     private fun addNamed(toolBar: JToolBar, action: Action) {
         val button = toolBar.add(action)
         button.accessibleContext.accessibleName = action.getValue(Action.NAME) as String
+        ActionButtons.configure(button, when (action) {
+            pasteAction -> ActionIcons.PASTE
+            loadExampleAction -> ActionIcons.EXAMPLE
+            else -> ActionIcons.CLEAR
+        })
     }
 
     private fun copyAsButton(): JButton {
         val button = JButton(Messages.text("editor.action.copyAs"))
+        ActionButtons.configure(button, ActionIcons.COPY)
         val menu = JPopupMenu()
         copyAsItems().forEach(menu::add)
         button.addActionListener { menu.show(button, 0, button.height) }

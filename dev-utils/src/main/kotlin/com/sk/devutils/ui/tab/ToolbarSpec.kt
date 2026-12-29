@@ -4,6 +4,7 @@ import com.sk.devutils.i18n.Messages
 import com.sk.devutils.ui.settings.KeyboardShortcutScheme
 import com.sk.devutils.ui.settings.ShortcutActions
 import com.sk.devutils.ui.shell.ActionIcons
+import com.sk.devutils.ui.shell.ActionButtons
 import java.awt.Insets
 import javax.swing.AbstractButton
 import javax.swing.Action
@@ -100,15 +101,15 @@ object ToolbarSpec {
         val button: AbstractButton = if (entry.kind == ToolbarKind.TOGGLE) JToggleButton(action) else JButton(action)
         val label = entry.label.orEmpty()
         button.name = entry.id
-        button.text = if (entry.id == HELP) "" else label
-        entry.icon?.let { button.icon = ActionIcons.icon(it) }
+        button.text = label
+        entry.icon?.let { ActionButtons.configure(button, it, primary = entry.id == RUN) }
         button.margin = Insets(MARGIN_VERTICAL, MARGIN_HORIZONTAL, MARGIN_VERTICAL, MARGIN_HORIZONTAL)
         button.iconTextGap = ICON_GAP
         button.isFocusable = true
         button.accessibleContext.accessibleName = label
         if (entry.id == HELP) {
             button.toolTipText = tooltip(Messages.text("toolbar.help.tooltip", utilityName), entry.shortcutId?.let(scheme::keyText))
-        } else if (entry.id != RUN) {
+        } else {
             button.toolTipText = tooltip(entry, scheme)
         }
         return button

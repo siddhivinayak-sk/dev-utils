@@ -4,14 +4,13 @@ import com.sk.cryptoutils.crypto.spi.CancellationToken
 import com.sk.devutils.i18n.Messages
 import com.sk.devutils.ui.shell.AppFileChooser
 import com.sk.devutils.ui.shell.DialogSupport
-import com.sk.devutils.ui.shell.ActionIcons
+import com.sk.devutils.ui.shell.ActionButtons
 import com.sk.devutils.util.http.CollectionLocation
 import com.sk.devutils.util.http.HttpSafetyHook
 import com.sk.devutils.util.http.HttpWarning
 import java.awt.Component
 import java.awt.Font
 import java.awt.Dimension
-import java.awt.Insets
 import java.awt.event.ComponentAdapter
 import java.awt.event.ComponentEvent
 import java.nio.charset.StandardCharsets
@@ -39,14 +38,7 @@ class FlagToken : CancellationToken {
 internal object HttpUi {
 
     fun iconButton(key: String, icon: String, action: () -> Unit): JButton =
-        JButton(ActionIcons.icon(icon)).apply {
-            name = key
-            toolTipText = Messages.text(key)
-            accessibleContext.accessibleName = toolTipText
-            margin = Insets(4, 4, 4, 4)
-            putClientProperty("JButton.buttonType", "toolBarButton")
-            addActionListener { action() }
-        }
+        ActionButtons.button(key, icon, action = action)
 
     fun splitPane(orientation: Int, first: JComponent, second: JComponent, ratio: Double = 0.5): JSplitPane =
         JSplitPane(orientation, first, second).apply {

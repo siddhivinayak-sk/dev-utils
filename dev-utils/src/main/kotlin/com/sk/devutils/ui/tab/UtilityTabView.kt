@@ -8,6 +8,8 @@ import com.sk.devutils.app.PresetFields
 import com.sk.devutils.app.PresetTarget
 import com.sk.devutils.app.UtilityExecutor
 import com.sk.devutils.i18n.Messages
+import com.sk.devutils.ui.shell.ActionButtons
+import com.sk.devutils.ui.shell.ActionIcons
 import com.sk.devutils.persist.DismissedNoticeStore
 import com.sk.devutils.persist.RecentFilesStore
 import com.sk.devutils.ui.dnd.DialogFileLoadConfirmer
@@ -566,10 +568,12 @@ class UtilityTabView(
         imageInput?.let { return it }
         qrImageClipboard?.let { clipboard ->
             primaryInputPanel?.addHeaderControl(JButton(Messages.text("utility.qr-generator.pasteImage")).also {
+                ActionButtons.configure(it, ActionIcons.PASTE)
                 it.addActionListener { clipboard.paste() }
             })
         }
         val clearButton = JButton(Messages.text("tab.binary.clear"))
+        ActionButtons.configure(clearButton, ActionIcons.CLEAR)
         clearButton.addActionListener { clearBinary() }
         binaryBanner.add(binaryLabel, BorderLayout.CENTER)
         binaryBanner.add(JPanel(FlowLayout(FlowLayout.TRAILING, 0, 0)).apply { add(clearButton) }, BorderLayout.EAST)
