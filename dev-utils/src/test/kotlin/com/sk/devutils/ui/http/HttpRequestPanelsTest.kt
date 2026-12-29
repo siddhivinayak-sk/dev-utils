@@ -201,12 +201,13 @@ class HttpRequestPanelsTest {
                     val oauth = mainTabs.selectedComponent as HttpOAuthPanel
                     val split = components(oauth).filterIsInstance<javax.swing.JSplitPane>()
                         .single { it.name == "http.oauth.configurationOutcome" }
-                    assertTrue(kotlin.math.abs(split.topComponent.height - split.bottomComponent.height) <= 4,
+                    assertTrue(kotlin.math.abs(split.topComponent.height.toDouble() /
+                        (split.topComponent.height + split.bottomComponent.height) - 0.6) < 0.025,
                         "Configuration ${split.topComponent.height}, outcome ${split.bottomComponent.height}")
                     val grant = components(oauth).filterIsInstance<JComboBox<*>>().single { it.getItemAt(0) is OAuthGrant }
                     assertTrue(SwingUtilities.convertPoint(grant, 0, 0, split.topComponent).y < 70,
                         "OAuth inputs must start at the top")
-                    assertTrue(split.bottomComponent.height >= 250)
+                    assertTrue(split.bottomComponent.height >= 200)
                     if (width == 1200) capture("oauth")
                     mainTabs.selectedIndex = 0
                 }
@@ -394,6 +395,7 @@ class HttpRequestPanelsTest {
                 .selectedItem = OAuthGrant.AUTHORIZATION_CODE
             fields.filterIsInstance<JTextField>().single { it.accessibleContext.accessibleName == "Authorization URL" }
                 .text = "http://127.0.0.1/authorize"
+            fields.filterIsInstance<JCheckBox>().single { it.text == "Random port on each run" }.doClick()
             fields.filterIsInstance<JButton>().single { it.text == "Get token" }.doClick()
         }
         try {
@@ -405,6 +407,7 @@ class HttpRequestPanelsTest {
             }
             val second = urls.poll(5, TimeUnit.SECONDS) ?: error("Browser was not reopened")
             assertTrue(first.first != second.first)
+            assertEquals(first.second, second.second, "Restart must keep the callback URI when random ports are disabled")
             SwingUtilities.invokeAndWait {
                 components(panel).filterIsInstance<JButton>().single { it.name == "http.oauth.clear" }.doClick()
             }
@@ -512,6 +515,39 @@ class HttpRequestPanelsTest {
             grant.selectedItem = OAuthGrant.IMPLICIT
             assertFalse(clientAuth.isVisible)
             assertFalse(clientSecret.isVisible)
+        }
+    }
+
+    @Test
+    fun `callback port can be explicit or allocated once and remembers it after stopping`() {
+        SwingUtilities.invokeAndWait {
+            val panel = HttpOAuthPanel { }
+            try {
+                val fields = components(panel)
+                val random = fields.filterIsInstance<JCheckBox>().single { it.text == "Random port on each run" }
+                val port = fields.filterIsInstance<javax.swing.JSpinner>().single { it.accessibleContext.accessibleName == "Callback port" }
+                val show = fields.filterIsInstance<JButton>().single { it.name == "http.oauth.showRedirect" }
+                assertTrue(random.isSelected)
+                assertFalse(port.isEnabled)
+                random.doClick()
+                assertTrue(port.isEnabled)
+                show.doClick()
+                val redirect = fields.filterIsInstance<JTextField>().single { it.text.startsWith("http://127.0.0.1:") }.text
+                assertEquals(URI(redirect).port, (port.value as Number).toInt())
+                panel.javaClass.getDeclaredMethod("stop").apply { isAccessible = true }.invoke(panel)
+                show.doClick()
+                assertTrue(fields.filterIsInstance<JTextField>().any { it.text == redirect })
+                panel.clear()
+                assertTrue(random.isSelected)
+                assertEquals(0, (port.value as Number).toInt())
+                val available = ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { it.localPort }
+                random.doClick()
+                port.value = available
+                show.doClick()
+                assertTrue(fields.filterIsInstance<JTextField>().any { it.text == "http://127.0.0.1:$available/callback" })
+            } finally {
+                panel.close()
+            }
         }
     }
 

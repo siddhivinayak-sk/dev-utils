@@ -122,6 +122,51 @@ class KeyGeneratorFieldTest {
     }
 
     @Test
+    fun selectedKeyTypeControlsThePublicPreviewAndCopyActions() {
+        val panel = KeyGeneratorPanel(KeyGeneratorController(
+            KeyFieldContext(listOf(KeyType.AES_128, KeyType.ED25519), KeyHalf.PRIVATE)
+        ), OptionBackground.Immediate) { }
+        val choice = assertIs<javax.swing.JComboBox<*>>(panel.form.componentFor(KeyGeneratorTool.OPTION_KEY_TYPE))
+        choice.selectedItem = KeyType.AES_128.name
+        assertFalse(panel.hasPublicKey)
+        assertFalse(panel.publicLabel.isVisible)
+        assertFalse(panel.publicArea.parent.parent.isVisible)
+        assertFalse(panel.copyPublicButton.isVisible)
+        panel.generate()
+        assertNotNull(panel.fieldText)
+        assertNull(panel.pairText)
+        choice.selectedItem = KeyType.ED25519.name
+        assertTrue(panel.hasPublicKey)
+        assertTrue(panel.publicLabel.isVisible)
+        assertTrue(panel.publicArea.parent.parent.isVisible)
+        assertTrue(panel.copyPublicButton.isVisible)
+        assertNull(panel.generated)
+        assertFalse(panel.copyPublicButton.icon === panel.copyPrivateButton.icon)
+    }
+
+    @Test
+    fun dialogHidesThePairActionAndResizesWhenTheSelectedTypeChanges() {
+        org.junit.jupiter.api.Assumptions.assumeTrue(System.getProperty("devutils.uiTests") == "true")
+        javax.swing.SwingUtilities.invokeAndWait {
+            val dialog = KeyGeneratorDialog(javax.swing.JPanel(),
+                KeyFieldContext(listOf(KeyType.AES_128, KeyType.ED25519), KeyHalf.PRIVATE))
+            try {
+                assertFalse(dialog.usePairButton.isVisible)
+                val height = dialog.height
+                val choice = assertIs<javax.swing.JComboBox<*>>(dialog.panel.form.componentFor(KeyGeneratorTool.OPTION_KEY_TYPE))
+                choice.selectedItem = KeyType.ED25519.name
+                assertTrue(dialog.usePairButton.isVisible)
+                assertTrue(dialog.height > height)
+                choice.selectedItem = KeyType.AES_128.name
+                assertFalse(dialog.usePairButton.isVisible)
+                assertEquals(height, dialog.height)
+            } finally {
+                dialog.dispose()
+            }
+        }
+    }
+
+    @Test
     fun keyFieldsOfferGenerateWithTheSelectedAlgorithm() {
         val signature = CryptoUtilityCatalog.utilities(registry, engine).first { it.tool.category == OperationCategory.SIGNATURE }
         var seen: KeyFieldContext? = null

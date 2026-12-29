@@ -218,7 +218,75 @@ class ImageInputTest {
     }
 
     @Test
+    fun generatedQrPreviewCanBeCopiedAndReusedInReadMode() {
+        org.junit.jupiter.api.Assumptions.assumeTrue(System.getProperty("devutils.uiTests") == "true")
+        fun components(root: Component): List<Component> =
+            listOf(root) + if (root is Container) root.components.flatMap(::components) else emptyList()
+        val tool = QrGeneratorTool()
+        val tab = UtilityTab(8, tool, "QR", "Copy this QR image", emptyMap(), "UTF-8", LineEnding.LF)
+        UtilityExecutor(workerCount = 1).use { executor ->
+            lateinit var view: UtilityTabView
+            lateinit var frame: javax.swing.JFrame
+            onEdt {
+                view = UtilityTabView(tab, executor, settings = UtilityTabSettings(validationDelayMillis = 10))
+                frame = javax.swing.JFrame("QR image workflow")
+                frame.contentPane = view
+                frame.setSize(1100, 850)
+                frame.isVisible = true
+                assertTrue(view.run())
+            }
+            fun capture(name: String) {
+                val directory = java.nio.file.Path.of("build", "reports", "ux-followup")
+                java.nio.file.Files.createDirectories(directory)
+                val image = BufferedImage(view.width, view.height, BufferedImage.TYPE_INT_RGB)
+                val graphics = image.createGraphics()
+                try {
+                    view.printAll(graphics)
+                } finally {
+                    graphics.dispose()
+                }
+                ImageIO.write(image, "png", directory.resolve("$name.png").toFile())
+            }
+            try {
+                awaitIdle { !view.running }
+                onEdt {
+                    val preview = components(view).filterIsInstance<ImagePreviewPanel>().single()
+                    assertEquals(ImageZoom.FIT, preview.view.zoom)
+                    var copied: Transferable? = null
+                    preview.clipboardWriter = { copied = it }
+                    preview.copyButton.doClick(0)
+                    val image = assertNotNull(copied).getTransferData(DataFlavor.imageFlavor) as BufferedImage
+                    assertEquals(512, image.width)
+                    val request = UtilityRequest(ClipboardImageReader.encodePng(image), null, emptyMap(),
+                        Charsets.UTF_8, CancellationToken.NEVER, ProgressSink.IGNORED)
+                    assertEquals("Copy this QR image", QrReaderTool().run(request).output.toString(Charsets.UTF_8))
+                    val tabs = components(view).filterIsInstance<javax.swing.JTabbedPane>().single {
+                        (0 until it.tabCount).any { index -> it.getTitleAt(index) == "Preview" }
+                    }
+                    tabs.selectedIndex = (0 until tabs.tabCount).single { tabs.getTitleAt(it) == "Preview" }
+                    frame.validate()
+                }
+                onEdt {
+                    capture("qr-generated")
+                    view.useOutputAsInput()
+                }
+                awaitIdle { !view.running && components(view).filterIsInstance<ImageInputPanel>().single().imagePreview.view.image != null }
+                onEdt {
+                    assertEquals(QrGeneratorTool.READ, tab.options[QrGeneratorTool.ACTION])
+                    assertEquals("Copy this QR image", view.outputEditor.text)
+                    frame.validate()
+                }
+                onEdt { capture("qr-read") }
+            } finally {
+                onEdt { view.close(); frame.dispose() }
+            }
+        }
+    }
+
+    @Test
     fun qrReaderAndCombinedToolAcceptPastedImageContent() {
+        fun components(root: Component): List<Component> =
+            listOf(root) + if (root is Container) root.components.flatMap(::components) else emptyList()
         val reader = QrReaderTool()
         val sampleBytes = assertNotNull(reader.descriptor.examples.single().binaryInput).bytes
         val image = assertNotNull(ImageIO.read(ByteArrayInputStream(sampleBytes)))
@@ -232,17 +300,24 @@ class ImageInputTest {
                     if (utility is QrReaderTool) {
                         assertNotNull(view.imageInput).pasteButton.doClick()
                     } else {
-                        fun components(root: Component): List<Component> =
-                            listOf(root) + if (root is Container) root.components.flatMap(::components) else emptyList()
                         components(view).filterIsInstance<JButton>().single { it.accessibleContext.accessibleName == "Paste image" }.doClick()
                     }
                 }
                 try {
                     awaitIdle { tab.binaryInput != null }
+                    awaitIdle { components(view).filterIsInstance<ImageInputPanel>().single().imagePreview.view.image != null }
                     onEdt {
                         val bytes = assertNotNull(tab.binaryInput).bytes
                         val request = UtilityRequest(bytes, null, tab.options, Charsets.UTF_8, CancellationToken.NEVER, ProgressSink.IGNORED)
                         assertEquals("Hello, world!", utility.run(request).output.toString(Charsets.UTF_8))
+                        val preview = components(view).filterIsInstance<ImageInputPanel>().single().imagePreview
+                        var copied: Transferable? = null
+                        preview.clipboardWriter = { copied = it }
+                        preview.copyButton.doClick(0)
+                        val raw = assertNotNull(copied).getTransferData(DataFlavor.imageFlavor) as BufferedImage
+                        assertEquals(image.width, raw.width)
+                        assertEquals(image.height, raw.height)
+                        assertEquals("Hello, world!", reader.run(request.copy(input = ClipboardImageReader.encodePng(raw))).output.toString(Charsets.UTF_8))
                     }
                 } finally {
                     onEdt { view.close() }

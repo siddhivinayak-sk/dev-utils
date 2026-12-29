@@ -431,7 +431,7 @@ class HttpClientPanel(
         val env = JPanel(WrapLayout(FlowLayout.LEFT))
         env.add(JLabel(Messages.text("http.env")))
         env.add(envBox)
-        env.add(HttpUi.iconButton("http.env.edit", ActionIcons.RENAME) { editEnvironment() })
+        env.add(ActionButtons.button("http.env.manage", ActionIcons.RENAME, primary = true) { manageEnvironments() })
         env.add(HttpUi.iconButton("http.env.new", ActionIcons.NEW_COLLECTION) { newEnvironment() })
         val settings = JPanel(WrapLayout(FlowLayout.LEFT))
         settings.add(JLabel(Messages.text("http.request.timeout")))
@@ -870,13 +870,78 @@ class HttpClientPanel(
 
     private fun newEnvironment() {
         val name = DialogSupport.input(this, Messages.text("http.env.name"), Messages.text("http.title"))?.trim().orEmpty()
-        if (name.isEmpty() || session.environments.environments.any { it.name == name }) return
+        if (name.isEmpty()) return
+        if (session.environments.environments.any { it.name == name }) {
+            DialogSupport.message(this, Messages.text("http.env.duplicate"), Messages.text("http.title"), JOptionPane.WARNING_MESSAGE)
+            return
+        }
         session.environments = session.environments.copy(environments = session.environments.environments + HttpEnvironment(name)).select(name)
         refreshEnvironments()
     }
 
-    private fun editEnvironment() {
-        val active = session.environments.active ?: return
+    private fun manageEnvironments() {
+        val choices = JComboBox<String>()
+        choices.accessibleContext.accessibleName = Messages.text("http.env")
+        val edit = HttpUi.iconButton("http.env.edit", ActionIcons.RENAME) {
+            choices.selectedItem?.let { name ->
+                session.environments.environments.firstOrNull { it.name == name }?.let(::editEnvironment)
+            }
+        }
+        val rename = HttpUi.iconButton("http.env.rename", ActionIcons.RENAME) {
+            val old = choices.selectedItem as? String ?: return@iconButton
+            val name = DialogSupport.input(this, Messages.text("http.env.name"), Messages.text("http.title"), old)?.trim()
+                ?.takeIf { it.isNotEmpty() } ?: return@iconButton
+            if (session.environments.environments.any { it.name == name && it.name != old }) {
+                DialogSupport.message(this, Messages.text("http.env.duplicate"), Messages.text("http.title"), JOptionPane.WARNING_MESSAGE)
+                return@iconButton
+            }
+            session.environments = session.environments.copy(
+                environments = session.environments.environments.map { if (it.name == old) it.copy(name = name) else it },
+                activeName = if (session.environments.activeName == old) name else session.environments.activeName
+            )
+            choices.removeItem(old)
+            choices.addItem(name)
+            choices.selectedItem = name
+            refreshEnvironments()
+        }
+        val delete = HttpUi.iconButton("http.env.delete", ActionIcons.DELETE) {
+            val name = choices.selectedItem as? String ?: return@iconButton
+            if (DialogSupport.confirm(this, Messages.text("http.env.deleteConfirm", name), Messages.text("http.title"),
+                    JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.YES_OPTION) return@iconButton
+            session.environments = session.environments.copy(
+                environments = session.environments.environments.filterNot { it.name == name },
+                activeName = session.environments.activeName?.takeUnless { it == name }
+            )
+            choices.removeItem(name)
+            refreshEnvironments()
+        }
+        fun refreshChoices() {
+            val selection = choices.selectedItem
+            choices.removeAllItems()
+            session.environments.environments.forEach { choices.addItem(it.name) }
+            choices.selectedItem = session.environments.activeName ?: selection ?: choices.selectedItem
+        }
+        choices.addActionListener {
+            listOf(edit, rename, delete).forEach { it.isEnabled = choices.selectedIndex >= 0 }
+        }
+        val controls = JPanel(WrapLayout(FlowLayout.LEFT)).apply {
+            add(ActionButtons.button("http.env.new", ActionIcons.ADD, primary = true) { newEnvironment(); refreshChoices() })
+            add(edit)
+            add(rename)
+            add(delete)
+        }
+        refreshChoices()
+        listOf(edit, rename, delete).forEach { it.isEnabled = choices.selectedIndex >= 0 }
+        val panel = JPanel(BorderLayout(6, 6)).apply {
+            add(JLabel(Messages.text("http.env.manageHelp")), BorderLayout.NORTH)
+            add(choices, BorderLayout.CENTER)
+            add(controls, BorderLayout.SOUTH)
+            preferredSize = Dimension(480, 120)
+        }
+        DialogSupport.message(this, panel, Messages.text("http.env.manage"), JOptionPane.PLAIN_MESSAGE)
+    }
+
+    private fun editEnvironment(active: HttpEnvironment) {
         val area = HttpUi.editArea(Messages.text("http.env.variables"), ENV_ROWS)
         area.text = active.variables.joinToString("\n") {
             val value = if (it.secret && !session.reveal) SecretMasker.mask(it.value) else it.value

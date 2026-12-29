@@ -33,9 +33,16 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
-enum class ImageZoom { FIT, ACTUAL }
+enum class ImageZoom { FIT, ACTUAL, CUSTOM }
 
-class ImageCompareView(val image: BufferedImage?) : JPanel(null), Scrollable {
+class ImageCompareView(image: BufferedImage?) : JPanel(null), Scrollable {
+    var image: BufferedImage? = image
+        set(value) {
+            field = value
+            zoom = ImageZoom.FIT
+        }
+    var scale: Double = 1.0
+        private set
     var zoom: ImageZoom = ImageZoom.FIT
         set(value) {
             field = value
@@ -48,13 +55,27 @@ class ImageCompareView(val image: BufferedImage?) : JPanel(null), Scrollable {
         return when (zoom) {
             ImageZoom.ACTUAL -> Dimension(picture.width, picture.height)
             ImageZoom.FIT -> Dimension(min(picture.width, FIT_HINT), min(picture.height, FIT_HINT))
+            ImageZoom.CUSTOM -> Dimension(scaled(picture.width, scale), scaled(picture.height, scale))
         }
     }
 
     fun displayedSize(): Dimension {
         val picture = image ?: return Dimension(0, 0)
-        val scale = if (zoom == ImageZoom.FIT) fitScale(picture.width, picture.height, width, height) else 1.0
+        val scale = currentScale()
         return Dimension(scaled(picture.width, scale), scaled(picture.height, scale))
+    }
+
+    fun currentScale(): Double = image?.let {
+        when (zoom) {
+            ImageZoom.FIT -> fitScale(it.width, it.height, width, height)
+            ImageZoom.ACTUAL -> 1.0
+            ImageZoom.CUSTOM -> scale
+        }
+    } ?: 1.0
+
+    fun zoomBy(multiplier: Double) {
+        scale = (currentScale() * multiplier).coerceIn(0.05, 16.0)
+        zoom = ImageZoom.CUSTOM
     }
 
     override fun paintComponent(graphics: Graphics) {
@@ -108,6 +129,8 @@ class ImageComparePanel(val comparison: PreviewModel.ImageComparison) : JPanel(B
     val headerLabel = JLabel(header(comparison))
     val fitButton = JToggleButton(Messages.text("preview.compare.fit"))
     val actualButton = JToggleButton(Messages.text("preview.compare.actual"))
+    val zoomInButton = ActionButtons.button("preview.image.zoomIn", ActionIcons.ZOOM_IN) { zoomBy(1.25) }
+    val zoomOutButton = ActionButtons.button("preview.image.zoomOut", ActionIcons.ZOOM_OUT) { zoomBy(0.8) }
     val beforeCaption = JLabel(caption(BEFORE_KEY, comparison.before))
     val afterCaption = JLabel(caption(AFTER_KEY, comparison.after))
     val beforeView = ImageCompareView(decode(comparison.before.image.pngBytes))
@@ -115,6 +138,7 @@ class ImageComparePanel(val comparison: PreviewModel.ImageComparison) : JPanel(B
     val beforeScroll = JScrollPane()
     val afterScroll = JScrollPane()
     private var syncing = false
+    private val zoomGroup = ButtonGroup()
 
     var zoom: ImageZoom = ImageZoom.FIT
         private set
@@ -131,9 +155,8 @@ class ImageComparePanel(val comparison: PreviewModel.ImageComparison) : JPanel(B
         actualButton.toolTipText = Messages.text("preview.compare.actual.tooltip")
         ActionButtons.configure(fitButton, ActionIcons.FIT)
         ActionButtons.configure(actualButton, ActionIcons.ACTUAL_SIZE)
-        val group = ButtonGroup()
-        group.add(fitButton)
-        group.add(actualButton)
+        zoomGroup.add(fitButton)
+        zoomGroup.add(actualButton)
         fitButton.isSelected = true
         fitButton.addActionListener { applyZoom(ImageZoom.FIT) }
         actualButton.addActionListener { applyZoom(ImageZoom.ACTUAL) }
@@ -159,11 +182,20 @@ class ImageComparePanel(val comparison: PreviewModel.ImageComparison) : JPanel(B
         }
     }
 
+    private fun zoomBy(multiplier: Double) {
+        beforeView.zoomBy(multiplier)
+        afterView.zoomBy(multiplier)
+        zoom = ImageZoom.CUSTOM
+        zoomGroup.clearSelection()
+    }
+
     private fun buildToolbar(): JPanel {
-        val buttons = JPanel(FlowLayout(FlowLayout.TRAILING, GAP, 0))
+        val buttons = JPanel(WrapLayout(FlowLayout.TRAILING, GAP, 0))
         buttons.isOpaque = false
         buttons.add(fitButton)
         buttons.add(actualButton)
+        buttons.add(zoomOutButton)
+        buttons.add(zoomInButton)
         buttons.getAccessibleContext().accessibleName = Messages.text("preview.compare.zoom")
         val toolbar = JPanel(BorderLayout(GAP * 2, 0))
         toolbar.border = BorderFactory.createEmptyBorder(GAP, GAP, GAP, GAP)

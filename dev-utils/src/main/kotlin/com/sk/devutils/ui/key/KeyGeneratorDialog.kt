@@ -54,6 +54,7 @@ class KeyGeneratorPanel(
     val statusLabel = JLabel(" ")
     val publicLabel = JLabel(Messages.text("option.key.generator.public"))
     val publicArea = JTextArea(PREVIEW_ROWS, PREVIEW_COLUMNS)
+    private val publicScroll = JScrollPane(publicArea)
     val copyPublicButton = button("option.key.generator.copyPublic") { generated?.publicText?.let { copied(it, "public") } }
     val copyPrivateButton = button("option.key.generator.copyPrivate") { generated?.privateText?.let { copied(it, "private") } }
 
@@ -68,10 +69,13 @@ class KeyGeneratorPanel(
     val pairText: String?
         get() = generated?.pairText
 
+    val hasPublicKey: Boolean
+        get() = !controller.keyTypeOf(form.state.values).symmetric
+
     init {
         ActionButtons.configure(generateButton, ActionIcons.GENERATE, primary = true)
-        ActionButtons.configure(copyPublicButton, ActionIcons.COPY)
-        ActionButtons.configure(copyPrivateButton, ActionIcons.COPY)
+        ActionButtons.configure(copyPublicButton, ActionIcons.COPY_PUBLIC)
+        ActionButtons.configure(copyPrivateButton, ActionIcons.COPY_PRIVATE)
         border = BorderFactory.createEmptyBorder(GAP, GAP, GAP, GAP)
         publicArea.isEditable = false
         publicArea.lineWrap = true
@@ -79,7 +83,7 @@ class KeyGeneratorPanel(
         publicArea.accessibleContext.accessibleName = Messages.text("option.key.generator.public")
         publicLabel.labelFor = publicArea
         statusLabel.accessibleContext.accessibleName = Messages.text("option.key.generator.status.accessible")
-        form.addChangeListener { invalidateKey() }
+        form.addChangeListener { invalidateKey(); refresh() }
         val actions = JPanel(FlowLayout(FlowLayout.LEADING, GAP, 0)).apply {
             add(generateButton)
             add(copyPublicButton)
@@ -93,7 +97,7 @@ class KeyGeneratorPanel(
         val preview = JPanel(BorderLayout(0, GAP)).apply {
             add(statusLabel, BorderLayout.NORTH)
             add(publicLabel, BorderLayout.CENTER)
-            add(JScrollPane(publicArea), BorderLayout.SOUTH)
+            add(publicScroll, BorderLayout.SOUTH)
         }
         add(north, BorderLayout.NORTH)
         add(preview, BorderLayout.CENTER)
@@ -151,9 +155,10 @@ class KeyGeneratorPanel(
         generateButton.isEnabled = !generating
         copyPublicButton.isEnabled = key?.publicText != null
         copyPrivateButton.isEnabled = key != null
-        val hasPublic = controller.context.keyTypes.any { !it.symmetric }
-        publicLabel.isVisible = hasPublic
-        publicArea.isVisible = hasPublic
+        publicLabel.isVisible = hasPublicKey
+        publicArea.isVisible = hasPublicKey
+        publicScroll.isVisible = hasPublicKey
+        copyPublicButton.isVisible = hasPublicKey
         stateListener?.invoke()
         revalidate()
         repaint()
@@ -215,7 +220,7 @@ class KeyGeneratorDialog(parent: Component, context: KeyFieldContext) :
             add(useButton)
             add(cancelButton)
         }
-        usePairButton.isVisible = context.keyTypes.any { !it.symmetric }
+        usePairButton.isVisible = panel.hasPublicKey
         rootPane.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), CANCEL_KEY)
         rootPane.actionMap.put(CANCEL_KEY, cancelAction)
         rootPane.defaultButton = panel.generateButton
@@ -226,8 +231,11 @@ class KeyGeneratorDialog(parent: Component, context: KeyFieldContext) :
         useButton.isEnabled = false
         usePairButton.isEnabled = false
         panel.stateListener = {
+            val resize = usePairButton.isVisible != panel.hasPublicKey
             useButton.isEnabled = panel.fieldText != null
             usePairButton.isEnabled = panel.pairText != null
+            usePairButton.isVisible = panel.hasPublicKey
+            if (resize) pack()
         }
         pack()
         DialogSupport.prepare(this, DialogSupport.windowOf(parent), panel.generateButton)

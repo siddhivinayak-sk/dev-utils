@@ -36,6 +36,8 @@ Output contains a PNG file for Generate or decoded text for Read. Preview displa
 ## Using the output
 Save generated output as a PNG. Ensure enough contrast and avoid cropping the white border. A decoded URL is not opened automatically; inspect it before visiting.
 
+Image previews start fitted to the available space. Use Zoom in, Zoom out, Fit or Actual size to inspect the code. Copy raw image places the original-resolution image on the system clipboard using the native image format, so it can be pasted into Paint or another image editor. This is available both in the generated image preview and beside a loaded image in Read mode. Base64 and data URI copies remain available in the binary output controls and have distinct copy icons. Zooming never resamples the image placed on the clipboard.
+
 ## Examples
 Generate a code containing `Hello, world!`.
 

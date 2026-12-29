@@ -91,7 +91,8 @@ class UtilityScreenReviewTest {
         components(view).filterIsInstance<JButton>().filter {
             it.accessibleContext.accessibleName?.startsWith("Copy") == true
         }.forEach {
-            if (it.icon !== ActionIcons.copy())
+            if (it.icon !in listOf(ActionIcons.COPY, ActionIcons.COPY_BASE64, ActionIcons.COPY_DATA_URI,
+                    ActionIcons.COPY_IMAGE, ActionIcons.COPY_PUBLIC, ActionIcons.COPY_PRIVATE).map(ActionIcons::icon))
                 problems += "$scope: inconsistent Copy icon: ${it.accessibleContext.accessibleName}"
         }
     }

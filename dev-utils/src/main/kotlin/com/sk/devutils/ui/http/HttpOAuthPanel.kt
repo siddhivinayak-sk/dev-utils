@@ -80,6 +80,7 @@ class HttpOAuthPanel(
     private val audience = JTextField(20)
     private val resource = JTextField(20)
     private val redirectPort = JSpinner(SpinnerNumberModel(0, 0, 65535, 1))
+    private val randomPort = JCheckBox(Messages.text("http.oauth.randomPort"), true)
     private val redirectValue = JTextField(30).apply { isEditable = false }
     private val redirectIp = JRadioButton(Messages.text("http.oauth.redirectIp"), true)
     private val redirectName = JRadioButton(Messages.text("http.oauth.redirectName"))
@@ -150,7 +151,15 @@ class HttpOAuthPanel(
         add(Messages.text("http.oauth.audience"), audience)
         add(Messages.text("http.oauth.resource"), resource)
         val redirectControls = JPanel(BorderLayout(6, 0))
-        redirectControls.add(redirectPort, BorderLayout.WEST)
+        val portControls = JPanel(WrapLayout(FlowLayout.LEFT, 4, 0))
+        randomPort.toolTipText = Messages.text("http.oauth.randomPort.tooltip")
+        randomPort.accessibleContext.accessibleName = randomPort.text
+        redirectPort.accessibleContext.accessibleName = Messages.text("http.oauth.port")
+        redirectPort.toolTipText = Messages.text("http.oauth.port.tooltip")
+        redirectPort.isEnabled = false
+        portControls.add(randomPort)
+        portControls.add(redirectPort)
+        redirectControls.add(portControls, BorderLayout.NORTH)
         redirectControls.add(button("http.oauth.showRedirect") { showRedirect() }, BorderLayout.EAST)
         redirectControls.add(redirectValue, BorderLayout.CENTER)
         add(Messages.text("http.oauth.redirect"), redirectControls)
@@ -215,7 +224,7 @@ class HttpOAuthPanel(
         outcome.add(HttpUi.scroll(output), BorderLayout.CENTER)
         outcome.minimumSize = Dimension(0, 120)
         add(actions, BorderLayout.NORTH)
-        add(HttpUi.splitPane(JSplitPane.VERTICAL_SPLIT, configuration, outcome).apply {
+        add(HttpUi.splitPane(JSplitPane.VERTICAL_SPLIT, configuration, outcome, 0.6).apply {
             name = "http.oauth.configurationOutcome"
         }, BorderLayout.CENTER)
         add(status, BorderLayout.SOUTH)
@@ -260,9 +269,11 @@ class HttpOAuthPanel(
         grantBox.addActionListener { updateFields() }
         authBox.addActionListener { updateFields() }
         redirectPort.addChangeListener {
-            reservedListener?.close()
-            reservedListener = null
-            redirectValue.text = ""
+            if (reservedListener?.let { URI(it.redirectUri).port != (redirectPort.value as Number).toInt() } != false) {
+                reservedListener?.close()
+                reservedListener = null
+                redirectValue.text = ""
+            }
         }
         fun resetRedirect() {
             reservedListener?.close()
@@ -271,6 +282,10 @@ class HttpOAuthPanel(
             updateFields()
         }
         redirectIp.addActionListener { resetRedirect() }
+        randomPort.addActionListener {
+            redirectPort.isEnabled = !randomPort.isSelected
+            resetRedirect()
+        }
         redirectName.addActionListener { resetRedirect() }
         redirectHost.document.addDocumentListener(object : javax.swing.event.DocumentListener {
             override fun insertUpdate(e: javax.swing.event.DocumentEvent) = resetRedirect()
@@ -343,7 +358,7 @@ class HttpOAuthPanel(
         revocationUrl = revokeUrl.text.trim().ifEmpty { null },
         introspectionUrl = introspectUrl.text.trim().ifEmpty { null },
         deviceAuthorizationUrl = deviceAuthUrl.text.trim().ifEmpty { null },
-        redirectPort = (redirectPort.value as Number).toInt(),
+        redirectPort = callbackPort(),
         redirectHost = if (redirectIp.isSelected) "127.0.0.1" else redirectHost.text.trim()
     )
 
@@ -377,9 +392,10 @@ class HttpOAuthPanel(
             redirectValue.text = it.redirectUri
             return
         }
-        val port = (redirectPort.value as Number).toInt()
+        val port = callbackPort()
         try {
             val listener = LoopbackListener(port, host = if (redirectIp.isSelected) "127.0.0.1" else redirectHost.text.trim())
+            rememberPort(listener)
             reservedListener = listener
             redirectValue.text = listener.redirectUri
         } catch (failure: java.io.IOException) {
@@ -387,6 +403,12 @@ class HttpOAuthPanel(
         } catch (failure: IllegalArgumentException) {
             status.text = HttpUi.failureText(failure)
         }
+    }
+
+    private fun callbackPort(): Int = if (randomPort.isSelected) 0 else (redirectPort.value as Number).toInt()
+
+    private fun rememberPort(listener: LoopbackListener) {
+        redirectPort.value = URI(listener.redirectUri).port
     }
 
     private fun runner(cancel: CancellationToken = workerToken.get() ?: CancellationToken.NEVER) = OAuthFlowRunner(
@@ -519,6 +541,7 @@ class HttpOAuthPanel(
         check(activeListener == null) { Messages.text("http.oauth.authorizationBusy") }
         val listener = reservedListener ?: LoopbackListener(config.redirectPort, host = config.redirectHost)
         reservedListener = null
+        rememberPort(listener)
         activeListener = listener
         redirectValue.text = listener.redirectUri
         return listener
@@ -730,6 +753,8 @@ class HttpOAuthPanel(
         grantBox.selectedItem = OAuthGrant.CLIENT_CREDENTIALS
         authBox.selectedItem = OAuthClientAuth.CLIENT_SECRET_BASIC
         redirectPort.value = 0
+        randomPort.isSelected = true
+        redirectPort.isEnabled = false
         redirectIp.isSelected = true
         redirectHost.text = "localhost"
         redirectHost.isEnabled = false

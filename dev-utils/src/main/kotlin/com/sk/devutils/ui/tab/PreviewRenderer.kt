@@ -12,7 +12,6 @@ import java.io.ByteArrayInputStream
 import java.io.StringReader
 import java.util.Hashtable
 import javax.imageio.ImageIO
-import javax.swing.ImageIcon
 import javax.swing.JComponent
 import javax.swing.JEditorPane
 import javax.swing.JLabel
@@ -83,13 +82,11 @@ class PreviewRenderer(private val appearanceService: AppearanceService?) {
     private fun image(preview: PreviewModel.Image): JComponent {
         val image = ImageIO.read(ByteArrayInputStream(preview.pngBytes))
             ?: throw IllegalArgumentException("The preview image could not be decoded")
-        val label = JLabel(ImageIcon(image))
-        label.horizontalAlignment = SwingConstants.CENTER
         val caption = JLabel(
             Messages.text("preview.image.caption", preview.width.toString(), preview.height.toString(), preview.format)
         )
         val panel = JPanel(BorderLayout())
-        panel.add(JScrollPane(label), BorderLayout.CENTER)
+        panel.add(ImagePreviewPanel(image), BorderLayout.CENTER)
         panel.add(caption, BorderLayout.SOUTH)
         return panel
     }

@@ -76,6 +76,10 @@ class ImageComparePanelTest {
             assertEquals(ImageZoom.ACTUAL, panel.afterView.zoom)
             assertEquals(Dimension(800, 400), panel.beforeView.preferredSize)
             assertEquals(Dimension(800, 400), panel.beforeView.displayedSize())
+            panel.zoomInButton.doClick(0)
+            assertEquals(ImageZoom.CUSTOM, panel.zoom)
+            assertEquals(Dimension(1000, 500), panel.beforeView.preferredSize)
+            assertEquals(Dimension(500, 250), panel.afterView.preferredSize)
             panel.fitButton.doClick()
             assertEquals(ImageZoom.FIT, panel.afterView.zoom)
         }

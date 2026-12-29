@@ -319,7 +319,7 @@ object TextSearchActions {
     )
 
     private val allStatistics = searchAction(
-        "stats.all", statistics, "All Statistics", "Compute all text statistics together",
+        "stats.all", statistics, "Statistics", "Compute all text statistics together",
         listOf("count", "characters", "words", "lines", "bytes", "frequency"),
         listOf(CHARSET_PARAMETER, topWords), span = Span.EXACT
     ) { context ->
@@ -330,7 +330,7 @@ object TextSearchActions {
         }
     }
 
-    val all: List<TextAction> = searchActions + markActions + extractionActions + selectionActions + listOf(allStatistics) + statisticsActions
+    val all: List<TextAction> = searchActions + markActions + extractionActions + selectionActions + listOf(allStatistics)
 
     fun catalog(): TextActionCatalog = TextActionCatalog(all)
 }

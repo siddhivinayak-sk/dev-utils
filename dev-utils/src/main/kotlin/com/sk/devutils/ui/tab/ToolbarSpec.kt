@@ -45,7 +45,7 @@ object ToolbarSpec {
         ToolbarEntry(SEPARATOR_PREFIX + "run", ToolbarKind.SEPARATOR),
         ToolbarEntry(AUTO_RUN, ToolbarKind.TOGGLE, ActionIcons.AUTO_RUN, "toolbar.autoRun"),
         ToolbarEntry(SEPARATOR_PREFIX + "autoRun", ToolbarKind.SEPARATOR),
-        ToolbarEntry(USE_AS_INPUT, ToolbarKind.BUTTON, ActionIcons.SWAP, "toolbar.useAsInput", ShortcutActions.USE_OUTPUT),
+        ToolbarEntry(USE_AS_INPUT, ToolbarKind.BUTTON, ActionIcons.OUTPUT_TO_INPUT, "toolbar.useAsInput", ShortcutActions.USE_OUTPUT),
         ToolbarEntry(SEPARATOR_PREFIX + "io", ToolbarKind.SEPARATOR),
         ToolbarEntry(PRESETS, ToolbarKind.CUSTOM, labelKey = "toolbar.presets"),
         ToolbarEntry(SEPARATOR_PREFIX + "presets", ToolbarKind.SEPARATOR),

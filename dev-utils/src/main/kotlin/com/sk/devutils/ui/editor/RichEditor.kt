@@ -202,6 +202,12 @@ class RichEditor(
         refreshFormatAvailability()
     }
 
+    fun addToolbarAction(action: Action, icon: String) {
+        val toolbar = components.filterIsInstance<JToolBar>().single()
+        toolbar.add(ActionButtons.configure(JButton(action), icon))
+        toolbar.revalidate()
+    }
+
     fun loadBytes(bytes: ByteArray, charset: Charset? = null) {
         val decoded = EditorCharsets.decode(bytes, charset)
         currentCharset = decoded.charset

@@ -837,9 +837,14 @@ class UtilityTabView(
         binaryInput = input
         tab.binaryInput = input
         binaryLabel.text = Messages.text("tab.binary.loaded", input.fileName, DropNotices.formatSize(input.size.toLong()))
-        binaryBanner.isVisible = imageInput == null
+        binaryBanner.isVisible = imageInput == null && qrImageClipboard == null
         inputEditor.placeholder = null
         imageInput?.show(input)
+        qrImageClipboard?.let {
+            it.show(input)
+            primaryContent.remove(inputEditor)
+            primaryContent.add(it, BorderLayout.CENTER)
+        }
         updateDerived(derivedFor(input))
         optionForm.state.beginValidation()
         scheduleValidation()
@@ -853,6 +858,11 @@ class UtilityTabView(
         binaryBanner.isVisible = false
         if (primaryInputPanel != null) inputEditor.placeholder = InputCaptionText.primaryPlaceholder(descriptor)
         imageInput?.clear()
+        qrImageClipboard?.let {
+            it.clear()
+            primaryContent.remove(it)
+            primaryContent.add(inputEditor, BorderLayout.CENTER)
+        }
         updateDerived(emptyMap())
         revalidate()
     }
@@ -1208,6 +1218,9 @@ class UtilityTabView(
     }
 
     private fun configureEditors() {
+        if (acceptsInput && dedicatedPanel == null) {
+            outputEditor.addToolbarAction(useOutputAction, ActionIcons.OUTPUT_TO_INPUT)
+        }
         outputEditor.copiedListener = ::reportCopied
         binaryOutput.hexEditor.copiedListener = ::reportCopied
         inputEditor.clipboardSource = clipboardSource

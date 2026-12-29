@@ -42,7 +42,7 @@ data class ImageMetadata(
     )
 }
 
-class LoadedImage(val metadata: ImageMetadata, val thumbnail: BufferedImage?)
+class LoadedImage(val metadata: ImageMetadata, val thumbnail: BufferedImage?, val image: BufferedImage? = thumbnail)
 
 object ImageInputPreview {
     const val THUMBNAIL_SIZE = 240
@@ -57,7 +57,7 @@ object ImageInputPreview {
             val decoded = ImageConvertCodecs.decode(input.bytes, maxPixels)
             val image = decoded.image
             val metadata = ImageMetadata(name, knownFormat(decoded.format) ?: sniffedFormat(input.bytes), image.width, image.height, size)
-            LoadedImage(metadata, thumbnail(image, THUMBNAIL_SIZE))
+            LoadedImage(metadata, thumbnail(image, THUMBNAIL_SIZE), image)
         } catch (limit: ImageConvertPixelLimitExceeded) {
             LoadedImage(ImageMetadata(name, sniffedFormat(input.bytes), clamp(limit.width), clamp(limit.height), size), null)
         } catch (unreadable: ImageConvertFormatException) {

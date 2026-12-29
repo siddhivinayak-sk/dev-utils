@@ -70,8 +70,10 @@ class TextSearchActionsTest {
         assertEquals("banana", output("extract.lines.copy.nonmatching", input, mapOf("pattern" to "\\d", "mode" to "regex")))
         assertEquals("12\n3.5", output("extract.numbers", input, emptyMap()))
         assertEquals("a@b.io", output("extract.emails", "mail a@b.io.", emptyMap()))
-        assertEquals("Lines: 3", output("stats.lines", input, emptyMap()))
-        assertEquals("1\ta\n1\tb", output("stats.word.frequency", "a b", emptyMap()))
+        assertTrue(output("stats.all", input, emptyMap()).contains("Lines: 3"))
+        assertTrue(output("stats.all", "a b", emptyMap()).contains("1\ta\n1\tb"))
+        val statistics = catalog.byGroup(TextActionGroup.STATISTICS)
+        assertEquals(listOf("Statistics"), statistics.map { it.name })
     }
 
     @Test

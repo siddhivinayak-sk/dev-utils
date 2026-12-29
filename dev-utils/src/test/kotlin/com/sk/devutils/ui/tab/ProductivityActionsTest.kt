@@ -188,7 +188,11 @@ class ProductivityActionsTest {
             onEdt {
                 assertEquals("aGVsbG8gd29ybGQ=", view.outputEditor.text)
                 assertTrue(view.useOutputAction.isEnabled)
-                view.useOutputAction.actionPerformed(null)
+                val reuse = view.outputEditor.components.filterIsInstance<javax.swing.JToolBar>().single()
+                    .components.filterIsInstance<javax.swing.JButton>().single { it.action === view.useOutputAction }
+                assertTrue(reuse.isEnabled)
+                assertEquals(com.sk.devutils.ui.shell.ActionIcons.icon(com.sk.devutils.ui.shell.ActionIcons.OUTPUT_TO_INPUT), reuse.icon)
+                reuse.doClick(0)
                 assertEquals("aGVsbG8gd29ybGQ=", view.inputEditor.text)
                 assertEquals("DECODE", view.optionForm.state.values["mode"])
                 assertEquals("DECODE", source.options["mode"])

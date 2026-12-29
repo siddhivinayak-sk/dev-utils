@@ -50,6 +50,7 @@ class ImageInputPanel(
     val openButton = JButton(Messages.text("image.input.open"))
     val pasteButton = JButton(Messages.text("image.input.paste"))
     val thumbnailLabel = JLabel("", SwingConstants.CENTER)
+    val imagePreview = ImagePreviewPanel(null, onReport)
     val nameLabel = JLabel()
     val formatLabel = JLabel()
     val dimensionsLabel = JLabel()
@@ -113,6 +114,7 @@ class ImageInputPanel(
         metadata = pending
         showMetadata(pending, Messages.text("image.input.loading"))
         thumbnailLabel.icon = null
+        imagePreview.setImage(null)
         accessible(thumbnailLabel, "image.input.thumbnail.loading")
         cards.show(this, LOADED_CARD)
         revalidate()
@@ -133,6 +135,7 @@ class ImageInputPanel(
         input = null
         metadata = null
         thumbnailLabel.icon = null
+        imagePreview.setImage(null)
         accessible(thumbnailLabel, "image.input.thumbnail.empty")
         cards.show(this, EMPTY_CARD)
         revalidate()
@@ -152,6 +155,7 @@ class ImageInputPanel(
     override fun close() {
         closed = true
         generation++
+        imagePreview.setImage(null)
     }
 
     private fun encode(image: Image) {
@@ -182,6 +186,7 @@ class ImageInputPanel(
     }
 
     private fun apply(loaded: LoadedImage) {
+        imagePreview.setImage(loaded.image)
         metadata = loaded.metadata
         showMetadata(loaded.metadata, null)
         val thumbnail = loaded.thumbnail
@@ -189,6 +194,7 @@ class ImageInputPanel(
             thumbnailLabel.icon = null
             thumbnailLabel.text = Messages.text("image.input.thumbnail.unavailable")
             accessible(thumbnailLabel, "image.input.thumbnail.unavailable")
+            imagePreview.status.text = Messages.text("image.input.thumbnail.unavailable")
         } else {
             thumbnailLabel.text = ""
             thumbnailLabel.icon = ImageIcon(thumbnail)
@@ -243,18 +249,18 @@ class ImageInputPanel(
             text.add(label)
             text.add(Box.createVerticalStrut(LINE_GAP))
         }
-        val buttons = JPanel(FlowLayout(FlowLayout.LEADING, GAP, 0))
+        val buttons = JPanel(WrapLayout(FlowLayout.LEADING, GAP, 0))
         buttons.isOpaque = false
         buttons.alignmentX = Component.LEFT_ALIGNMENT
         listOf(replaceButton, loadedPasteButton, clearButton).forEach(buttons::add)
         text.add(Box.createVerticalStrut(LINE_GAP))
         text.add(buttons)
         val north = JPanel(BorderLayout(GAP * 2, 0))
-        north.add(thumbnailLabel, BorderLayout.WEST)
         north.add(text, BorderLayout.CENTER)
         val loaded = JPanel(BorderLayout())
         loaded.border = BorderFactory.createEmptyBorder(GAP * 2, GAP * 2, GAP * 2, GAP * 2)
         loaded.add(north, BorderLayout.NORTH)
+        loaded.add(imagePreview, BorderLayout.CENTER)
         return loaded
     }
 
