@@ -7,7 +7,7 @@ import java.time.Instant
 
 enum class OAuthClientAuth { CLIENT_SECRET_BASIC, CLIENT_SECRET_POST, NONE }
 
-enum class OAuthGrant { CLIENT_CREDENTIALS, AUTHORIZATION_CODE_PKCE, PASSWORD, REFRESH_TOKEN, IMPLICIT, DEVICE_CODE, TOKEN_EXCHANGE }
+enum class OAuthGrant { CLIENT_CREDENTIALS, AUTHORIZATION_CODE_PKCE, AUTHORIZATION_CODE, PASSWORD, REFRESH_TOKEN, IMPLICIT, DEVICE_CODE, TOKEN_EXCHANGE }
 
 data class OAuthTokenExchange(
     val subjectToken: String,
@@ -35,7 +35,8 @@ data class OAuthClientConfig(
     val redirectPort: Int = 0,
     val deviceAuthorizationUrl: String? = null,
     val tokenQuery: List<HttpField> = emptyList(),
-    val tokenHeaders: Map<String, String> = emptyMap()
+    val tokenHeaders: Map<String, String> = emptyMap(),
+    val redirectHost: String = "127.0.0.1"
 ) {
     override fun toString(): String = "OAuthClientConfig(tokenUrl=$tokenUrl, clientId=$clientId, clientAuth=$clientAuth)"
 }

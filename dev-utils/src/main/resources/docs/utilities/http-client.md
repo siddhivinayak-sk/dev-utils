@@ -8,19 +8,63 @@ Use it to try an API without a separate tool, to reproduce a request from a log 
 2. Type the request body into the Input editor. Leave it empty for no body. Type header lines into the second editor, one `Name: value` per line.
 3. Set Body content type if the guess (JSON when the body starts with `{` or `[`, otherwise plain text) is wrong.
 4. Add a Bearer token or Variables if the request needs them. Reference a variable as `{{name}}` in the URL, headers and body.
-5. Press Run (or Send in the HTTP panel). Read the response in the Output tab.
+5. Press Run (or Send / Ctrl+Enter in the HTTP panel). Read the response in the Output tab.
 6. Open the Traffic tab to inspect every exchange sent in this session.
-In the HTTP panel, use the Auth, Query, Headers and Body tabs to edit a request. Query, header and form tables allow multiple entries. Body types include raw content with an editable media type, form fields, multipart fields and files, binary files and GraphQL. The response includes a basic HTML preview.
+In the HTTP panel, Request contains a resizable vertical split: the request editor above and Response below, initially sharing the space equally. Sending leaves both visible and does not switch away from another workspace you opened while waiting. Drag the divider or use its collapse arrows to give either pane more room. The URL field expands with the window; Send also accepts Ctrl+Enter.
+
+Use the Auth, Query, Headers and Body tabs to edit a request. Settings contains timeout, HTTP version, follow redirects and optional warning dialogs. The environment selector and compact request-action icons remain above the editor; hover an icon for its action name. Query, header and form tables allow multiple entries. Body types include raw content with an editable media type, form fields, multipart fields and files, binary files and GraphQL. Raw JSON and XML use the shared rich editor with syntax highlighting, formatting and parsing warnings at the offending line/column. Invalid content is still submitted, so negative API tests remain possible. `+json` and `+xml` media types are recognised.
+
+Response -> HTML Preview uses JavaFX WebView, loaded only when the preview is selected. It preserves embedded and inline CSS rather than reducing the document to basic Swing HTML. Scripts, forms, navigation and external resources are disabled; linked stylesheets and external images will not load. The response preview limit is 1 MB and truncated responses show a notice. HTML/CSS requiring JavaScript or external resources cannot be reproduced completely.
 ### Environments and variables
 An Environment is a named set of variables, written one per line as `name=value`. Prefix a line with `secret:` to mask the value. Pick the active Environment in the Environment selector. Use New and Edit to manage them. If a `{{name}}` reference has no value in the active Environment, the tool lists the unresolved names and sends no request.
 ### Collections and history
-Save to collection stores the current request, with a name, in a Collection. Collections can contain folders and are saved to a file. History lists earlier requests and can be cleared with Clear history. Secrets are masked in history, Collections and Environments unless you choose to include them when you export.
+The compact Collections icon toolbar and labelled right-click menu provide New collection, New folder, New request, Rename, Move, Duplicate, Export and Delete. Icons have tooltips and accessible names, and selection-dependent actions are disabled when unavailable. Folders can contain subfolders and requests. Save to collection chooses a destination for the current request. Double-click a saved request or press Enter to edit it, then use Update selected request to replace it without making a duplicate. Move chooses a collection or folder; a folder cannot be moved into itself or its descendants. Moving a top-level collection changes its position before another collection. Destination lists display original collection names and folder paths without artificial number prefixes. Duplicate names are supported: selection uses the exact internal node location, never a name lookup. Delete operates on the selected node, including nested requests and duplicate names, and selects an adjacent item or its parent afterward. Move and Duplicate keep the resulting item selected. Right-click first selects the item under the pointer.
+
+Export writes the selected collection, folder or request as a portable Dev Utils collection; Export Postman exports the same selection as Collection v2.1. Import file restores exported collections. Collections are held in the current HTTP session; export to keep them after closing. History lists earlier requests and can be cleared with Clear history. Secrets are masked unless you choose to include them when you export.
 ### Authentication
 The HTTP panel supports None, Basic, Bearer, API key, Digest, custom header, AWS Signature V4, JWT Bearer, OAuth 1.0, Hawk, Akamai EdgeGrid and Atlassian ASAP. Credentials are masked on entry. Hawk response authentication is not verified. JWT and ASAP signing keys are not saved in exported collections and must be supplied again after import.
 
-Open OAuth 2.0 from the bearer controls or select the OAuth tab. Supported grants include client credentials, authorization code with PKCE, password, refresh token, token exchange, device code and the legacy implicit grant. Discover accepts an issuer or well-known configuration URL; metadata JSON or individual endpoints can also be supplied. The Additional parameters tab allows custom authorization query, token query, token headers and token body fields. Use Get token to run the grant, Refresh, Revoke and Introspect for the token, and Use as bearer to put the access token into the request. Token responses and Set-Cookie headers are displayed only with Reveal secrets and are not persisted with stored tokens.
+Open OAuth 2.0 from the bearer controls or select the OAuth tab. Supported grants include client credentials, authorization code with or without PKCE, password, refresh token, token exchange, device code and the legacy implicit grant. PKCE remains the recommended authorization-code mode. Discover accepts an issuer or well-known configuration URL; metadata JSON or individual endpoints can also be supplied. The Additional parameters tab allows custom authorization query, token query, token headers and token body fields. Use Get token to run the grant, Refresh, Revoke and Introspect for the token, and Use as bearer to put the access token into the request. Copy access token copies the generated token without requiring it to be revealed. Token responses and Set-Cookie headers are displayed only with Reveal secrets and are not persisted with stored tokens.
 
-Show redirect URL reserves a loopback listener for authorization code flow until the configured port changes or the HTTP panel closes. The flow checks `state` and stops listening after the callback or after 5 minutes. ID token nonce comparison does not verify its signature. The implicit grant requires manually pasting the redirected browser URL. Password and implicit grants ask for confirmation because they are discouraged. The device code grant (RFC 8628) needs the device authorization URL, which Discover fills in when the issuer lists it. Get token shows the code and verification address; the utility polls until authorization succeeds, expires, is denied or is cancelled. NTLM and gRPC are not supported.
+OAuth inputs start at the top of the Configuration tab. Configuration and token results initially share the space equally and have a draggable divider. Actions remain above the split, accessible while scrolling the form or viewing the console. Secondary actions use icons with descriptive tooltips.
+
+Choose IP (`127.0.0.1`) or Hostname (`localhost` or a locally mapped domain) for the callback. A mapped domain must resolve only to a loopback address. Show redirect URL reserves a listener on the chosen port (0 selects a free port). Changing the port or hostname releases the reservation. Register the exact displayed URI in Keycloak or your provider, including hostname, port and `/callback` path; use a fixed port when the provider requires an exact match.
+
+Stop authorization closes the callback listener and interrupts the current operation. Restart authorization stops the old attempt and starts a new one with a new state/PKCE verifier. Clear OAuth stops active work and clears configuration, tokens, additional parameters, raw logs and the bearer token linked by Use as bearer. Results from stopped attempts do not replace the cleared or restarted state. The flow checks `state` and stops listening after the callback or after 5 minutes. ID token nonce comparison does not verify its signature. The implicit grant requires manually pasting the redirected browser URL. The device code grant (RFC 8628) needs the device authorization URL, which Discover fills in when the issuer lists it. Get token shows the code and verification address; the utility polls until authorization succeeds, expires, is denied or is cancelled.
+
+OAuth console opens a separate tab showing timestamped authorization URLs, callbacks, OAuth HTTP request headers/body, response status/headers/body, redirects and failures. Logs are local, in memory, limited to the latest 1 MB and hidden until that console's Reveal secrets is selected. Copy console copies the displayed contents; Clear console empties it. Browser-internal requests and responses cannot be observed by this console; use the Capture proxy or browser developer tools for those. These are application-level HTTP details, not a byte-for-byte HTTP/2 wire capture.
+
+Show HTTP and OAuth warning dialogs is off by default in Request -> Settings. Enable it to restore plain-HTTP, private-address and legacy-grant confirmations. This setting applies to this HTTP Client panel, not to MCP or the standalone utility's security options. TLS certificate validation remains enabled.
+
+When a token applied with Use as bearer expires, Send renews it before sending the API request. Expiry comes from `expires_in` or the JWT `exp` claim. A refresh token is preferred, including rotated refresh tokens; otherwise the selected grant is run again using the current OAuth configuration. Authorization code may require a new browser sign-in. Renewal errors prevent the API request and appear in the status. Manually entered bearer tokens are not linked to OAuth, tokens without known expiry are left unchanged, and a 401 does not blindly retry a potentially non-idempotent API request.
+
+NTLM and gRPC are not supported.
+### Postman comparison and research
+This release targets local/offline HTTP Client workflows, not full Postman service parity.
+
+| Workflow | HTTP Client support |
+|---|---|
+| HTTP requests, query/header tables, raw/form/multipart/binary/GraphQL bodies | Available; rich raw JSON/XML diagnostics added in 1.4.0 |
+| Auth helpers, OAuth grants, token refresh, browser callbacks | Available; no-PKCE flow, callback hostname, stop/restart, clear/copy and automatic renewal added in 1.4.0 |
+| Collections, nested folders, request editing and portability | Available; complete selected-node management added in 1.4.0 |
+| Local console, response headers/body, HTML preview and debugging | Traffic inspector and OAuth console; styled WebView preview added in 1.4.0 |
+| Environments, variables, history, code snippets, cURL/OpenAPI/Postman/HAR transfer | Available |
+| WebSocket, SSE and local capture | Available |
+| JavaScript pre/post-request scripts, collection runner and data-driven tests | Not implemented; imported scripts are reported as unsupported |
+| gRPC, MQTT, Socket.IO, HTTP/3 and NTLM | Not implemented |
+| Cloud workspaces, team collaboration, hosted mocks, monitors, API governance and AI agents | Outside this local utility's release scope |
+
+Research sources:
+- [Postman overview](https://learning.postman.com/docs/getting-started/overview/)
+- [OAuth 2.0 configuration and token refresh](https://learning.postman.com/docs/use/send-requests/authorization/oauth-20/)
+- [Console and raw request debugging](https://learning.postman.com/docs/use/send-requests/response-data/troubleshooting-api-requests/)
+- [Collections and nested organization](https://learning.postman.com/docs/use/use-collections/overview/)
+- [Request body formats](https://learning.postman.com/docs/use/send-requests/create-requests/parameters/)
+- [OAuth native-app loopback callbacks (RFC 8252)](https://www.rfc-editor.org/rfc/rfc8252.html)
+- [JavaFX WebView](https://openjfx.io/javadoc/26/javafx.web/javafx/scene/web/WebView.html) and [JavaFX 26 requirements](https://github.com/openjdk/jfx26u/blob/master/doc-files/release-notes-26.md)
+- [jsoup HTML safelist sanitizer](https://jsoup.org/cookbook/cleaning-html/safelist-sanitizer)
+- [Swing resizable split panes](https://docs.oracle.com/javase/tutorial/uiswing/components/splitpane.html)
+- [Swing typed combo-box models and renderers](https://docs.oracle.com/javase/tutorial/uiswing/components/combobox.html)
 ### WebSocket and SSE
 The WebSocket tab connects to a `ws://` or `wss://` address with optional headers and subprotocols. It shows messages in arrival order, sends text or binary (hex) messages, sends a ping, filters and clears the log, and exports the log as JSON or text. The SSE tab opens an event stream and lists the events in arrival order. Both tabs have Connect, Disconnect and Reconnect. If the server answers an SSE request with something other than an event stream, the tab shows the HTTP status.
 ### Import and export

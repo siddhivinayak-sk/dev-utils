@@ -23,6 +23,10 @@ object ActionIcons {
     const val GENERATE = "generate"
     const val SIDEBAR = "sidebar"
     const val CLOSE_ALL = "close-all"
+    const val NEW_COLLECTION = "new-collection"
+    const val NEW_FOLDER = "new-folder"
+    const val NEW_REQUEST = "new-request"
+    const val RENAME = "rename"
 
     const val INFO = "icons/actions/info.svg"
     const val INLINE_SIZE = 14
@@ -35,7 +39,7 @@ object ActionIcons {
 
     val NAMES: List<String> = listOf(
         RUN, AUTO_RUN, CANCEL, OPEN, SAVE, COPY, CLEAR, SWAP, PASTE, EXAMPLE, PRESET_SAVE, PRESET_REVERT, HELP, INFO_NAME, KEY, GENERATE,
-        SIDEBAR, CLOSE_ALL
+        SIDEBAR, CLOSE_ALL, NEW_COLLECTION, NEW_FOLDER, NEW_REQUEST, RENAME
     )
 
     private val cache = ConcurrentHashMap<Pair<String, Int>, FlatSVGIcon>()

@@ -2,10 +2,15 @@ package com.sk.devutils.ui.http
 
 import com.sk.devutils.i18n.Messages
 import com.sk.devutils.ui.shell.DialogSupport
+import com.sk.devutils.ui.shell.ActionIcons
 import com.sk.devutils.ui.tab.WrapLayout
+import com.sk.devutils.ui.editor.RichEditor
+import com.sk.devutils.util.spi.SyntaxStyle
 import com.sk.devutils.util.http.CodeLanguage
 import com.sk.devutils.util.http.CollectionFiles
 import com.sk.devutils.util.http.CollectionItem
+import com.sk.devutils.util.http.CollectionEditor
+import com.sk.devutils.util.http.CollectionLocation
 import com.sk.devutils.util.http.CurlParseException
 import com.sk.devutils.util.http.EnvVariable
 import com.sk.devutils.util.http.HttpAuth
@@ -36,7 +41,6 @@ import javax.swing.DefaultListModel
 import javax.swing.JButton
 import javax.swing.JCheckBox
 import javax.swing.JComboBox
-import javax.swing.JEditorPane
 import javax.swing.JLabel
 import javax.swing.JList
 import javax.swing.JOptionPane
@@ -54,7 +58,6 @@ import javax.swing.JTree
 import javax.swing.SpinnerNumberModel
 import javax.swing.tree.DefaultMutableTreeNode
 import javax.swing.tree.DefaultTreeModel
-import javax.swing.text.html.HTMLEditorKit
 
 class HttpClientPanel(
     val session: HttpClientSession = HttpClientSession(),
@@ -73,7 +76,9 @@ class HttpClientPanel(
     private val headerFields = HttpFieldsPanel(Messages.text("http.request.headers"))
     private val formFields = HttpFieldsPanel(Messages.text("http.request.body"))
     private val multipartFields = HttpMultipartPanel()
-    private val bodyArea = HttpUi.editArea(Messages.text("http.request.body"), 8)
+    private val bodyArea = RichEditor(withExample = false)
+    private val bodyParser = HttpBodyParser()
+    private val bodyWarning = JLabel(" ")
     private val graphQlQuery = HttpUi.editArea(Messages.text("http.graphql.query"), 6)
     private val graphQlVariables = HttpUi.editArea(Messages.text("http.graphql.variables"), 4)
     private val graphQlOperation = JTextField(20)
@@ -105,10 +110,12 @@ class HttpClientPanel(
     private val sendButton = JButton(Messages.text("http.send"))
     private val cancelButton = JButton(Messages.text("http.cancel"))
     private val progress = JProgressBar()
+    private val warningDialogs = JCheckBox(Messages.text("http.warning.dialogs"))
     private val statusLabel = JLabel(" ")
     private val responseHeaders = HttpUi.readOnlyArea(Messages.text("http.response.headers"))
     private val responseBody = HttpUi.readOnlyArea(Messages.text("http.response.body"))
-    private val responseHtml = JEditorPane()
+        .apply { text = Messages.text("http.response.empty") }
+    private val responseHtml = HttpHtmlPreviewPanel()
     private val htmlNotice = JLabel(Messages.text("http.response.htmlNotice"))
     private val responseTiming = HttpUi.readOnlyArea(Messages.text("http.response.timing"))
     private val responseTls = HttpUi.readOnlyArea(Messages.text("http.response.tls"))
@@ -122,15 +129,26 @@ class HttpClientPanel(
     private val capture = HttpCapturePanel(session, ca) { traffic.refresh() }
     private val webSocket = HttpWebSocketPanel()
     private val sse = HttpSsePanel()
-    private val oauth = HttpOAuthPanel { token ->
-        authTypeBox.selectedItem = AuthType.BEARER
-        authSecret.text = token
+    private var oauthAppliedBearer: String? = null
+    private val oauth = HttpOAuthPanel({ warningDialogs.isSelected }) { token ->
+        if (token.isNotEmpty()) {
+            authTypeBox.selectedItem = AuthType.BEARER
+            authSecret.text = token
+        } else if (authTypeBox.selectedItem == AuthType.BEARER && String(authSecret.password) == oauthAppliedBearer) {
+            authSecret.text = ""
+        }
+        oauthAppliedBearer = token.takeIf { it.isNotEmpty() }
     }
     private val tabs = JTabbedPane()
     private var token: FlagToken? = null
+    private var sendWorker: Thread? = null
+    private val collectionEditor = CollectionEditor(session.collections)
+    private val collectionActions = mutableListOf<Pair<javax.swing.AbstractButton, () -> Boolean>>()
+    private val updateRequestButton = HttpUi.iconButton("http.collections.update", ActionIcons.SAVE) { updateCollectionRequest() }
     private var lastResult: HttpResult? = null
     private var historyIds: List<String> = emptyList()
     private var updatingEnvironments = false
+    private var htmlPreviewSelected = false
 
     init {
         asapAuth.show(HttpAuth.JwtBearer(signAlgorithm = "RS256", expiresInSeconds = 3600))
@@ -153,28 +171,69 @@ class HttpClientPanel(
         binaryContentType.isEditable = true
         authTypeBox.addActionListener { updateAuthFields() }
         bodyTypeBox.addActionListener { updateBodyType() }
-        responseHtml.isEditable = false
-        responseHtml.editorKit = HTMLEditorKit().apply { isAutoFormSubmission = false }
         responseHtml.accessibleContext.accessibleName = Messages.text("http.response.html")
+        bodyArea.textArea.accessibleContext.accessibleName = Messages.text("http.request.body")
+        bodyArea.textArea.addParser(bodyParser)
+        bodyArea.textArea.addPropertyChangeListener("RSTA.parserNotices") {
+            bodyWarning.text = bodyArea.textArea.parserNotices.firstOrNull()?.message ?: " "
+        }
+        contentTypeBox.addActionListener { updateBodySyntax() }
+        (contentTypeBox.editor.editorComponent as JTextField).document.addDocumentListener(object : javax.swing.event.DocumentListener {
+            override fun insertUpdate(e: javax.swing.event.DocumentEvent) = updateBodySyntax()
+            override fun removeUpdate(e: javax.swing.event.DocumentEvent) = updateBodySyntax()
+            override fun changedUpdate(e: javax.swing.event.DocumentEvent) = updateBodySyntax()
+        })
         HttpUi.choiceLabels(bodyTypeBox, "body")
         HttpUi.choiceLabels(authTypeBox, "auth")
         HttpUi.choiceLabels(viewBox, "view")
         HttpUi.choiceLabels(versionBox, "version")
         cancelButton.isEnabled = false
+        cancelButton.icon = ActionIcons.cancel()
+        sendButton.icon = ActionIcons.run()
         progress.isVisible = false
-        tabs.addTab(Messages.text("http.tab.request"), requestPanel())
-        tabs.addTab(Messages.text("http.tab.response"), responsePanel())
+        val request = requestPanel().apply { minimumSize = Dimension(0, 160) }
+        val response = responsePanel().apply { minimumSize = Dimension(0, 120) }
+        tabs.addTab(Messages.text("http.tab.request"), HttpUi.splitPane(JSplitPane.VERTICAL_SPLIT, request, response).apply {
+            name = "http.requestResponse"
+        })
         tabs.addTab(Messages.text("http.tab.traffic"), traffic)
         tabs.addTab(Messages.text("http.tab.capture"), capture)
         tabs.addTab(Messages.text("http.tab.websocket"), webSocket)
         tabs.addTab(Messages.text("http.tab.sse"), sse)
         tabs.addTab(Messages.text("http.tab.oauth"), oauth)
         openOAuth.addActionListener { tabs.selectedComponent = oauth }
-        add(JSplitPane(JSplitPane.HORIZONTAL_SPLIT, sidebar(), tabs).also { it.resizeWeight = SIDE_SPLIT }, BorderLayout.CENTER)
+        tabs.minimumSize = Dimension(0, 0)
+        add(JSplitPane(JSplitPane.HORIZONTAL_SPLIT, sidebar(), tabs).apply {
+            resizeWeight = SIDE_SPLIT
+            isContinuousLayout = true
+            isOneTouchExpandable = true
+            dividerLocation = SIDEBAR_WIDTH
+        }, BorderLayout.CENTER)
         sendButton.addActionListener { send() }
-        cancelButton.addActionListener { token?.flag = true }
+        cancelButton.addActionListener { token?.flag = true; sendWorker?.interrupt() }
+        val sendKey = javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ENTER, java.awt.event.InputEvent.CTRL_DOWN_MASK)
+        val sendAction = object : javax.swing.AbstractAction() {
+            override fun actionPerformed(e: java.awt.event.ActionEvent) {
+                if (tabs.selectedIndex == 0 && sendButton.isEnabled) send()
+            }
+        }
+        getInputMap(javax.swing.JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(sendKey, "send")
+        actionMap.put("send", sendAction)
+        listOf(bodyArea.textArea, graphQlQuery, graphQlVariables).forEach {
+            it.getInputMap(javax.swing.JComponent.WHEN_FOCUSED).put(sendKey, "send")
+            it.actionMap.put("send", sendAction)
+        }
+        sendButton.toolTipText = Messages.text("http.send.shortcut")
         viewBox.addActionListener { renderBody() }
         envBox.addActionListener { selectEnvironment() }
+        envBox.accessibleContext.accessibleName = Messages.text("http.env")
+        envBox.renderer = object : javax.swing.DefaultListCellRenderer() {
+            override fun getListCellRendererComponent(
+                list: JList<*>?, value: Any?, index: Int, selected: Boolean, focus: Boolean
+            ): java.awt.Component =
+                super.getListCellRendererComponent(list,
+                    if (value == NO_ENVIRONMENT) Messages.text("http.env.none") else value, index, selected, focus)
+        }
         historyList.addMouseListener(object : MouseAdapter() {
             override fun mouseClicked(e: MouseEvent) {
                 if (e.clickCount == 2) loadHistory()
@@ -184,6 +243,12 @@ class HttpClientPanel(
             override fun mouseClicked(e: MouseEvent) {
                 if (e.clickCount == 2) loadFromTree()
             }
+        })
+        tree.getInputMap(javax.swing.JComponent.WHEN_FOCUSED).put(
+            javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ENTER, 0), "openRequest"
+        )
+        tree.actionMap.put("openRequest", object : javax.swing.AbstractAction() {
+            override fun actionPerformed(e: java.awt.event.ActionEvent) = loadFromTree()
         })
         refreshEnvironments()
         refreshCollections()
@@ -349,24 +414,28 @@ class HttpClientPanel(
     }
 
     private fun requestPanel(): JPanel {
-        val line = JPanel(WrapLayout(FlowLayout.LEFT))
+        val line = JPanel(BorderLayout(6, 0))
         methodBox.isEditable = true
         methodBox.accessibleContext.accessibleName = Messages.text("http.request.method")
         urlField.accessibleContext.accessibleName = "URL"
-        line.add(methodBox)
-        line.add(urlField)
-        line.add(sendButton)
-        line.add(cancelButton)
-        line.add(progress)
+        line.add(methodBox, BorderLayout.WEST)
+        line.add(urlField, BorderLayout.CENTER)
+        val sendControls = JPanel(FlowLayout(FlowLayout.LEFT, 4, 0))
+        sendControls.add(sendButton)
+        sendControls.add(cancelButton)
+        sendControls.add(progress)
+        line.add(sendControls, BorderLayout.EAST)
         val env = JPanel(WrapLayout(FlowLayout.LEFT))
         env.add(JLabel(Messages.text("http.env")))
         env.add(envBox)
-        env.add(button("http.env.edit") { editEnvironment() })
-        env.add(button("http.env.new") { newEnvironment() })
-        env.add(JLabel(Messages.text("http.request.timeout")))
-        env.add(timeoutSpinner)
-        env.add(versionBox)
-        env.add(followBox)
+        env.add(HttpUi.iconButton("http.env.edit", ActionIcons.RENAME) { editEnvironment() })
+        env.add(HttpUi.iconButton("http.env.new", ActionIcons.NEW_COLLECTION) { newEnvironment() })
+        val settings = JPanel(WrapLayout(FlowLayout.LEFT))
+        settings.add(JLabel(Messages.text("http.request.timeout")))
+        settings.add(timeoutSpinner)
+        settings.add(versionBox)
+        settings.add(followBox)
+        settings.add(warningDialogs)
         val auth = JPanel(WrapLayout(FlowLayout.LEFT))
         auth.add(JLabel(Messages.text("http.request.auth")))
         auth.add(authTypeBox)
@@ -390,22 +459,24 @@ class HttpClientPanel(
         auth.add(edgeGridAuth)
         auth.add(revealBox)
         val tools = JPanel(WrapLayout(FlowLayout.LEFT))
-        tools.add(button("http.tools.curl") { importCurl() })
-        tools.add(button("http.tools.exportCurl") { showCode(CodeLanguage.CURL) })
-        tools.add(button("http.tools.code") { showCode() })
-        tools.add(button("http.tools.save") { saveToCollection() })
-        tools.add(button("http.tools.importFile") { importFile() })
-        tools.add(button("http.tools.exportPostman") { exportPostman() })
-        tools.add(button("http.tools.exportCollection") { exportCollection() })
+        tools.add(HttpUi.iconButton("http.tools.curl", ActionIcons.PASTE) { importCurl() })
+        tools.add(HttpUi.iconButton("http.tools.exportCurl", ActionIcons.COPY) { showCode(CodeLanguage.CURL) })
+        tools.add(HttpUi.iconButton("http.tools.code", ActionIcons.GENERATE) { showCode() })
+        tools.add(HttpUi.iconButton("http.tools.save", ActionIcons.SAVE) { saveToCollection() })
+        tools.add(updateRequestButton)
+        tools.add(HttpUi.iconButton("http.tools.importFile", ActionIcons.OPEN) { importFile() })
+        tools.add(HttpUi.iconButton("http.tools.exportPostman", ActionIcons.PRESET_SAVE) { exportPostman() })
+        tools.add(HttpUi.iconButton("http.tools.exportCollection", ActionIcons.SAVE) { exportCollection() })
         val bodyHead = JPanel(WrapLayout(FlowLayout.LEFT))
         bodyHead.add(JLabel(Messages.text("http.request.body")))
         bodyHead.add(bodyTypeBox)
         bodyHead.add(contentTypeBox)
-        val north = JPanel()
-        north.layout = javax.swing.BoxLayout(north, javax.swing.BoxLayout.Y_AXIS)
-        north.add(line)
-        north.add(env)
-        north.add(tools)
+        val toolbar = JPanel(WrapLayout(FlowLayout.LEFT, 0, 0))
+        toolbar.add(env)
+        toolbar.add(tools)
+        val north = JPanel(BorderLayout())
+        north.add(line, BorderLayout.NORTH)
+        north.add(toolbar, BorderLayout.CENTER)
         val fields = JTabbedPane()
         fields.addTab(Messages.text("http.request.auth"), auth)
         fields.addTab(Messages.text("http.request.query"), queryFields)
@@ -413,7 +484,10 @@ class HttpClientPanel(
         val bodyPanel = JPanel(BorderLayout())
         bodyPanel.add(bodyHead, BorderLayout.NORTH)
         bodyCards.add(JPanel(), BodyType.NONE.name)
-        bodyCards.add(JScrollPane(bodyArea), BodyType.RAW.name)
+        val rawPanel = JPanel(BorderLayout())
+        rawPanel.add(bodyArea, BorderLayout.CENTER)
+        rawPanel.add(bodyWarning, BorderLayout.SOUTH)
+        bodyCards.add(rawPanel, BodyType.RAW.name)
         bodyCards.add(formFields, BodyType.FORM.name)
         bodyCards.add(multipartFields, BodyType.MULTIPART.name)
         val binaryPanel = JPanel(WrapLayout(FlowLayout.LEFT))
@@ -436,10 +510,10 @@ class HttpClientPanel(
         bodyCards.add(graphQlPanel, BodyType.GRAPHQL.name)
         bodyPanel.add(bodyCards, BorderLayout.CENTER)
         fields.addTab(Messages.text("http.request.body"), bodyPanel)
+        fields.addTab(Messages.text("http.request.settings"), settings)
         val panel = JPanel(BorderLayout())
         panel.add(north, BorderLayout.NORTH)
         panel.add(fields, BorderLayout.CENTER)
-        panel.add(statusLabel, BorderLayout.SOUTH)
         return panel
     }
 
@@ -449,6 +523,19 @@ class HttpClientPanel(
         (bodyCards.layout as CardLayout).show(bodyCards, type.name)
         bodyCards.revalidate()
         bodyCards.repaint()
+        updateBodySyntax()
+    }
+
+    private fun updateBodySyntax() {
+        bodyParser.contentType = contentTypeBox.editor.item?.toString().orEmpty()
+        val mime = bodyParser.contentType.substringBefore(';').trim().lowercase()
+        bodyArea.syntaxStyle = when {
+            mime == "application/json" || mime.endsWith("+json") -> SyntaxStyle.JSON
+            mime == "application/xml" || mime == "text/xml" || mime.endsWith("+xml") -> SyntaxStyle.XML
+            mime == "text/html" -> SyntaxStyle.HTML
+            else -> SyntaxStyle.NONE
+        }
+        bodyArea.textArea.forceReparsing(bodyParser)
     }
 
     private fun updateAuthFields() {
@@ -517,12 +604,20 @@ class HttpClientPanel(
         inner.addTab(Messages.text("http.response.body"), bodyPanel)
         val htmlPanel = JPanel(BorderLayout())
         htmlPanel.add(htmlNotice, BorderLayout.NORTH)
-        htmlPanel.add(JScrollPane(responseHtml), BorderLayout.CENTER)
+        htmlPanel.add(responseHtml, BorderLayout.CENTER)
         inner.addTab(Messages.text("http.response.html"), htmlPanel)
+        inner.addChangeListener {
+            htmlPreviewSelected = inner.selectedComponent === htmlPanel
+            if (htmlPreviewSelected) renderHtml()
+        }
         inner.addTab(Messages.text("http.response.headers"), JScrollPane(responseHeaders))
         inner.addTab(Messages.text("http.response.timing"), JScrollPane(responseTiming))
         inner.addTab(Messages.text("http.response.tls"), JScrollPane(responseTls))
         val panel = JPanel(BorderLayout())
+        val summary = JPanel(BorderLayout(8, 0))
+        summary.add(JLabel(Messages.text("http.tab.response")), BorderLayout.WEST)
+        summary.add(statusLabel, BorderLayout.CENTER)
+        panel.add(summary, BorderLayout.NORTH)
         panel.add(inner, BorderLayout.CENTER)
         return panel
     }
@@ -532,8 +627,45 @@ class HttpClientPanel(
         val collectionPanel = JPanel(BorderLayout())
         collectionPanel.add(JScrollPane(tree), BorderLayout.CENTER)
         val popup = JPopupMenu()
-        popup.add(JMenuItem(Messages.text("http.collections.delete")).also { it.addActionListener { deleteFromTree() } })
+        val controls = JPanel(WrapLayout(FlowLayout.LEFT, 2, 2))
+        fun action(key: String, icon: String, enabled: () -> Boolean = { true }, work: () -> Unit) {
+            val control = HttpUi.iconButton(key, icon, work)
+            val menu = JMenuItem(Messages.text(key), ActionIcons.icon(icon)).also { it.addActionListener { work() } }
+            controls.add(control)
+            popup.add(menu)
+            collectionActions += control to enabled
+            collectionActions += menu to enabled
+        }
+        val selected = { selectedLocation() != null }
+        val hasCollections = { session.collections.isNotEmpty() }
+        action("http.collections.new", ActionIcons.NEW_COLLECTION) { newCollection() }
+        action("http.collections.folder", ActionIcons.NEW_FOLDER, hasCollections) { newFolder() }
+        action("http.collections.request", ActionIcons.NEW_REQUEST, hasCollections) { newCollectionRequest() }
+        action("http.collections.rename", ActionIcons.RENAME, selected) { renameCollectionItem() }
+        action("http.collections.move", ActionIcons.SWAP, {
+            selectedLocation()?.let { location ->
+                if (location.items.isEmpty()) session.collections.size > 1
+                else collectionEditor.destinations().any { !location.contains(it.first) }
+            } == true
+        }) { moveCollectionItem() }
+        action("http.collections.duplicate", ActionIcons.COPY, selected) { duplicateCollectionItem() }
+        action("http.collections.export", ActionIcons.PRESET_SAVE, selected) { exportCollection() }
+        action("http.collections.delete", ActionIcons.CLEAR, selected) { deleteFromTree() }
+        collectionPanel.add(controls, BorderLayout.NORTH)
+        tree.addMouseListener(object : MouseAdapter() {
+            private fun select(e: MouseEvent) {
+                if (e.isPopupTrigger || javax.swing.SwingUtilities.isRightMouseButton(e)) {
+                    tree.getPathForLocation(e.x, e.y)?.let { tree.selectionPath = it }
+                }
+            }
+            override fun mousePressed(e: MouseEvent) = select(e)
+            override fun mouseReleased(e: MouseEvent) = select(e)
+        })
         tree.componentPopupMenu = popup
+        tree.isRootVisible = false
+        tree.showsRootHandles = true
+        tree.accessibleContext.accessibleName = Messages.text("http.collections")
+        tree.addTreeSelectionListener { updateCollectionActions() }
         side.addTab(Messages.text("http.collections"), collectionPanel)
         val historyPanel = JPanel(BorderLayout())
         historyPanel.add(JScrollPane(historyList), BorderLayout.CENTER)
@@ -545,6 +677,7 @@ class HttpClientPanel(
         val panel = JPanel(BorderLayout())
         panel.add(side, BorderLayout.CENTER)
         panel.preferredSize = Dimension(SIDEBAR_WIDTH, 0)
+        panel.minimumSize = Dimension(160, 0)
         return panel
     }
 
@@ -555,7 +688,14 @@ class HttpClientPanel(
     }
 
     private fun send() {
+        if (!sendButton.isEnabled) return
         val model = readModel() ?: return
+        (model.body as? HttpBody.Raw)?.let {
+            bodyParser.contentType = it.contentType
+            bodyWarning.text = bodyParser.diagnostic(it.text)?.let { issue ->
+                Messages.text("http.body.invalid", issue.line, issue.column, issue.message)
+            } ?: " "
+        }
         val missing = session.unresolved(model)
         if (missing.isNotEmpty()) {
             statusLabel.text = Messages.text("http.unresolved", missing.joinToString(", "))
@@ -563,6 +703,18 @@ class HttpClientPanel(
         }
 
         val flag = FlagToken()
+        val renewal = try {
+            (model.auth as? HttpAuth.Bearer)?.let { oauth.renewal(it.token, flag) }
+        } catch (failure: IllegalArgumentException) {
+            statusLabel.text = HttpUi.failureText(failure)
+            return
+        } catch (failure: IllegalStateException) {
+            statusLabel.text = HttpUi.failureText(failure)
+            return
+        } catch (failure: java.io.IOException) {
+            statusLabel.text = HttpUi.failureText(failure)
+            return
+        }
         token = flag
         busy(true)
         statusLabel.text = Messages.text("http.sending")
@@ -572,15 +724,17 @@ class HttpClientPanel(
                 if (p.total > 0) progress.value = (p.transferred * PERCENT / p.total).toInt()
             }
         }
-        val hook = HttpUi.hook(this)
-        HttpUi.background("http-client-send") {
+        val hook = if (warningDialogs.isSelected) HttpUi.hook(this) else com.sk.devutils.util.http.HttpSafetyHook.ALLOW
+        sendWorker = HttpUi.background("http-client-send") {
             val outcome = try {
-                Result.success(session.send(model, hook, flag, listener))
+                val ready = if (renewal == null) model else model.copy(auth = HttpAuth.Bearer(renewal()))
+                Result.success(session.send(ready, hook, flag, listener))
             } catch (e: Exception) {
                 Result.failure(e)
             }
             HttpUi.onEdt {
                 busy(false)
+                sendWorker = null
                 outcome.onSuccess { show(it.outcome) }.onFailure { statusLabel.text = HttpUi.failureText(it) }
                 refreshHistory()
                 refreshEnvironments()
@@ -610,7 +764,7 @@ class HttpClientPanel(
                 statusLabel.text = "${outcome.failure.stage}: ${outcome.failure.message}"
                 responseHeaders.text = ""
                 responseBody.text = ""
-                responseHtml.text = ""
+                responseHtml.showHtml("")
                 htmlNotice.text = Messages.text("http.response.htmlNotice")
                 responseTiming.text = ""
                 responseTls.text = Messages.text("http.tls.none")
@@ -626,17 +780,16 @@ class HttpClientPanel(
                 responseTls.text = tlsText(result)
                 renderBody()
                 renderHtml()
-                tabs.selectedIndex = 1
             }
         }
     }
 
     private fun renderHtml() {
+        if (!htmlPreviewSelected) return
         val result = lastResult ?: return
         val preview = result.preview(DISPLAY_LIMIT)
         val text = String(preview.bytes, com.sk.devutils.util.http.ResponseEvaluator.charsetOf(result.headers))
-        responseHtml.text = HttpHtmlPreview.renderable(text)
-        responseHtml.caretPosition = 0
+        responseHtml.showHtml(text)
         htmlNotice.text = if (preview.truncated) {
             Messages.text("http.response.htmlNotice") + " " + Messages.text("http.response.truncated", DISPLAY_LIMIT, preview.totalSize)
         } else Messages.text("http.response.htmlNotice")
@@ -806,9 +959,10 @@ class HttpClientPanel(
         if (name.isEmpty()) return
         val saved = model.copy(name = name)
         if (session.collections.isEmpty()) session.collections += HttpCollection(Messages.text("http.collections.default"))
-        val first = session.collections[0]
-        session.collections[0] = first.copy(items = first.items + CollectionItem.Request(saved))
+        val destination = chooseDestination(selectedDestination()) ?: return
+        collectionEditor.add(destination, CollectionItem.Request(saved))
         refreshCollections()
+        selectLocation(destination.copy(items = destination.items + collectionEditor.children(destination).lastIndex))
     }
 
     private fun refreshCollections() {
@@ -820,6 +974,14 @@ class HttpClientPanel(
         }
         treeModel.reload()
         for (row in 0 until tree.rowCount) tree.expandRow(row)
+        updateCollectionActions()
+    }
+
+    private fun updateCollectionActions() {
+        collectionActions.forEach { (control, enabled) -> control.isEnabled = enabled() }
+        val selected = selectedLocation()
+        updateRequestButton.isEnabled = selected != null && selected.items.isNotEmpty() &&
+            collectionEditor.item(selected) is CollectionItem.Request
     }
 
     private fun node(label: String, payload: Any) = DefaultMutableTreeNode(TreeEntry(label, payload))
@@ -841,22 +1003,142 @@ class HttpClientPanel(
     }
 
     private fun deleteFromTree() {
-        val selected = tree.lastSelectedPathComponent as? DefaultMutableTreeNode ?: return
-        val entry = selected.userObject as? TreeEntry ?: return
-        val payload = entry.payload
-        if (payload is HttpCollection) {
-            session.collections.remove(payload)
+        val location = selectedLocation() ?: return
+        collectionEditor.delete(location)
+        refreshCollections()
+        if (location.items.isEmpty()) {
+            if (session.collections.isNotEmpty()) selectLocation(CollectionLocation(location.collection.coerceAtMost(session.collections.lastIndex)))
         } else {
-            val parent = selected.parent as? DefaultMutableTreeNode ?: return
-            val parentPayload = (parent.userObject as? TreeEntry)?.payload
-            val index = session.collections.indexOfFirst { it === parentPayload }
-            if (index >= 0) {
-                session.collections[index] = session.collections[index].copy(items = session.collections[index].items - payload as CollectionItem)
-            } else {
-                return
-            }
+            val parent = location.copy(items = location.items.dropLast(1))
+            val siblings = collectionEditor.children(parent)
+            selectLocation(if (siblings.isEmpty()) parent else parent.copy(items = parent.items + location.items.last().coerceAtMost(siblings.lastIndex)))
+        }
+    }
+
+    private fun selectedLocation(): CollectionLocation? {
+        val path = tree.selectionPath?.path?.drop(1)?.map { it as DefaultMutableTreeNode }.orEmpty()
+        if (path.isEmpty()) return null
+        val indices = path.map { (it.parent as DefaultMutableTreeNode).getIndex(it) }
+        return CollectionLocation(indices.first(), indices.drop(1))
+    }
+
+    private fun selectLocation(location: CollectionLocation) {
+        var node = treeRoot
+        (listOf(location.collection) + location.items).forEach {
+            node = node.getChildAt(it) as DefaultMutableTreeNode
+        }
+        tree.selectionPath = javax.swing.tree.TreePath(node.path)
+        tree.scrollPathToVisible(tree.selectionPath)
+    }
+
+    private fun selectedDestination(): CollectionLocation? {
+        val selected = selectedLocation() ?: return null
+        return if (selected.items.isEmpty() || collectionEditor.item(selected) is CollectionItem.Folder) selected
+        else selected.copy(items = selected.items.dropLast(1))
+    }
+
+    private fun chooseDestination(initial: CollectionLocation? = null, source: CollectionLocation? = null): CollectionLocation? {
+        val choices = collectionEditor.destinations().filter { source?.contains(it.first) != true }
+        if (choices.isEmpty()) {
+            statusLabel.text = Messages.text("http.collections.noDestination")
+            return null
+        }
+        return chooseLocation("http.collections.destination", choices, initial)
+    }
+
+    private fun chooseLocation(
+        message: String,
+        choices: List<Pair<CollectionLocation, String>>,
+        initial: CollectionLocation? = null
+    ): CollectionLocation? {
+        val box = HttpUi.destinationBox(choices, initial)
+        val panel = JPanel(BorderLayout(0, 8))
+        panel.add(JLabel(Messages.text(message)), BorderLayout.NORTH)
+        panel.add(box, BorderLayout.CENTER)
+        val answer = DialogSupport.confirm(this, panel, Messages.text("http.collections"),
+            JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE)
+        return if (answer == JOptionPane.OK_OPTION) (box.selectedItem as HttpUi.CollectionDestination).location else null
+    }
+
+    private fun askName(initial: String = ""): String? =
+        DialogSupport.input(this, Messages.text("http.collections.name"), Messages.text("http.collections"), initial)
+            ?.trim()?.takeIf { it.isNotEmpty() }
+
+    private fun newCollection() {
+        val name = askName() ?: return
+        session.collections += HttpCollection(name)
+        refreshCollections()
+        selectLocation(CollectionLocation(session.collections.lastIndex))
+    }
+
+    private fun newFolder() {
+        val destination = chooseDestination(selectedDestination()) ?: return
+        val name = askName() ?: return
+        collectionEditor.add(destination, CollectionItem.Folder(name))
+        refreshCollections()
+        selectLocation(destination.copy(items = destination.items + collectionEditor.children(destination).lastIndex))
+    }
+
+    private fun newCollectionRequest() {
+        val destination = chooseDestination(selectedDestination()) ?: return
+        val name = askName() ?: return
+        val model = HttpRequestModel(name = name)
+        collectionEditor.add(destination, CollectionItem.Request(model))
+        refreshCollections()
+        selectLocation(destination.copy(items = destination.items + collectionEditor.children(destination).lastIndex))
+        showModel(model)
+    }
+
+    private fun updateCollectionRequest() {
+        val selected = selectedLocation()
+        if (selected == null || selected.items.isEmpty() || collectionEditor.item(selected) !is CollectionItem.Request) {
+            statusLabel.text = Messages.text("http.collections.selectRequest")
+            return
+        }
+        val model = readModel() ?: return
+        collectionEditor.replaceRequest(selected, model.copy(name = collectionEditor.item(selected).name))
+        refreshCollections()
+        selectLocation(selected)
+        statusLabel.text = Messages.text("http.collections.updated")
+    }
+
+    private fun renameCollectionItem() {
+        val selected = selectedLocation() ?: return
+        val name = askName(collectionEditor.export(selected).name) ?: return
+        collectionEditor.rename(selected, name)
+        refreshCollections()
+        selectLocation(selected)
+    }
+
+    private fun duplicateCollectionItem() {
+        val selected = selectedLocation() ?: return
+        val name = askName(Messages.text("http.collections.copyName", collectionEditor.export(selected).name)) ?: return
+        collectionEditor.duplicate(selected, name)
+        refreshCollections()
+        selectLocation(if (selected.items.isEmpty()) CollectionLocation(selected.collection + 1) else {
+            val parent = selected.copy(items = selected.items.dropLast(1))
+            parent.copy(items = parent.items + collectionEditor.children(parent).lastIndex)
+        })
+    }
+
+    private fun moveCollectionItem() {
+        val selected = selectedLocation() ?: return
+        val moved: CollectionLocation
+        if (selected.items.isEmpty()) {
+            val choices = session.collections.indices.filter { it != selected.collection }
+            if (choices.isEmpty()) return
+            val destination = chooseLocation("http.collections.moveBefore",
+                choices.map { CollectionLocation(it) to session.collections[it].name })?.collection ?: return
+            val value = session.collections.removeAt(selected.collection)
+            val index = destination - if (selected.collection < destination) 1 else 0
+            session.collections.add(index, value)
+            moved = CollectionLocation(index)
+        } else {
+            val destination = chooseDestination(source = selected) ?: return
+            moved = collectionEditor.move(selected, destination)
         }
         refreshCollections()
+        selectLocation(moved)
     }
 
     private fun importFile() {
@@ -892,7 +1174,8 @@ class HttpClientPanel(
         }
     }
 
-    private fun selectedCollection(): HttpCollection? = session.collections.firstOrNull()
+    private fun selectedCollection(): HttpCollection? =
+        selectedLocation()?.let(collectionEditor::export) ?: session.collections.firstOrNull()
 
     private fun exportPostman() {
         val collection = selectedCollection() ?: return
@@ -928,10 +1211,13 @@ class HttpClientPanel(
 
     override fun close() {
         token?.flag = true
+        sendWorker?.interrupt()
         oauth.close()
         capture.close()
         webSocket.close()
         sse.close()
+        bodyArea.close()
+        responseHtml.close()
     }
 
     companion object {

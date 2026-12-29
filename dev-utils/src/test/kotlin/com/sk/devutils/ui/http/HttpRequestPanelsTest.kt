@@ -23,6 +23,20 @@ import javax.swing.JTable
 import javax.swing.JTabbedPane
 import javax.swing.JTextField
 import javax.swing.SwingUtilities
+import javax.swing.JTree
+import javax.swing.JCheckBox
+import javax.swing.KeyStroke
+import javax.swing.tree.DefaultMutableTreeNode
+import javax.swing.tree.TreePath
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.CopyOnWriteArrayList
+import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
+import com.sk.devutils.util.http.CollectionItem
+import com.sk.devutils.util.http.HttpCollection
+import com.sk.devutils.util.http.CollectionEditor
+import com.sk.devutils.util.http.CollectionLocation
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -31,6 +45,374 @@ import kotlin.test.assertTrue
 class HttpRequestPanelsTest {
     private fun components(root: Component): List<Component> =
         listOf(root) + if (root is Container) root.components.flatMap(::components) else emptyList()
+
+    private fun completion(button: JButton): CompletableFuture<Unit> = CompletableFuture<Unit>().also { future ->
+        button.addPropertyChangeListener("enabled") { if (it.newValue == true) future.complete(Unit) }
+    }
+
+    @Test
+    fun `destination choices preserve duplicate names and select the exact node`() {
+        SwingUtilities.invokeAndWait {
+            val collections = mutableListOf(
+                HttpCollection("same", listOf(CollectionItem.Folder("folder"), CollectionItem.Folder("folder"))),
+                HttpCollection("same", listOf(CollectionItem.Folder("folder")))
+            )
+            val editor = CollectionEditor(collections)
+            val initial = CollectionLocation(0, listOf(1))
+            val box = HttpUi.destinationBox(editor.destinations(), initial)
+            assertEquals(initial, box.getItemAt(box.selectedIndex).location)
+            val selected = box.getItemAt(box.selectedIndex)
+            val rendered = box.renderer.getListCellRendererComponent(javax.swing.JList(), selected, box.selectedIndex, false, false)
+            assertEquals("same / folder", (rendered as JLabel).text)
+            editor.add(selected.location, CollectionItem.Request(HttpRequestModel(name = "first")))
+            box.selectedItem = box.getItemAt(box.itemCount - 1)
+            editor.add((box.selectedItem as HttpUi.CollectionDestination).location,
+                CollectionItem.Request(HttpRequestModel(name = "second")))
+            assertTrue(editor.children(CollectionLocation(0, listOf(0))).isEmpty())
+            assertEquals("first", collections[0].requests().single().name)
+            assertEquals("second", collections[1].requests().single().name)
+            assertEquals("same", box.getItemAt(0).toString())
+            assertEquals("same", box.getItemAt(3).toString())
+        }
+    }
+
+    @Test
+    fun `collection icon actions follow selection and deleting keeps an adjacent node selected`() {
+        SwingUtilities.invokeAndWait {
+            val panel = HttpClientPanel()
+            try {
+                val controls = components(panel).filterIsInstance<JButton>()
+                val delete = controls.single { it.name == "http.collections.delete" }
+                val update = controls.single { it.name == "http.collections.update" }
+                val folder = controls.single { it.name == "http.collections.folder" }
+                assertFalse(delete.isEnabled)
+                assertFalse(update.isEnabled)
+                assertFalse(folder.isEnabled)
+                panel.session.collections += HttpCollection("collection", listOf(
+                    CollectionItem.Request(HttpRequestModel(name = "same")),
+                    CollectionItem.Request(HttpRequestModel(name = "same")),
+                    CollectionItem.Folder("folder")
+                ))
+                panel.javaClass.getDeclaredMethod("refreshCollections").apply { isAccessible = true }.invoke(panel)
+                assertTrue(folder.isEnabled)
+                val tree = components(panel).filterIsInstance<JTree>().single()
+                val collection = (tree.model.root as DefaultMutableTreeNode).getChildAt(0) as DefaultMutableTreeNode
+                tree.selectionPath = TreePath((collection.getChildAt(0) as DefaultMutableTreeNode).path)
+                assertTrue(delete.isEnabled)
+                assertTrue(update.isEnabled)
+                assertTrue(delete.text.isNullOrEmpty())
+                assertTrue(delete.icon != null)
+                assertEquals("Delete", delete.toolTipText)
+                assertEquals("Delete", delete.accessibleContext.accessibleName)
+                delete.doClick()
+                assertEquals("same", tree.lastSelectedPathComponent.toString())
+                assertTrue(update.isEnabled)
+                val remaining = (tree.model.root as DefaultMutableTreeNode).getChildAt(0) as DefaultMutableTreeNode
+                tree.selectionPath = TreePath((remaining.getChildAt(1) as DefaultMutableTreeNode).path)
+                assertFalse(update.isEnabled)
+                assertTrue(delete.isEnabled)
+            } finally {
+                panel.close()
+            }
+        }
+    }
+
+    @Test
+    fun `request response and OAuth layouts share usable space when resized`() {
+        org.junit.jupiter.api.Assumptions.assumeTrue(System.getProperty("devutils.uiTests") == "true")
+        lateinit var panel: HttpClientPanel
+        lateinit var frame: javax.swing.JFrame
+        lateinit var mainTabs: JTabbedPane
+        var cleanup: () -> Unit = {}
+        val previousLookAndFeel = javax.swing.UIManager.getLookAndFeel()
+        val screenshots = java.nio.file.Paths.get("build", "reports", "http-client-ux")
+        fun capture(name: String) {
+            val image = java.awt.image.BufferedImage(panel.width, panel.height, java.awt.image.BufferedImage.TYPE_INT_RGB)
+            val graphics = image.createGraphics()
+            try {
+                panel.printAll(graphics)
+            } finally {
+                graphics.dispose()
+            }
+            java.nio.file.Files.createDirectories(screenshots)
+            javax.imageio.ImageIO.write(image, "png", screenshots.resolve("$name.png").toFile())
+        }
+        try {
+            SwingUtilities.invokeAndWait {
+                javax.swing.UIManager.setLookAndFeel(com.formdev.flatlaf.FlatLightLaf())
+                panel = HttpClientPanel()
+                cleanup = { panel.close() }
+                panel.session.collections += HttpCollection("Example APIs", listOf(
+                    CollectionItem.Folder("Accounts", listOf(CollectionItem.Request(HttpRequestModel(name = "List accounts"))))
+                ))
+                panel.javaClass.getDeclaredMethod("refreshCollections").apply { isAccessible = true }.invoke(panel)
+                panel.showModel(HttpRequestModel(url = "https://example.org/api", body = HttpBody.Raw("{\n  \"enabled\": true\n}", "application/json")))
+                val split = components(panel).filterIsInstance<javax.swing.JSplitPane>().single { it.name == "http.requestResponse" }
+                components(split.topComponent).filterIsInstance<JTabbedPane>().single().selectedIndex = 3
+                mainTabs = split.parent as JTabbedPane
+                frame = javax.swing.JFrame("HTTP Client layout validation")
+                cleanup = { panel.close(); frame.dispose() }
+                frame.contentPane = panel
+                frame.setSize(1200, 900)
+                frame.isVisible = true
+            }
+            for (width in listOf(1200, 900)) {
+                SwingUtilities.invokeAndWait {
+                    frame.setSize(width, 900)
+                    frame.validate()
+                }
+                SwingUtilities.invokeAndWait {
+                    val split = mainTabs.getComponentAt(0) as javax.swing.JSplitPane
+                    assertTrue(kotlin.math.abs(split.topComponent.height - split.bottomComponent.height) <= 4,
+                        "Request ${split.topComponent.height}, response ${split.bottomComponent.height}")
+                    assertTrue(split.bottomComponent.height >= 300)
+                    val tree = components(panel).filterIsInstance<JTree>().single()
+                    assertTrue(tree.isShowing && tree.width >= 200, "Collections must remain visible")
+                    val collectionControls = components(panel).filterIsInstance<JButton>().filter {
+                        it.name?.startsWith("http.collections.") == true && it.name != "http.collections.update"
+                    }
+                    assertEquals(1, collectionControls.map { SwingUtilities.convertPoint(it, 0, 0, panel).y }.distinct().size,
+                        "Collection icons should fit on one row at the default sidebar width")
+                    val send = components(panel).filterIsInstance<JButton>().single { it.text == "Send" }
+                    val url = components(panel).filterIsInstance<JTextField>().single { it.accessibleContext.accessibleName == "URL" }
+                    assertEquals(SwingUtilities.convertPoint(send, 0, 0, panel).y,
+                        SwingUtilities.convertPoint(url, 0, 0, panel).y)
+                    assertTrue(url.width >= 250, "URL width ${url.width}")
+                    assertFalse((0 until mainTabs.tabCount).any { mainTabs.getTitleAt(it) == "Response" })
+                    if (width == 1200) capture("request-response")
+                    mainTabs.selectedComponent = components(panel).filterIsInstance<HttpOAuthPanel>().single()
+                    components(mainTabs.selectedComponent).filterIsInstance<JComboBox<*>>()
+                        .single { it.getItemAt(0) is OAuthGrant }.selectedItem = OAuthGrant.AUTHORIZATION_CODE_PKCE
+                }
+                SwingUtilities.invokeAndWait {
+                    val oauth = mainTabs.selectedComponent as HttpOAuthPanel
+                    val split = components(oauth).filterIsInstance<javax.swing.JSplitPane>()
+                        .single { it.name == "http.oauth.configurationOutcome" }
+                    assertTrue(kotlin.math.abs(split.topComponent.height - split.bottomComponent.height) <= 4,
+                        "Configuration ${split.topComponent.height}, outcome ${split.bottomComponent.height}")
+                    val grant = components(oauth).filterIsInstance<JComboBox<*>>().single { it.getItemAt(0) is OAuthGrant }
+                    assertTrue(SwingUtilities.convertPoint(grant, 0, 0, split.topComponent).y < 70,
+                        "OAuth inputs must start at the top")
+                    assertTrue(split.bottomComponent.height >= 250)
+                    if (width == 1200) capture("oauth")
+                    mainTabs.selectedIndex = 0
+                }
+            }
+        } finally {
+            SwingUtilities.invokeAndWait {
+                try {
+                    cleanup()
+                } finally {
+                    javax.swing.UIManager.setLookAndFeel(previousLookAndFeel)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `collection delete works repeatedly for nested and duplicate requests`() {
+        SwingUtilities.invokeAndWait {
+            val panel = HttpClientPanel()
+            try {
+                val value = CollectionItem.Request(HttpRequestModel(name = "same"))
+                panel.session.collections += HttpCollection("one", listOf(CollectionItem.Folder("folder",
+                    listOf(value, value, CollectionItem.Folder("nested", listOf(value))))))
+                panel.javaClass.getDeclaredMethod("refreshCollections").apply { isAccessible = true }.invoke(panel)
+                val tree = components(panel).filterIsInstance<JTree>().single()
+                val delete = components(panel).filterIsInstance<JButton>().single { it.name == "http.collections.delete" }
+                repeat(2) {
+                    val root = tree.model.root as DefaultMutableTreeNode
+                    val folder = (root.getChildAt(0) as DefaultMutableTreeNode).getChildAt(0) as DefaultMutableTreeNode
+                    tree.selectionPath = TreePath((folder.getChildAt(0) as DefaultMutableTreeNode).path)
+                    delete.doClick()
+                }
+                assertEquals(1, panel.session.collections.single().requests().size)
+                val root = tree.model.root as DefaultMutableTreeNode
+                val folder = (root.getChildAt(0) as DefaultMutableTreeNode).getChildAt(0) as DefaultMutableTreeNode
+                val nested = folder.getChildAt(0) as DefaultMutableTreeNode
+                tree.selectionPath = TreePath((nested.getChildAt(0) as DefaultMutableTreeNode).path)
+                delete.doClick()
+                assertTrue(panel.session.collections.single().requests().isEmpty())
+            } finally {
+                panel.close()
+            }
+        }
+    }
+
+    @Test
+    fun `Ctrl Enter sends malformed JSON unchanged with a non blocking warning`() {
+        val body = CompletableFuture<String>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") {
+            body.complete(it.requestBody.readAllBytes().toString(Charsets.UTF_8))
+            it.sendResponseHeaders(204, -1)
+            it.close()
+        }
+        server.start()
+        lateinit var panel: HttpClientPanel
+        lateinit var done: CompletableFuture<Unit>
+        try {
+            SwingUtilities.invokeAndWait {
+                panel = HttpClientPanel()
+                panel.showModel(HttpRequestModel(method = "POST", url = "http://127.0.0.1:${server.address.port}/",
+                    body = HttpBody.Raw("""{"broken":}""", "application/json")))
+                val send = components(panel).filterIsInstance<JButton>().single { it.text == "Send" }
+                done = completion(send)
+                val input = components(panel).filterIsInstance<org.fife.ui.rsyntaxtextarea.RSyntaxTextArea>()
+                    .single { it.accessibleContext.accessibleName == "Body" }
+                val key = input.getInputMap(javax.swing.JComponent.WHEN_FOCUSED)
+                    .get(KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ENTER, java.awt.event.InputEvent.CTRL_DOWN_MASK))
+                input.actionMap.get(key).actionPerformed(java.awt.event.ActionEvent(input, 0, "send"))
+                assertTrue(components(panel).filterIsInstance<JLabel>().any { it.text.contains("Parsing warning at line") })
+            }
+            assertEquals("""{"broken":}""", body.get(5, TimeUnit.SECONDS))
+            done.get(5, TimeUnit.SECONDS)
+            SwingUtilities.invokeAndWait {
+                val workspace = components(panel).filterIsInstance<javax.swing.JSplitPane>()
+                    .single { it.name == "http.requestResponse" }
+                assertEquals(workspace, (workspace.parent as JTabbedPane).selectedComponent)
+                assertTrue(components(workspace.bottomComponent).filterIsInstance<JLabel>().any { it.text.startsWith("204") })
+                val send = components(panel).filterIsInstance<JButton>().single { it.text == "Send" }
+                done = completion(send)
+                send.doClick()
+                (workspace.parent as JTabbedPane).selectedIndex = 1
+            }
+            done.get(5, TimeUnit.SECONDS)
+            SwingUtilities.invokeAndWait {
+                val workspace = components(panel).filterIsInstance<javax.swing.JSplitPane>()
+                    .single { it.name == "http.requestResponse" }
+                val tabs = workspace.parent as JTabbedPane
+                assertEquals("Traffic", tabs.getTitleAt(tabs.selectedIndex))
+            }
+        } finally {
+            SwingUtilities.invokeAndWait { panel.close() }
+            server.stop(0)
+        }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = [true, false])
+    fun `expired OAuth token renews before sending and Clear removes its bearer`(refreshAvailable: Boolean) {
+        val forms = CopyOnWriteArrayList<String>()
+        val authorization = CompletableFuture<String>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/token") {
+            forms += it.requestBody.readAllBytes().toString(Charsets.UTF_8)
+            val refreshField = if (refreshAvailable) ""","refresh_token":"refresh"""" else ""
+            val text = if (forms.size == 1) """{"access_token":"expired","expires_in":-1$refreshField}"""
+                else """{"access_token":"renewed","expires_in":3600}"""
+            val bytes = text.toByteArray()
+            it.sendResponseHeaders(200, bytes.size.toLong())
+            it.responseBody.use { stream -> stream.write(bytes) }
+        }
+        server.createContext("/api") {
+            authorization.complete(it.requestHeaders.getFirst("Authorization"))
+            it.sendResponseHeaders(204, -1)
+            it.close()
+        }
+        server.start()
+        lateinit var panel: HttpClientPanel
+        lateinit var getDone: CompletableFuture<Unit>
+        lateinit var sendDone: CompletableFuture<Unit>
+        try {
+            SwingUtilities.invokeAndWait {
+                panel = HttpClientPanel()
+                panel.showModel(HttpRequestModel(url = "http://127.0.0.1:${server.address.port}/api"))
+                val oauth = components(panel).filterIsInstance<HttpOAuthPanel>().single()
+                val fields = components(oauth)
+                fields.filterIsInstance<JTextField>().single { it.accessibleContext.accessibleName == "Token URL" }
+                    .text = "http://127.0.0.1:${server.address.port}/token"
+                fields.filterIsInstance<JTextField>().single { it.accessibleContext.accessibleName == "Client id" }.text = "client"
+                val get = fields.filterIsInstance<JButton>().single { it.text == "Get token" }
+                getDone = completion(get)
+                get.doClick()
+            }
+            getDone.get(5, TimeUnit.SECONDS)
+            SwingUtilities.invokeAndWait {
+                val fields = components(panel)
+                fields.filterIsInstance<JButton>().single { it.text == "Use as bearer" }.doClick()
+                assertEquals(HttpAuth.Bearer("expired"), panel.currentModel().auth)
+                val send = fields.filterIsInstance<JButton>().single { it.text == "Send" }
+                sendDone = completion(send)
+                send.doClick()
+            }
+            assertEquals("Bearer renewed", authorization.get(5, TimeUnit.SECONDS))
+            sendDone.get(5, TimeUnit.SECONDS)
+            val expectedGrant = if (refreshAvailable) "refresh_token" else "client_credentials"
+            assertTrue(forms[1].contains("grant_type=$expectedGrant"))
+            if (refreshAvailable) assertTrue(forms[1].contains("refresh_token=refresh"))
+            SwingUtilities.invokeAndWait {
+                assertEquals(HttpAuth.Bearer("renewed"), panel.currentModel().auth)
+                val oauth = components(panel).filterIsInstance<HttpOAuthPanel>().single()
+                val fields = components(oauth)
+                val reveal = fields.filterIsInstance<JCheckBox>().last { it.text == "Reveal secrets" }
+                reveal.doClick()
+                assertTrue(fields.filterIsInstance<javax.swing.JTextArea>().any {
+                    it.text.contains("grant_type=$expectedGrant") && it.text.contains("HTTP 200")
+                })
+                if (!refreshAvailable) panel.showModel(panel.currentModel().copy(auth = HttpAuth.Basic("manual", "password")))
+                fields.filterIsInstance<JButton>().single { it.name == "http.oauth.clear" }.doClick()
+                assertEquals(if (refreshAvailable) HttpAuth.Bearer("") else HttpAuth.Basic("manual", "password"), panel.currentModel().auth)
+                assertEquals("", fields.filterIsInstance<JTextField>().single {
+                    it.accessibleContext.accessibleName == "Token URL"
+                }.text)
+                assertEquals("", String(fields.filterIsInstance<JPasswordField>().single {
+                    it.accessibleContext.accessibleName == "Refresh token"
+                }.password))
+                assertFalse(fields.filterIsInstance<JButton>().single { it.name == "http.oauth.copyToken" }.isEnabled)
+            }
+        } finally {
+            SwingUtilities.invokeAndWait { panel.close() }
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun `OAuth stop restart and clear discard an old authorization result`() {
+        val urls = java.util.concurrent.LinkedBlockingQueue<Pair<String, String>>()
+        lateinit var panel: HttpOAuthPanel
+        SwingUtilities.invokeAndWait {
+            panel = HttpOAuthPanel(browserLauncher = { url ->
+                val redirect = java.net.URLDecoder.decode(Regex("redirect_uri=([^&]+)").find(url)!!.groupValues[1], Charsets.UTF_8)
+                urls.put(url to redirect)
+            }) { }
+            val fields = components(panel)
+            fields.filterIsInstance<JComboBox<*>>().single { it.itemCount > 0 && it.getItemAt(0) is OAuthGrant }
+                .selectedItem = OAuthGrant.AUTHORIZATION_CODE
+            fields.filterIsInstance<JTextField>().single { it.accessibleContext.accessibleName == "Authorization URL" }
+                .text = "http://127.0.0.1/authorize"
+            fields.filterIsInstance<JButton>().single { it.text == "Get token" }.doClick()
+        }
+        try {
+            val first = urls.poll(5, TimeUnit.SECONDS) ?: error("Browser was not opened")
+            SwingUtilities.invokeAndWait {
+                val fields = components(panel)
+                assertFalse(fields.filterIsInstance<JButton>().single { it.text == "Get token" }.isEnabled)
+                fields.filterIsInstance<JButton>().single { it.name == "http.oauth.restart" }.doClick()
+            }
+            val second = urls.poll(5, TimeUnit.SECONDS) ?: error("Browser was not reopened")
+            assertTrue(first.first != second.first)
+            SwingUtilities.invokeAndWait {
+                components(panel).filterIsInstance<JButton>().single { it.name == "http.oauth.clear" }.doClick()
+            }
+            SwingUtilities.invokeAndWait {
+                val fields = components(panel)
+                assertTrue(fields.filterIsInstance<JButton>().single { it.text == "Get token" }.isEnabled)
+                assertFalse(fields.filterIsInstance<JButton>().single { it.name == "http.oauth.stop" }.isEnabled)
+                assertEquals("Get a token to see token details here.",
+                    fields.filterIsInstance<javax.swing.JTextArea>().single {
+                        it.accessibleContext.accessibleName == "Tokens"
+                    }.text)
+                assertFalse(fields.filterIsInstance<JLabel>().any { it.text.contains("listener_failed") })
+            }
+            val firstPort = URI.create(first.second).port
+            ServerSocket(firstPort, 1, InetAddress.getByName("127.0.0.1")).use { assertTrue(it.isBound) }
+            val secondPort = URI.create(second.second).port
+            ServerSocket(secondPort, 1, InetAddress.getByName("127.0.0.1")).use { assertTrue(it.isBound) }
+        } finally {
+            SwingUtilities.invokeAndWait { panel.close() }
+        }
+    }
 
     @Test
     fun `request shows applicable credentials and preserves raw content types`() {

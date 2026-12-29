@@ -86,6 +86,40 @@ class OAuthFlowRunnerTest {
     }
 
     @Test
+    fun `authorization without PKCE uses a hostname callback and logs exchanges`() {
+        val logs = mutableListOf<String>()
+        val flow = OAuthFlowRunner(HttpClientCore(), clock, HttpSafetyHook.ALLOW, trace = logs::add)
+        val result = flow.authorizationCode(config().copy(redirectHost = "localhost"), { url, redirect ->
+            assertFalse(url.contains("code_challenge"))
+            assertEquals("localhost", URI.create(redirect).host)
+            val state = LoopbackListener.parse(URI.create(url).rawQuery).getValue("state")
+            (URI.create("$redirect?code=code-without-pkce&state=$state").toURL().openConnection() as HttpURLConnection).let {
+                assertEquals(200, it.responseCode)
+                it.disconnect()
+            }
+        }, pkce = false)
+        assertTrue(result.tokens.accessToken.isNotEmpty())
+        assertFalse(requests.single().second.contains("code_verifier"))
+        assertTrue(requests.single().second.contains("redirect_uri=http%3A%2F%2Flocalhost"))
+        assertTrue(logs.any { it.startsWith("BROWSER GET") })
+        assertTrue(logs.any { it.startsWith("CALLBACK GET") })
+        assertTrue(logs.any { it.contains("grant_type=authorization_code") })
+        assertTrue(logs.any { it.contains("HTTP 200") && it.contains("set-cookie:") && it.contains("extra-value") })
+    }
+
+    @Test
+    fun `closing the listener cancels a waiting flow and allows the port to be reused`() {
+        val listener = LoopbackListener()
+        val port = URI.create(listener.redirectUri).port
+        val result = java.util.concurrent.CompletableFuture.supplyAsync {
+            assertThrows<OAuthException> { listener.await() }
+        }
+        listener.close()
+        assertEquals("cancelled", result.get(3, java.util.concurrent.TimeUnit.SECONDS).error)
+        LoopbackListener(port).use { assertEquals(port, URI.create(it.redirectUri).port) }
+    }
+
+    @Test
     fun `S256 challenge matches the RFC 7636 vector and verifier is within bounds`() {
         assertEquals(
             "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",

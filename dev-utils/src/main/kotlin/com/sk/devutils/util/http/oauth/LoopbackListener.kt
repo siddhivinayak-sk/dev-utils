@@ -11,11 +11,21 @@ import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 
-class LoopbackListener(port: Int = 0, private val path: String = "/callback") : AutoCloseable {
+class LoopbackListener(
+    port: Int = 0,
+    private val path: String = "/callback",
+    host: String = "127.0.0.1"
+) : AutoCloseable {
+    private val callbackHost = host.trim().also {
+        require(it.isNotEmpty() && URI_HOST.matches(it)) { "Enter a hostname without a scheme, port or path" }
+        require(InetAddress.getAllByName(it).all { address -> address.isLoopbackAddress }) {
+            "The callback hostname must resolve only to a loopback address"
+        }
+    }
     private val result = CompletableFuture<Map<String, String>>()
-    private val server: HttpServer = HttpServer.create(InetSocketAddress(InetAddress.getByAddress(LOOPBACK), port), 0)
+    private val server: HttpServer = HttpServer.create(InetSocketAddress(InetAddress.getByName(callbackHost), port), 0)
 
-    val redirectUri: String get() = "http://127.0.0.1:${server.address.port}$path"
+    val redirectUri: String get() = "http://$callbackHost:${server.address.port}$path"
 
     init {
         server.createContext("/") { exchange -> handle(exchange) }
@@ -28,7 +38,10 @@ class LoopbackListener(port: Int = 0, private val path: String = "/callback") : 
         } catch (e: TimeoutException) {
             throw OAuthException(null, "timeout", "No callback arrived within ${timeout.toMinutes()} minutes", e)
         } catch (e: ExecutionException) {
-            throw OAuthException(null, "listener_failed", e.cause?.message, e)
+            throw OAuthException(null, "cancelled", e.cause?.message, e)
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw OAuthException(null, "cancelled", cause = e)
         } finally {
             close()
         }
@@ -63,7 +76,7 @@ class LoopbackListener(port: Int = 0, private val path: String = "/callback") : 
 
     companion object {
         val DEFAULT_TIMEOUT: Duration = Duration.ofMinutes(5)
-        private val LOOPBACK = byteArrayOf(127, 0, 0, 1)
+        private val URI_HOST = Regex("[a-zA-Z0-9.-]+")
 
         fun parse(raw: String?): Map<String, String> {
             if (raw.isNullOrEmpty()) return emptyMap()

@@ -23,7 +23,9 @@ class OAuthFlowRunner(
     private val hook: HttpSafetyHook = HttpSafetyHook.DENY,
     private val random: SecureRandom = SecureRandom(),
     private val inspector: TokenInspector = TokenInspector(clock),
-    private val sleeper: (Duration, CancellationToken) -> Unit = ::sleepUnlessCancelled
+    private val sleeper: (Duration, CancellationToken) -> Unit = ::sleepUnlessCancelled,
+    private val trace: (String) -> Unit = {},
+    private val cancellation: CancellationToken = CancellationToken.NEVER
 ) {
     fun discover(issuer: String): OAuthEndpoints {
         val input = issuer.trim()
@@ -34,7 +36,7 @@ class OAuthFlowRunner(
             URI.create(input.trimEnd('/') + DISCOVERY_PATH)
         }
         val response = try {
-            core.fetch(CoreRequest(uri, "GET", mapOf("Accept" to "application/json")), hook)
+            fetch(CoreRequest(uri, "GET", mapOf("Accept" to "application/json")))
         } catch (e: HttpCoreException) {
             throw OAuthException(null, "discovery_failed", e.message, e)
         }
@@ -95,22 +97,25 @@ class OAuthFlowRunner(
         config: OAuthClientConfig,
         launcher: (authorizationUrl: String, redirectUri: String) -> Unit,
         timeout: Duration = LoopbackListener.DEFAULT_TIMEOUT,
-        listener: LoopbackListener? = null
+        listener: LoopbackListener? = null,
+        pkce: Boolean = true
     ): OAuthAuthorizationResult {
         val authorizationUrl = config.authorizationUrl ?: throw OAuthException(null, "missing_authorization_url")
         confirmSecure(URI.create(authorizationUrl))
         val verifier = PkceGenerator.verifier(random)
         val state = PkceGenerator.randomValue(random)
         val nonce = if (config.scope.split(' ').contains("openid")) PkceGenerator.randomValue(random) else null
-        val callback = (listener ?: LoopbackListener(config.redirectPort)).use { listener ->
+        val callback = (listener ?: LoopbackListener(config.redirectPort, host = config.redirectHost)).use { listener ->
             val params = linkedMapOf(
                 "response_type" to "code",
                 "client_id" to config.clientId,
                 "redirect_uri" to listener.redirectUri,
-                "state" to state,
-                "code_challenge" to PkceGenerator.challenge(verifier),
-                "code_challenge_method" to "S256"
+                "state" to state
             )
+            if (pkce) {
+                params["code_challenge"] = PkceGenerator.challenge(verifier)
+                params["code_challenge_method"] = "S256"
+            }
             if (config.scope.isNotBlank()) params["scope"] = config.scope
             config.audience?.let { params["audience"] = it }
             config.resource?.let { params["resource"] = it }
@@ -118,8 +123,14 @@ class OAuthFlowRunner(
             val reserved = config.authorizationParams.keys.intersect(PROTECTED_AUTHORIZATION_PARAMS)
             if (reserved.isNotEmpty()) throw OAuthException(null, "reserved_authorization_parameter", reserved.joinToString(", "))
             params.putAll(config.authorizationParams)
-            launcher(withQuery(authorizationUrl, params), listener.redirectUri)
-            listener.await(timeout) to listener.redirectUri
+            val url = withQuery(authorizationUrl, params)
+            trace("BROWSER GET $url\nRedirect URI: ${listener.redirectUri}")
+            checkCancelled()
+            launcher(url, listener.redirectUri)
+            val values = listener.await(timeout)
+            trace("CALLBACK GET ${withQuery(listener.redirectUri, values)}")
+            checkCancelled()
+            values to listener.redirectUri
         }
         val (values, redirectUri) = callback
         values["error"]?.let { throw OAuthException(null, it, values["error_description"]) }
@@ -132,9 +143,8 @@ class OAuthFlowRunner(
             linkedMapOf(
                 "grant_type" to "authorization_code",
                 "code" to code,
-                "redirect_uri" to redirectUri,
-                "code_verifier" to verifier
-            )
+                "redirect_uri" to redirectUri
+            ).apply { if (pkce) put("code_verifier", verifier) }
         )
         return OAuthAuthorizationResult(tokens, inspector.checkNonce(tokens.idToken, nonce))
     }
@@ -142,6 +152,7 @@ class OAuthFlowRunner(
     fun implicitFromRedirect(redirectUrl: String, expectedState: String, sentNonce: String? = null): OAuthAuthorizationResult {
         val fragment = URI.create(redirectUrl.trim()).rawFragment
         val values = LoopbackListener.parse(fragment)
+        trace("IMPLICIT CALLBACK $redirectUrl")
         values["error"]?.let { throw OAuthException(null, it, values["error_description"]) }
         if (values["state"] != expectedState) {
             throw OAuthException(null, "state_mismatch", "The state value of the callback differs from the created value")
@@ -303,10 +314,39 @@ class OAuthFlowRunner(
         val body = form.entries.joinToString("&") { "${formEncode(it.key)}=${formEncode(it.value)}" }
         val request = CoreRequest(uri, "POST", headers, HttpRequest.BodyPublishers.ofString(body), hasCredentials = true)
         return try {
-            val response = core.fetch(request, hook)
+            val response = fetch(request, body)
             Reply(response.response.status, response.body, ResponseEvaluator.header(response.response.headers, "Set-Cookie"))
         } catch (e: HttpCoreException) {
             throw OAuthException(null, "request_failed", e.message, e)
+        }
+    }
+
+    private fun checkCancelled() {
+        if (cancellation.cancelled || Thread.currentThread().isInterrupted) throw OAuthException(null, "cancelled")
+    }
+
+    private fun fetch(request: CoreRequest, body: String = ""): com.sk.devutils.util.http.BufferedResponse {
+        checkCancelled()
+        trace(buildString {
+            appendLine("${request.method} ${request.uri}")
+            request.headers.forEach { (name, value) -> appendLine("$name: $value") }
+            appendLine()
+            append(body)
+        })
+        return try {
+            core.fetch(request, hook).also { reply ->
+                trace(buildString {
+                    reply.response.redirects.forEach { appendLine("REDIRECT ${it.status} ${it.uri}") }
+                    appendLine("HTTP ${reply.response.status} ${reply.response.finalUri}")
+                    reply.response.headers.forEach { (name, values) -> values.forEach { appendLine("$name: $it") } }
+                    appendLine()
+                    append(reply.body.toString(Charsets.UTF_8))
+                })
+                checkCancelled()
+            }
+        } catch (failure: HttpCoreException) {
+            trace("ERROR ${failure.kind}: ${failure.message}")
+            throw failure
         }
     }
 

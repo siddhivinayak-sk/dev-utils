@@ -28,6 +28,17 @@ val junitVersion = providers.gradleProperty("junitVersion").get()
 val kotestVersion = providers.gradleProperty("kotestVersion").get()
 val jacocoVersion = providers.gradleProperty("jacocoVersion").get()
 val appVersion = providers.gradleProperty("appVersion").get()
+val javafxVersion = providers.gradleProperty("javafxVersion").get()
+val jsoupVersion = providers.gradleProperty("jsoupVersion").get()
+val javafxOs = providers.systemProperty("os.name").get().lowercase().let {
+    when {
+        it.contains("win") -> "win"
+        it.contains("mac") -> "mac"
+        else -> "linux"
+    }
+}
+val javafxArch = providers.systemProperty("os.arch").get().lowercase()
+val javafxPlatform = javafxOs + if (javafxArch == "aarch64" || javafxArch == "arm64") "-aarch64" else ""
 group = "com.sk.devutils"
 version = appVersion
 val mainClassName = "com.sk.devutils.app.MainKt"
@@ -59,6 +70,11 @@ dependencies {
     implementation("io.github.openhtmltopdf:openhtmltopdf-rtl-support:$openhtmltopdfVersion")
     implementation("org.verapdf:validation-model:$verapdfVersion")
     implementation("org.brotli:dec:$brotliDecVersion")
+    implementation("org.jsoup:jsoup:$jsoupVersion")
+    listOf("base", "graphics", "controls", "media", "web", "swing").forEach {
+        implementation("org.openjfx:javafx-$it:$javafxVersion:$javafxPlatform") { isTransitive = false }
+    }
+    implementation("org.openjfx:jdk-jsobject:$javafxVersion") { isTransitive = false }
     testImplementation(kotlin("test"))
     testImplementation("org.junit.jupiter:junit-jupiter:$junitVersion")
     testImplementation("io.kotest:kotest-property:$kotestVersion")

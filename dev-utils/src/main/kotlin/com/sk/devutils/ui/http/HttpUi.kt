@@ -4,15 +4,23 @@ import com.sk.cryptoutils.crypto.spi.CancellationToken
 import com.sk.devutils.i18n.Messages
 import com.sk.devutils.ui.shell.AppFileChooser
 import com.sk.devutils.ui.shell.DialogSupport
+import com.sk.devutils.ui.shell.ActionIcons
+import com.sk.devutils.util.http.CollectionLocation
 import com.sk.devutils.util.http.HttpSafetyHook
 import com.sk.devutils.util.http.HttpWarning
 import java.awt.Component
 import java.awt.Font
+import java.awt.Dimension
+import java.awt.Insets
+import java.awt.event.ComponentAdapter
+import java.awt.event.ComponentEvent
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 import javax.swing.DefaultListCellRenderer
 import javax.swing.JComboBox
+import javax.swing.JButton
+import javax.swing.JSplitPane
 import javax.swing.JComponent
 import javax.swing.JFileChooser
 import javax.swing.JList
@@ -29,6 +37,48 @@ class FlagToken : CancellationToken {
 }
 
 internal object HttpUi {
+
+    fun iconButton(key: String, icon: String, action: () -> Unit): JButton =
+        JButton(ActionIcons.icon(icon)).apply {
+            name = key
+            toolTipText = Messages.text(key)
+            accessibleContext.accessibleName = toolTipText
+            margin = Insets(4, 4, 4, 4)
+            putClientProperty("JButton.buttonType", "toolBarButton")
+            addActionListener { action() }
+        }
+
+    fun splitPane(orientation: Int, first: JComponent, second: JComponent, ratio: Double = 0.5): JSplitPane =
+        JSplitPane(orientation, first, second).apply {
+            resizeWeight = ratio
+            isContinuousLayout = true
+            isOneTouchExpandable = true
+            addComponentListener(object : ComponentAdapter() {
+                override fun componentResized(e: ComponentEvent) {
+                    val extent = if (orientation == JSplitPane.VERTICAL_SPLIT) height else width
+                    if (extent <= 0) return
+                    setDividerLocation(ratio)
+                    removeComponentListener(this)
+                }
+            })
+        }
+
+    data class CollectionDestination(val location: CollectionLocation, val label: String) {
+        override fun toString(): String = label
+    }
+
+    fun destinationBox(
+        choices: List<Pair<CollectionLocation, String>>,
+        initial: CollectionLocation? = null
+    ): JComboBox<CollectionDestination> =
+        JComboBox(choices.map { CollectionDestination(it.first, it.second) }.toTypedArray()).apply {
+            choices.indexOfFirst { it.first == initial }.takeIf { it >= 0 }?.let { selectedIndex = it }
+            maximumRowCount = 16
+            preferredSize = Dimension(preferredSize.width.coerceIn(320, 560), preferredSize.height)
+            accessibleContext.accessibleName = Messages.text("http.collections.destination")
+            addActionListener { toolTipText = selectedItem?.toString() }
+            toolTipText = selectedItem?.toString()
+        }
 
     fun <T : Enum<T>> choiceLabels(box: JComboBox<T>, group: String) {
         box.renderer = object : DefaultListCellRenderer() {
