@@ -1,3 +1,8 @@
+import java.util.jar.Attributes
+import java.util.jar.JarOutputStream
+import java.util.jar.Manifest
+import com.sk.devutils.packaging.gradle.JlinkRuntimeTask
+
 plugins {
     kotlin("jvm")
     jacoco
@@ -42,6 +47,53 @@ val javafxPlatform = javafxOs + if (javafxArch == "aarch64" || javafxArch == "ar
 group = "com.sk.devutils"
 version = appVersion
 val mainClassName = "com.sk.devutils.app.MainKt"
+tasks.named<JlinkRuntimeTask>("jlinkRuntime") {
+    jlinkOptions.set(JlinkRuntimeTask.DEFAULT_JLINK_OPTIONS.filterNot { it == "--strip-native-commands" })
+}
+val browserPoc = sourceSets.create("browserPoc") {
+    compileClasspath += sourceSets.main.get().output
+    runtimeClasspath += sourceSets.main.get().output
+}
+configurations[browserPoc.implementationConfigurationName].extendsFrom(configurations.implementation.get())
+configurations[browserPoc.runtimeOnlyConfigurationName].extendsFrom(configurations.runtimeOnly.get())
+dependencies {
+    add(browserPoc.implementationConfigurationName, "com.microsoft.playwright:playwright:${providers.gradleProperty("playwrightPocVersion").get()}")
+}
+tasks.register("prepareGatewayBrowserPoc") {
+    group = LifecycleBasePlugin.VERIFICATION_GROUP
+    description = "Compiles the opt-in browser comparison and writes its IDE launch classpath."
+    dependsOn(browserPoc.classesTaskName)
+    val launchClasspath = browserPoc.runtimeClasspath
+    val classpathFile = layout.buildDirectory.file("browser-poc/classpath.txt")
+    val classpathJar = layout.buildDirectory.file("browser-poc/classpath.jar")
+    inputs.files(launchClasspath)
+    outputs.files(classpathFile, classpathJar)
+    doLast {
+        val file = classpathFile.get().asFile
+        file.parentFile.mkdirs()
+        file.writeText(launchClasspath.asPath)
+        val manifest = Manifest().apply {
+            mainAttributes[Attributes.Name.MANIFEST_VERSION] = "1.0"
+            mainAttributes[Attributes.Name.CLASS_PATH] =
+                launchClasspath.files.joinToString(" ") { it.toURI().toASCIIString() }
+        }
+        JarOutputStream(classpathJar.get().asFile.outputStream(), manifest).use { }
+    }
+}
+tasks.register<JavaExec>("gatewayBrowserPoc") {
+    group = LifecycleBasePlugin.VERIFICATION_GROUP
+    description = "Interactive Edge/Playwright and JavaFX SSO cookie comparison; never part of build or test."
+    classpath = browserPoc.runtimeClasspath
+    mainClass.set("com.sk.devutils.poc.GatewayBrowserPoc")
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    val url = providers.gradleProperty("gatewayPocUrl")
+    val report = providers.gradleProperty("gatewayPocReport").orElse(
+        layout.buildDirectory.file("browser-poc/results.json").map { it.asFile.absolutePath })
+    doFirst {
+        args(url.orNull ?: throw GradleException("Supply -PgatewayPocUrl=<HTTPS discovery URL>"),
+            report.get(), "compare")
+    }
+}
 dependencies {
     implementation(project(":crypto-core"))
     implementation("com.formdev:flatlaf:$flatlafVersion")
@@ -92,6 +144,8 @@ jacoco {
 tasks.test {
     useJUnitPlatform()
     providers.gradleProperty("liveTests").orNull?.let { systemProperty("devutils.liveTests", it) }
+    providers.gradleProperty("wiremockUrl").orNull?.let { systemProperty("devutils.wiremockUrl", it) }
+    providers.gradleProperty("wiremockHttpsUrl").orNull?.let { systemProperty("devutils.wiremockHttpsUrl", it) }
     providers.gradleProperty("uiTests").orNull?.let { enabled ->
         systemProperty("devutils.uiTests", enabled)
         systemProperty("devutils.uiOutput", rootProject.layout.buildDirectory.dir("verification/ui").get().asFile.absolutePath)

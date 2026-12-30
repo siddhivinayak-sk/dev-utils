@@ -73,6 +73,9 @@ class HttpCapturePanel(
         add(form, BorderLayout.NORTH)
         add(HttpUi.scroll(notes), BorderLayout.CENTER)
         stopButton.isEnabled = false
+        startButton.isEnabled = false
+        legalBox.addActionListener { startButton.isEnabled = !running && legalBox.isSelected }
+        interceptBox.isEnabled = ca != null
         startButton.addActionListener { start() }
         stopButton.addActionListener { stop() }
         showNotes(InterceptionCa.trustInstructions())
@@ -93,7 +96,7 @@ class HttpCapturePanel(
     }
 
     private fun button(key: String, icon: String, action: () -> Unit): JButton =
-        ActionButtons.button(key, icon, action = action)
+        ActionButtons.button(key, icon, action = action).apply { isEnabled = ca != null }
 
     private fun start() {
         val port = portField.text.trim().toIntOrNull()
@@ -145,7 +148,7 @@ class HttpCapturePanel(
         server = null
         refreshTimer.stop()
         status.text = Messages.text("http.capture.stopped")
-        startButton.isEnabled = true
+        startButton.isEnabled = legalBox.isSelected
         stopButton.isEnabled = false
         onTraffic()
     }
@@ -183,6 +186,7 @@ class HttpCapturePanel(
     private fun runCa(block: () -> Unit) {
         try {
             block()
+            if (!running) status.text = Messages.text("http.capture.ca.done")
         } catch (e: InterceptionCaException) {
             HttpUi.error(this, e.message.orEmpty())
         } catch (e: java.io.IOException) {

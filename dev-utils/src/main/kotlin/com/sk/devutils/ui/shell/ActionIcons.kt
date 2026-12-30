@@ -67,6 +67,9 @@ object ActionIcons {
     const val COPY_IMAGE = "copy-image"
     const val ZOOM_IN = "zoom-in"
     const val ZOOM_OUT = "zoom-out"
+    const val COLLECTION = "collection"
+    const val FOLDER = "folder"
+    const val REQUEST = "request"
 
     const val INFO = "icons/actions/info.svg"
     const val INLINE_SIZE = 14
@@ -83,7 +86,8 @@ object ActionIcons {
         SAVE_COLLECTION, UPDATE, EXPORT, IMPORT, FIND, REPLACE, GO_TO_LINE, WORD_WRAP, FORMAT,
         ADD, REMOVE, DELETE, MOVE, REFRESH, RESET, UNDO, PREVIOUS, NEXT, PAUSE, LAP, FAVORITE,
         CONNECT, DISCONNECT, SIDE_BY_SIDE, INLINE, HEX, LINK, CONSOLE, FIT, ACTUAL_SIZE, BACK, FORWARD,
-        OUTPUT_TO_INPUT, COPY_PUBLIC, COPY_PRIVATE, COPY_BASE64, COPY_DATA_URI, COPY_IMAGE, ZOOM_IN, ZOOM_OUT
+        OUTPUT_TO_INPUT, COPY_PUBLIC, COPY_PRIVATE, COPY_BASE64,         COPY_DATA_URI, COPY_IMAGE, ZOOM_IN, ZOOM_OUT,
+                COLLECTION, FOLDER, REQUEST
     )
 
     private val cache = ConcurrentHashMap<Pair<String, Int>, FlatSVGIcon>()

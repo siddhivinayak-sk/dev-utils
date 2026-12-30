@@ -149,6 +149,9 @@ class StreamSessionsTest {
         assertEquals(StreamState.NO_STREAM, session.state)
         assertEquals(200, session.nonStream?.status)
         assertEquals("nope", session.nonStream?.body?.asText())
+        session.clearLog()
+        assertEquals(null, session.nonStream)
+        assertEquals(0, session.log.size())
     }
 
     @Test

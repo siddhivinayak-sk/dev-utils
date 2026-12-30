@@ -461,6 +461,8 @@ object CurlCodec {
     }
 
     private fun implicitHeaders(auth: HttpAuth): List<Pair<String, String>> = when (auth) {
+        is HttpAuth.OAuth2 -> listOf("Authorization" to "Bearer <OAuth 2.0 access token>")
+        is HttpAuth.BrowserCookie -> listOf("Cookie" to "<browser session cookies>")
         is HttpAuth.Bearer -> listOf("Authorization" to "Bearer ${auth.token}")
         is HttpAuth.ApiKey -> if (auth.inQuery) emptyList() else listOf(auth.name to auth.value)
         is HttpAuth.CustomHeader -> listOf(auth.name to auth.value)

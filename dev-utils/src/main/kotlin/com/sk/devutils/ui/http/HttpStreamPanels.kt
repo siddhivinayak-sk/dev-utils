@@ -41,8 +41,15 @@ private fun entryLines(log: StreamLog, filter: String): String =
             (it.label?.let { l -> " [$l]" } ?: "") + "\n" + it.display()
     }
 
-class HttpWebSocketPanel : JPanel(BorderLayout()), AutoCloseable {
-    private val urlField = JTextField("wss://", 36)
+class HttpWebSocketPanel(
+    workspace: com.sk.devutils.util.http.HttpClientSession? = null,
+    variables: () -> Map<String, String> = { workspace?.environments?.activeValues().orEmpty() },
+    oauth: ((String, com.sk.cryptoutils.crypto.spi.CancellationToken, Map<String, String>) ->
+        (() -> Pair<String, com.sk.devutils.util.http.oauth.OAuthGatewaySession?>))? = null
+) : JPanel(BorderLayout()), AutoCloseable {
+    private val authorization = HttpStreamAuthorizationPanel(workspace, variables, oauth)
+    private var preparation: FlagToken? = null
+    private val urlField = JTextField("wss://", 36).apply { name = "http.websocket.url" }
     private val subprotocolField = JTextField(12)
     private val headersArea = HttpUi.editArea(Messages.text("http.stream.headers"), 3)
     private val messageArea = HttpUi.editArea(Messages.text("http.stream.message"), 3)
@@ -53,6 +60,8 @@ class HttpWebSocketPanel : JPanel(BorderLayout()), AutoCloseable {
     private val connectButton = JButton(Messages.text("http.stream.connect"))
     private val disconnectButton = JButton(Messages.text("http.stream.disconnect"))
     private var session: WebSocketSession? = null
+    private val sendActions = mutableListOf<JButton>()
+    private val logActions = mutableListOf<JButton>()
     private val timer = Timer(REFRESH_MS) { refresh() }
 
     init {
@@ -79,6 +88,7 @@ class HttpWebSocketPanel : JPanel(BorderLayout()), AutoCloseable {
         val north = JPanel(BorderLayout())
         north.add(top, BorderLayout.NORTH)
         north.add(HttpUi.scroll(headersArea), BorderLayout.CENTER)
+        north.add(authorization, BorderLayout.SOUTH)
         val south = JPanel(BorderLayout())
         south.add(send, BorderLayout.NORTH)
         south.add(HttpUi.scroll(messageArea), BorderLayout.CENTER)
@@ -89,45 +99,57 @@ class HttpWebSocketPanel : JPanel(BorderLayout()), AutoCloseable {
         connectButton.addActionListener { connect() }
         disconnectButton.addActionListener { disconnect() }
         timer.start()
+        refresh()
     }
 
     private fun current(): WebSocketSession? = session
 
     private fun button(key: String, icon: String, primary: Boolean = false, action: () -> Unit): JButton =
-        ActionButtons.button(key, icon, primary, action)
+        ActionButtons.button(key, icon, primary, action).also {
+            if (key in setOf("http.stream.sendText", "http.stream.sendHex", "http.stream.ping")) sendActions += it
+            if (key in setOf("http.stream.clear", "http.stream.exportJson", "http.stream.exportText")) logActions += it
+        }
 
     private fun connect() {
-        val uri = try {
-            URI.create(urlField.text.trim())
+        val flag = FlagToken()
+        val prepare = try {
+            authorization.prepare(urlField.text.trim(), parseHeaderMap(headersArea.text), flag)
         } catch (e: IllegalArgumentException) {
             HttpUi.error(this, HttpUi.failureText(e))
             return
         }
-        val headers = parseHeaderMap(headersArea.text)
         val protocols = subprotocolField.text.split(',').map { it.trim() }.filter { it.isNotEmpty() }
-        val config = WebSocketConfig(
-            uri = uri,
-            headers = headers,
-            subprotocols = protocols,
-            hasCredentials = hasCredentials(headers),
-            reconnect = reconnectBox.isSelected
-        )
-        val created = WebSocketSession(HttpClientCore(HttpClientSettings()), config, HttpUi.hook(this))
+        val reconnect = reconnectBox.isSelected
+        val hook = HttpUi.hook(this)
         session?.abort()
-        session = created
+        session = null
+        preparation = flag
         connectButton.isEnabled = false
         disconnectButton.isEnabled = true
         HttpUi.background("http-ws-connect") {
             try {
+                val (uri, headers) = prepare()
+                if (flag.cancelled) return@background
+                val config = WebSocketConfig(uri = uri, headers = headers, subprotocols = protocols,
+                    hasCredentials = hasCredentials(headers), reconnect = reconnect)
+                val created = WebSocketSession(HttpClientCore(HttpClientSettings()), config, hook)
+                HttpUi.onEdt { if (flag.cancelled) created.abort() else session = created }
+                if (flag.cancelled) { created.abort(); return@background }
                 created.connect()
+                if (flag.cancelled) created.abort()
             } catch (e: Exception) {
-                HttpUi.error(this, HttpUi.failureText(e))
+                if (flag.cancelled) HttpUi.onEdt { state.text = Messages.text("http.cancel") }
+                else HttpUi.error(this, HttpUi.failureText(e))
             }
-            HttpUi.onEdt { refresh() }
+            finally {
+                HttpUi.onEdt { preparation = null; connectButton.isEnabled = true; disconnectButton.isEnabled = false; refresh() }
+            }
         }
     }
 
     private fun disconnect() {
+        preparation?.flag = true
+        refresh()
         val active = session ?: return
         HttpUi.background("http-ws-close") {
             active.disconnect()
@@ -162,8 +184,12 @@ class HttpWebSocketPanel : JPanel(BorderLayout()), AutoCloseable {
 
     fun refresh() {
         val active = session
+        sendActions.forEach { it.isEnabled = active?.state == StreamState.OPEN }
+        logActions.forEach { it.isEnabled = (active?.log?.size() ?: 0) > 0 }
         if (active == null) {
-            state.text = StreamState.IDLE.name
+            state.text = if (preparation != null) StreamState.CONNECTING.name else StreamState.IDLE.name
+            connectButton.isEnabled = preparation == null
+            disconnectButton.isEnabled = preparation != null
             return
         }
         state.text = active.state.name
@@ -172,23 +198,33 @@ class HttpWebSocketPanel : JPanel(BorderLayout()), AutoCloseable {
             logArea.text = text
             logArea.caretPosition = logArea.document.length
         }
-        val live = active.state == StreamState.OPEN || active.state == StreamState.CONNECTING || active.state == StreamState.CLOSING
+        val live = preparation != null || active.state == StreamState.OPEN || active.state == StreamState.CONNECTING || active.state == StreamState.CLOSING
         connectButton.isEnabled = !live
         disconnectButton.isEnabled = live
     }
 
     override fun close() {
+        preparation?.flag = true
         timer.stop()
         session?.abort()
     }
+
+    fun refreshWorkspace() = authorization.refresh()
 
     companion object {
         private const val REFRESH_MS = 500
     }
 }
 
-class HttpSsePanel : JPanel(BorderLayout()), AutoCloseable {
-    private val urlField = JTextField("https://", 36)
+class HttpSsePanel(
+    workspace: com.sk.devutils.util.http.HttpClientSession? = null,
+    variables: () -> Map<String, String> = { workspace?.environments?.activeValues().orEmpty() },
+    oauth: ((String, com.sk.cryptoutils.crypto.spi.CancellationToken, Map<String, String>) ->
+        (() -> Pair<String, com.sk.devutils.util.http.oauth.OAuthGatewaySession?>))? = null
+) : JPanel(BorderLayout()), AutoCloseable {
+    private val authorization = HttpStreamAuthorizationPanel(workspace, variables, oauth)
+    private var preparation: FlagToken? = null
+    private val urlField = JTextField("https://", 36).apply { name = "http.sse.url" }
     private val lastIdField = JTextField(10)
     private val headersArea = HttpUi.editArea(Messages.text("http.stream.headers"), 3)
     private val logArea = HttpUi.readOnlyArea(Messages.text("http.stream.log"))
@@ -198,6 +234,7 @@ class HttpSsePanel : JPanel(BorderLayout()), AutoCloseable {
     private val startButton = JButton(Messages.text("http.stream.connect"))
     private val stopButton = JButton(Messages.text("http.stream.disconnect"))
     private var session: SseSession? = null
+    private val logActions = mutableListOf<JButton>()
     private val timer = Timer(REFRESH_MS) { refresh() }
 
     init {
@@ -216,51 +253,67 @@ class HttpSsePanel : JPanel(BorderLayout()), AutoCloseable {
         bottom.add(JLabel(Messages.text("http.stream.filter")))
         bottom.add(filterField)
         bottom.add(JButton(Messages.text("http.stream.clear")).also { b ->
+            b.name = "http.stream.clear"
             ActionButtons.configure(b, ActionIcons.CLEAR)
+            logActions += b
             b.addActionListener {
-                session?.log?.clear()
+                session?.clearLog()
                 refresh()
             }
         })
-        bottom.add(ActionButtons.button("http.stream.exportJson", ActionIcons.EXPORT) { export(StreamExportFormat.JSON) })
-        bottom.add(ActionButtons.button("http.stream.exportText", ActionIcons.EXPORT) { export(StreamExportFormat.TEXT) })
+        bottom.add(ActionButtons.button("http.stream.exportJson", ActionIcons.EXPORT) { export(StreamExportFormat.JSON) }.also { logActions += it })
+        bottom.add(ActionButtons.button("http.stream.exportText", ActionIcons.EXPORT) { export(StreamExportFormat.TEXT) }.also { logActions += it })
         val north = JPanel(BorderLayout())
         north.add(top, BorderLayout.NORTH)
         north.add(HttpUi.scroll(headersArea), BorderLayout.CENTER)
+        north.add(authorization, BorderLayout.SOUTH)
         add(north, BorderLayout.NORTH)
         add(HttpUi.scroll(logArea), BorderLayout.CENTER)
         add(bottom, BorderLayout.SOUTH)
         stopButton.isEnabled = false
         startButton.addActionListener { start() }
         stopButton.addActionListener {
+            preparation?.flag = true
             session?.stop()
             refresh()
         }
         timer.start()
+        refresh()
     }
 
     private fun start() {
-        val uri = try {
-            URI.create(urlField.text.trim())
+        val flag = FlagToken()
+        val prepare = try {
+            authorization.prepare(urlField.text.trim(), parseHeaderMap(headersArea.text), flag)
         } catch (e: IllegalArgumentException) {
             HttpUi.error(this, HttpUi.failureText(e))
             return
         }
-        val headers = parseHeaderMap(headersArea.text)
-        val config = SseConfig(
-            uri = uri,
-            headers = headers,
-            hasCredentials = hasCredentials(headers),
-            initialLastEventId = lastIdField.text.trim(),
-            reconnect = reconnectBox.isSelected
-        )
+        val lastId = lastIdField.text.trim()
+        val reconnect = reconnectBox.isSelected
+        val hook = HttpUi.hook(this)
         session?.stop()
-        val created = SseSession(HttpClientCore(HttpClientSettings()), config, HttpUi.hook(this))
-        session = created
-        try {
-            created.start()
-        } catch (e: IllegalStateException) {
-            HttpUi.error(this, HttpUi.failureText(e))
+        session = null
+        preparation = flag
+        startButton.isEnabled = false
+        stopButton.isEnabled = true
+        HttpUi.background("http-sse-start") {
+            try {
+                val (uri, headers) = prepare()
+                if (flag.cancelled) return@background
+                val created = SseSession(HttpClientCore(HttpClientSettings()),
+                    SseConfig(uri = uri, headers = headers, hasCredentials = hasCredentials(headers),
+                        initialLastEventId = lastId, reconnect = reconnect), hook)
+                HttpUi.onEdt { if (flag.cancelled) created.close() else session = created }
+                if (flag.cancelled) { created.close(); return@background }
+                created.start()
+                if (flag.cancelled) created.close()
+            } catch (e: Exception) {
+                if (flag.cancelled) HttpUi.onEdt { state.text = Messages.text("http.cancel") }
+                else HttpUi.error(this, HttpUi.failureText(e))
+            } finally {
+                HttpUi.onEdt { preparation = null; startButton.isEnabled = true; stopButton.isEnabled = false; refresh() }
+            }
         }
         refresh()
     }
@@ -273,8 +326,11 @@ class HttpSsePanel : JPanel(BorderLayout()), AutoCloseable {
 
     fun refresh() {
         val active = session
+        logActions.forEach { it.isEnabled = (active?.log?.size() ?: 0) > 0 || active?.nonStream != null }
         if (active == null) {
-            state.text = StreamState.IDLE.name
+            state.text = if (preparation != null) StreamState.CONNECTING.name else StreamState.IDLE.name
+            startButton.isEnabled = preparation == null
+            stopButton.isEnabled = preparation != null
             return
         }
         state.text = buildString {
@@ -293,15 +349,18 @@ class HttpSsePanel : JPanel(BorderLayout()), AutoCloseable {
             logArea.text = text
             logArea.caretPosition = logArea.document.length
         }
-        val live = active.state == StreamState.OPEN || active.state == StreamState.CONNECTING
+        val live = preparation != null || active.state == StreamState.OPEN || active.state == StreamState.CONNECTING
         startButton.isEnabled = !live
         stopButton.isEnabled = live
     }
 
     override fun close() {
+        preparation?.flag = true
         timer.stop()
         session?.close()
     }
+
+    fun refreshWorkspace() = authorization.refresh()
 
     companion object {
         private const val REFRESH_MS = 500

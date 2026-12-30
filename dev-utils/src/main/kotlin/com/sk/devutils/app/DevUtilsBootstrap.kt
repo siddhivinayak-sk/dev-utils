@@ -154,13 +154,17 @@ class DevUtilsBootstrap(
         val notes = wiring.notesConnection?.let { connection ->
             protection?.let { NotesRepository(connection, it, readOnlyReason(wiring.database)).also(resources::add) }
         }
-        val interceptionCa = wiring.interceptionConnection?.let { connection ->
-            protection?.let { interceptionCa(DbSecretVault(connection, it, readOnlyReason(wiring.database))) }
+        val httpVault = wiring.interceptionConnection?.let { connection ->
+            protection?.let { DbSecretVault(connection, it, readOnlyReason(wiring.database)) }
         }
+        val interceptionCa = httpVault?.let(::interceptionCa)
         val caLedger = wiring.caConnection?.let { CaIssuanceLedger(it).also(resources::add) }
         val filesystemMutationLedger =
             wiring.filesystemMutationConnection?.let { FilesystemMutationLedger(it).also(resources::add) }
         val assembly = UtilityCatalogAssembly(operations, engine, notesRepository = { notes })
+        if (wiring.database != null && readOnlyReason(wiring.database) == null) {
+            assembly.httpSession.openWorkspace(location.directory.resolve("http-workspace.json"), httpVault)
+        }
         assembly.useCaLedger(caLedger)
         assembly.useFilesystemMutationLedger(filesystemMutationLedger)
         val registry = assembly.assemble()

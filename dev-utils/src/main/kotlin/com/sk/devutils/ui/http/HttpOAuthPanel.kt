@@ -7,12 +7,17 @@ import com.sk.devutils.ui.tab.WrapLayout
 import com.sk.devutils.util.http.HttpClientCore
 import com.sk.devutils.util.http.HttpClientSettings
 import com.sk.devutils.util.http.HttpField
+import com.sk.devutils.util.http.HttpModelJson
+import com.sk.devutils.util.http.VariableResolver
 import com.sk.devutils.util.http.oauth.DeviceAuthorization
 import com.sk.devutils.util.http.oauth.OAuthClientAuth
 import com.sk.devutils.util.http.oauth.OAuthClientConfig
 import com.sk.devutils.util.http.oauth.OAuthException
 import com.sk.devutils.util.http.oauth.OAuthFlowRunner
 import com.sk.devutils.util.http.oauth.OAuthGrant
+import com.sk.devutils.util.http.oauth.OAuthGatewaySession
+import com.sk.devutils.util.http.oauth.GatewayBrowserSettings
+import com.sk.devutils.util.http.oauth.GatewaySessionManager
 import com.sk.devutils.util.http.oauth.NonceCheck
 import com.sk.devutils.util.http.oauth.LoopbackListener
 import com.sk.devutils.util.http.oauth.OAuthTokenSet
@@ -54,12 +59,27 @@ import java.time.Instant
 class HttpOAuthPanel(
     private val warningDialogs: () -> Boolean = { false },
     private val browserLauncher: (String) -> Unit = { java.awt.Desktop.getDesktop().browse(URI.create(it)) },
-    private val useToken: (String) -> Unit
+    private val gatewayManager: GatewaySessionManager = GatewaySessionManager(),
+    private val tokenChanged: (OAuthTokenSet) -> Unit = {},
+    private val variables: () -> Map<String, String>? = { null },
+    private val tokensCleared: () -> Unit = {},
+    private val useProfile: () -> Unit
 ) : JPanel(BorderLayout()), AutoCloseable {
 
     private val grantBox = JComboBox(OAuthGrant.entries.toTypedArray())
     private val authBox = JComboBox(OAuthClientAuth.entries.toTypedArray())
     private val issuerField = JTextField(30)
+    private val gatewayEnabled = JCheckBox(Messages.text("http.oauth.gatewayEnabled"))
+    private val gatewayPanel = JPanel(GridBagLayout()).apply { name = "http.oauth.gatewaySettings" }
+    private val gatewayOrigins = JTextField(30)
+    private val gatewayPath = JTextField("/", 20)
+    private val gatewayCookies = JPasswordField(30)
+    private val managedGateway = JCheckBox(Messages.text("http.oauth.managedEnabled"), true).apply {
+        name = "http.oauth.managedEnabled"
+        toolTipText = Messages.text("http.oauth.managedEnabled.tooltip")
+    }
+    @Volatile private var managedSession: OAuthGatewaySession? = null
+    @Volatile private var gatewayGeneration = 0
     private val tokenUrl = JTextField(30)
     private val authUrl = JTextField(30)
     private val deviceAuthUrl = JTextField(30)
@@ -108,10 +128,7 @@ class HttpOAuthPanel(
     private val stopButton = button("http.oauth.stop") { stop() }
     private val restartButton = button("http.oauth.restart") { stop(); getToken() }
     private val copyButton = button("http.oauth.copyToken") { copyToken() }
-    private val useButton = button("http.oauth.useBearer") {
-        tokens?.let { appliedToken = it.accessToken; useToken(it.accessToken) }
-    }
-    private var appliedToken: String? = null
+    private val useButton = button("http.oauth.useProfile") { useProfile() }
     @Volatile private var operation: FlagToken? = null
     private var worker: Thread? = null
     private val workerToken = ThreadLocal<CancellationToken>()
@@ -123,22 +140,61 @@ class HttpOAuthPanel(
         val form = JPanel(GridBagLayout())
         val labels = mutableMapOf<JComponent, JLabel>()
         var row = 0
-        fun add(label: String, field: JComponent) {
-            val l = GridBagConstraints().apply { gridx = 0; gridy = row; anchor = GridBagConstraints.WEST; insets = Insets(2, 2, 2, 2) }
+        fun add(label: String, field: JComponent, target: JPanel = form) {
+            val fieldRow = if (target === form) row++ else target.componentCount / 2
+            val l = GridBagConstraints().apply { gridx = 0; gridy = fieldRow; anchor = GridBagConstraints.WEST; insets = Insets(2, 2, 2, 2) }
             val f = GridBagConstraints().apply {
-                gridx = 1; gridy = row; weightx = 1.0; fill = GridBagConstraints.HORIZONTAL; insets = Insets(2, 2, 2, 2)
+                gridx = 1; gridy = fieldRow; weightx = 1.0; fill = GridBagConstraints.HORIZONTAL; insets = Insets(2, 2, 2, 2)
             }
             field.accessibleContext.accessibleName = label
             if (field is JTextField && field.isEditable) field.putClientProperty("JTextField.placeholderText", label)
             val labelComponent = JLabel(label)
             labels[field] = labelComponent
-            form.add(labelComponent, l)
-            form.add(field, f)
-            row++
+            target.add(labelComponent, l)
+            target.add(field, f)
         }
         add(Messages.text("http.oauth.grant"), grantBox)
         add(Messages.text("http.oauth.issuer"), issuerField)
         issuerField.putClientProperty("JTextField.placeholderText", Messages.text("http.oauth.issuerPlaceholder"))
+        add(Messages.text("http.oauth.gateway"), gatewayEnabled)
+        add("", managedGateway)
+        managedGateway.accessibleContext.accessibleName = managedGateway.text
+        add("", gatewayPanel)
+        add(Messages.text("http.oauth.gatewayOrigins"), gatewayOrigins, gatewayPanel)
+        gatewayOrigins.toolTipText = Messages.text("http.oauth.gatewayOrigins.tooltip")
+        add(Messages.text("http.oauth.gatewayPath"), gatewayPath, gatewayPanel)
+        gatewayPath.toolTipText = Messages.text("http.oauth.gatewayPath.tooltip")
+        add(Messages.text("http.oauth.gatewayCookies"), gatewayCookies, gatewayPanel)
+        gatewayCookies.toolTipText = Messages.text("http.oauth.gatewayCookies.tooltip")
+        fun updateGateway() {
+            val enabled = gatewayEnabled.isSelected
+            val manual = enabled && !managedGateway.isSelected
+            gatewayPanel.isVisible = enabled
+            labels.getValue(gatewayPanel).isVisible = enabled
+            managedGateway.isEnabled = enabled
+            gatewayOrigins.isEnabled = enabled
+            gatewayPath.isEditable = manual
+            gatewayPath.isEnabled = manual
+            labels.getValue(gatewayPath).isEnabled = manual
+            gatewayCookies.isEditable = manual
+            gatewayCookies.isEnabled = manual
+            labels.getValue(gatewayCookies).isEnabled = manual
+            form.revalidate()
+            form.repaint()
+        }
+        fun invalidateGateway() {
+            gatewayGeneration++
+            managedSession = null
+        }
+        gatewayEnabled.addActionListener { invalidateGateway(); updateGateway() }
+        managedGateway.addActionListener { invalidateGateway(); updateGateway() }
+        val gatewayChanges = object : javax.swing.event.DocumentListener {
+            override fun insertUpdate(e: javax.swing.event.DocumentEvent) = invalidateGateway()
+            override fun removeUpdate(e: javax.swing.event.DocumentEvent) = invalidateGateway()
+            override fun changedUpdate(e: javax.swing.event.DocumentEvent) = invalidateGateway()
+        }
+        listOf(gatewayOrigins, gatewayPath, issuerField).forEach { it.document.addDocumentListener(gatewayChanges) }
+        updateGateway()
         add(Messages.text("http.oauth.authUrl"), authUrl)
         add(Messages.text("http.oauth.tokenUrl"), tokenUrl)
         add(Messages.text("http.oauth.deviceUrl"), deviceAuthUrl)
@@ -235,6 +291,7 @@ class HttpOAuthPanel(
             refreshTokenField.echoChar = echo
             subjectToken.echoChar = echo
             actorToken.echoChar = echo
+            gatewayCookies.echoChar = echo
             renderTokens()
         }
         HttpUi.choiceLabels(grantBox, "grant")
@@ -272,13 +329,13 @@ class HttpOAuthPanel(
             if (reservedListener?.let { URI(it.redirectUri).port != (redirectPort.value as Number).toInt() } != false) {
                 reservedListener?.close()
                 reservedListener = null
-                redirectValue.text = ""
+                redirectValue.text = redirectPreview()
             }
         }
         fun resetRedirect() {
             reservedListener?.close()
             reservedListener = null
-            redirectValue.text = ""
+            redirectValue.text = redirectPreview()
             updateFields()
         }
         redirectIp.addActionListener { resetRedirect() }
@@ -334,7 +391,7 @@ class HttpOAuthPanel(
             toolTipText = text
             this.icon = ActionIcons.icon(icon ?: when (key) {
                 "http.oauth.getToken" -> ActionIcons.RUN
-                "http.oauth.useBearer" -> ActionIcons.KEY
+                "http.oauth.useProfile" -> ActionIcons.KEY
                 else -> ActionIcons.OPEN
             })
         }
@@ -359,8 +416,200 @@ class HttpOAuthPanel(
         introspectionUrl = introspectUrl.text.trim().ifEmpty { null },
         deviceAuthorizationUrl = deviceAuthUrl.text.trim().ifEmpty { null },
         redirectPort = callbackPort(),
-        redirectHost = if (redirectIp.isSelected) "127.0.0.1" else redirectHost.text.trim()
+        redirectHost = if (redirectIp.isSelected) "127.0.0.1" else redirectHost.text.trim(),
+        gatewaySession = gatewaySession()
+    ).let { config ->
+        config.copy(
+            tokenUrl = resolveConfiguration(config.tokenUrl),
+            clientId = resolveConfiguration(config.clientId),
+            authorizationUrl = config.authorizationUrl?.let(::resolveConfiguration),
+            clientSecret = config.clientSecret?.let(::resolveConfiguration),
+            scope = resolveConfiguration(config.scope), audience = config.audience?.let(::resolveConfiguration),
+            resource = config.resource?.let(::resolveConfiguration),
+            authorizationParams = config.authorizationParams.mapValues { resolveConfiguration(it.value) },
+            tokenParams = config.tokenParams.mapValues { resolveConfiguration(it.value) },
+            tokenQuery = config.tokenQuery.map { it.copy(value = resolveConfiguration(it.value)) },
+            tokenHeaders = config.tokenHeaders.mapValues { resolveConfiguration(it.value) },
+            revocationUrl = config.revocationUrl?.let(::resolveConfiguration),
+            introspectionUrl = config.introspectionUrl?.let(::resolveConfiguration),
+            deviceAuthorizationUrl = config.deviceAuthorizationUrl?.let(::resolveConfiguration)
+        )
+    }
+
+    private fun resolveConfiguration(value: String): String {
+        val values = variables() ?: return value
+        val missing = VariableResolver.references(value).filter { it !in values }
+        require(missing.isEmpty()) { Messages.text("http.unresolved", missing.joinToString(", ")) }
+        return VariableResolver.resolve(value, values)
+    }
+
+    private fun configurationFields(): Map<String, JTextField> = linkedMapOf(
+        "issuer" to issuerField, "tokenUrl" to tokenUrl, "authorizationUrl" to authUrl,
+        "deviceUrl" to deviceAuthUrl, "revocationUrl" to revokeUrl, "introspectionUrl" to introspectUrl,
+        "clientId" to clientId, "clientSecret" to clientSecret, "scope" to scope, "audience" to audience,
+        "resource" to resource, "username" to username, "password" to password,
+        "refreshToken" to refreshTokenField, "subjectToken" to subjectToken,
+        "subjectTokenType" to subjectTokenType, "actorToken" to actorToken, "actorTokenType" to actorTokenType,
+        "requestedTokenType" to requestedTokenType, "gatewayOrigins" to gatewayOrigins,
+        "gatewayPath" to gatewayPath, "gatewayCookies" to gatewayCookies, "redirectHost" to redirectHost
     )
+
+    fun configurationSnapshot(commit: Boolean = true): com.fasterxml.jackson.databind.node.ObjectNode =
+        HttpModelJson.mapper.createObjectNode().apply {
+            if (commit) runCatching { redirectPort.commitEdit() }
+            configurationFields().forEach { (name, field) ->
+                put(name, if (field is JPasswordField) String(field.password) else field.text)
+            }
+            put("grant", (grantBox.selectedItem as OAuthGrant).name)
+            put("clientAuth", (authBox.selectedItem as OAuthClientAuth).name)
+            put("gatewayEnabled", gatewayEnabled.isSelected)
+            put("managedGateway", managedGateway.isSelected)
+            put("randomPort", randomPort.isSelected)
+            put("redirectIp", redirectIp.isSelected)
+            put("redirectPort", (redirectPort.value as Number).toInt())
+            mapOf("authorizationParameters" to authorizationParameters, "tokenQuery" to tokenQuery,
+                "tokenHeaders" to tokenHeaders, "tokenFields" to tokenFields).forEach { (name, panel) ->
+                val fields = putArray(name)
+                panel.fields().forEach { fields.addObject().put("name", it.name).put("value", it.value).put("enabled", it.enabled) }
+            }
+        }
+
+    fun loadConfiguration(source: com.fasterxml.jackson.databind.JsonNode, variables: Map<String, String>? = null) {
+        clear(false)
+        fun text(value: String): String {
+            if (variables == null) return value
+            val missing = VariableResolver.references(value).filter { it !in variables }
+            require(missing.isEmpty()) { "Unresolved OAuth variables: ${missing.joinToString(", ")}" }
+            return VariableResolver.resolve(value, variables)
+        }
+        configurationFields().forEach { (name, field) -> source.get(name)?.let { field.text = text(it.asText()) } }
+        source.get("grant")?.let { grantBox.selectedItem = OAuthGrant.valueOf(it.asText()) }
+        source.get("clientAuth")?.let { authBox.selectedItem = OAuthClientAuth.valueOf(it.asText()) }
+        if (source.path("gatewayEnabled").asBoolean() != gatewayEnabled.isSelected) gatewayEnabled.doClick()
+        if (source.path("managedGateway").asBoolean(true) != managedGateway.isSelected && gatewayEnabled.isSelected) managedGateway.doClick()
+        randomPort.isSelected = source.path("randomPort").asBoolean(true)
+        redirectPort.isEnabled = !randomPort.isSelected
+        redirectPort.value = source.path("redirectPort").asInt()
+        if (source.path("redirectIp").asBoolean(true)) redirectIp.isSelected = true else redirectName.isSelected = true
+        redirectHost.isEnabled = redirectName.isSelected
+        redirectValue.text = redirectPreview()
+        mapOf("authorizationParameters" to authorizationParameters, "tokenQuery" to tokenQuery,
+            "tokenHeaders" to tokenHeaders, "tokenFields" to tokenFields).forEach { (name, panel) ->
+            panel.setFields(source.path(name).map { HttpField(text(it.path("name").asText()), text(it.path("value").asText()), it.path("enabled").asBoolean(true)) })
+        }
+    }
+
+    fun tokenProvider(existing: OAuthTokenSet?, cancel: CancellationToken): () -> String {
+        if (existing != null && (existing.expiresAt ?: inspector.claim(existing.accessToken, "exp")?.toLongOrNull()
+            ?.let(Instant::ofEpochSecond))?.isAfter(Instant.now()) != false) return { existing.accessToken }
+        return acquireToken(existing, cancel)
+    }
+
+    val isAuthorizing: Boolean get() = operation != null
+
+    fun displayTokens(set: OAuthTokenSet?) {
+        if (tokens !== set) {
+            val refresh = String(refreshTokenField.password)
+            if (refresh.isEmpty() || refresh == tokens?.refreshToken) refreshTokenField.text = set?.refreshToken.orEmpty()
+            tokens = set
+            nonceCheck = null
+            renderTokens()
+        }
+    }
+
+    private fun acquireToken(existing: OAuthTokenSet?, cancel: CancellationToken): () -> String {
+        check(operation == null) { Messages.text("http.oauth.authorizationBusy") }
+        val request = tokenRequest(config())
+        val gateway = gatewayPreparation()
+        val refresh = existing?.refreshToken.orEmpty().ifEmpty { request.refreshToken }
+        val listener = if (refresh.isEmpty() && request.grant in setOf(OAuthGrant.AUTHORIZATION_CODE, OAuthGrant.AUTHORIZATION_CODE_PKCE))
+            takeListener(request.config) else null
+        val flag = FlagToken()
+        val cancellation = object : CancellationToken {
+            override val cancelled: Boolean get() = flag.cancelled || cancel.cancelled
+        }
+        operation = flag
+        busy(true)
+        return {
+            workerToken.set(cancellation)
+            try {
+                if (cancellation.cancelled) throw OAuthException(null, "cancelled")
+                val thread = Thread.currentThread()
+                onUi { worker = thread }
+                val prepared = request.withGateway(prepareGateway(gateway))
+                val flow = runner(cancellation)
+                val result = if (refresh.isNotEmpty()) OAuthAuthorizationResult(flow.refresh(prepared.config, refresh), null)
+                    else acquire(flow, prepared, listener)
+                if (cancellation.cancelled) throw OAuthException(null, "cancelled")
+                setTokens(result.tokens, result.nonceCheck)
+                result.tokens.accessToken
+            } catch (failure: Exception) {
+                trace("ERROR ${HttpUi.failureText(failure)}")
+                throw failure
+            } finally {
+                listener?.close()
+                if (activeListener === listener) activeListener = null
+                onUi {
+                    devicePanel.isVisible = false
+                    if (operation === flag) {
+                        operation = null
+                        worker = null
+                        busy(false)
+                    }
+                }
+                workerToken.remove()
+            }
+        }
+    }
+
+    fun gatewaySession(): OAuthGatewaySession? {
+        if (!gatewayEnabled.isSelected) return null
+        if (managedGateway.isSelected) {
+            managedSettings()
+            return managedSession?.takeUnless { it.isExpired() }
+        }
+        val origins = resolveConfiguration(gatewayOrigins.text).split(',').map { URI.create(it.trim()) }
+        val cookies = resolveConfiguration(String(gatewayCookies.password))
+        return OAuthGatewaySession(origins, cookies, resolveConfiguration(gatewayPath.text.trim()))
+    }
+
+    private fun managedSettings() = GatewayBrowserSettings(
+        OAuthFlowRunner.discoveryUri(resolveConfiguration(issuerField.text)),
+        resolveConfiguration(gatewayOrigins.text).split(',').map { URI.create(it.trim()) },
+        "/"
+    )
+
+    fun gatewayPreparation(): (CancellationToken) -> OAuthGatewaySession? {
+        val current = gatewaySession()
+        if (!gatewayEnabled.isSelected || !managedGateway.isSelected) return { current }
+        val settings = managedSettings()
+        val generation = gatewayGeneration
+        return { cancel ->
+            val cancellation = object : CancellationToken {
+                override val cancelled: Boolean get() = cancel.cancelled || gatewayGeneration != generation
+            }
+            val prepared = gatewayManager.prepare(settings, managedSession ?: current, cancellation)
+            var accepted = false
+            javax.swing.SwingUtilities.invokeAndWait {
+                if (!cancellation.cancelled) {
+                    managedSession = prepared
+                    accepted = true
+                }
+            }
+            if (!accepted) throw OAuthException(null, "cancelled")
+            prepared
+        }
+    }
+
+    private fun readGatewayPreparation(): ((CancellationToken) -> OAuthGatewaySession?)? = try {
+        gatewayPreparation()
+    } catch (failure: IllegalArgumentException) {
+        status.text = HttpUi.failureText(failure)
+        null
+    }
+
+    private fun prepareGateway(prepare: (CancellationToken) -> OAuthGatewaySession?): OAuthGatewaySession? =
+        prepare(workerToken.get() ?: CancellationToken.NEVER)
 
     private fun unique(fields: List<HttpField>, reserved: Set<String>, ignoreCase: Boolean = false): Map<String, String> {
         val result = linkedMapOf<String, String>()
@@ -406,6 +655,10 @@ class HttpOAuthPanel(
     }
 
     private fun callbackPort(): Int = if (randomPort.isSelected) 0 else (redirectPort.value as Number).toInt()
+
+    private fun redirectPreview(): String = callbackPort().takeIf { it > 0 }?.let {
+        "http://${if (redirectIp.isSelected) "127.0.0.1" else redirectHost.text.trim()}:$it/callback"
+    }.orEmpty()
 
     private fun rememberPort(listener: LoopbackListener) {
         redirectPort.value = URI(listener.redirectUri).port
@@ -476,9 +729,18 @@ class HttpOAuthPanel(
     }
 
     private fun discover() {
-        val issuer = issuerField.text.trim()
+        val issuer = try {
+            resolveConfiguration(issuerField.text).trim()
+        } catch (failure: IllegalArgumentException) {
+            status.text = HttpUi.failureText(failure)
+            return
+        }
+        val gateway = if (issuer.startsWith("{") && gatewayEnabled.isSelected && managedGateway.isSelected) {
+            { _: CancellationToken -> null }
+        } else readGatewayPreparation() ?: return
         async("discover") {
-            val endpoints = if (issuer.startsWith("{")) runner().discoveryDocument(issuer) else runner().discover(issuer)
+            val endpoints = if (issuer.startsWith("{")) runner().discoveryDocument(issuer)
+                else runner().discover(issuer, prepareGateway(gateway))
             onUi {
                 endpoints.authorizationUrl?.let { authUrl.text = it }
                 endpoints.tokenUrl?.let { tokenUrl.text = it }
@@ -495,6 +757,7 @@ class HttpOAuthPanel(
             return
         }
         val config = readConfig() ?: return
+        val gateway = readGatewayPreparation() ?: return
         val grant = grantBox.selectedItem as OAuthGrant
         if (warningDialogs() && grant == OAuthGrant.PASSWORD &&
             !HttpUi.confirmBlocking(this, Messages.text("http.oauth.passwordWarning"), Messages.text("http.warning.title"))
@@ -515,8 +778,14 @@ class HttpOAuthPanel(
             }
         } else null
         async("token") {
-            val result = acquire(runner(), request, callbackListener)
-            setTokens(result.tokens, result.nonceCheck)
+            try {
+                val prepared = request.withGateway(prepareGateway(gateway))
+                val result = acquire(runner(), prepared, callbackListener)
+                setTokens(result.tokens, result.nonceCheck)
+            } finally {
+                callbackListener?.close()
+                if (activeListener === callbackListener) activeListener = null
+            }
         }
     }
 
@@ -527,14 +796,17 @@ class HttpOAuthPanel(
         val password: String,
         val refreshToken: String,
         val exchange: OAuthTokenExchange
-    )
+    ) {
+        fun withGateway(session: OAuthGatewaySession?) =
+            TokenRequest(config.copy(gatewaySession = session), grant, username, password, refreshToken, exchange)
+    }
 
     private fun tokenRequest(settings: OAuthClientConfig) = TokenRequest(
-        settings, grantBox.selectedItem as OAuthGrant, username.text, String(password.password),
-        String(refreshTokenField.password).ifEmpty { tokens?.refreshToken.orEmpty() },
-        OAuthTokenExchange(String(subjectToken.password), subjectTokenType.text.trim(),
-            String(actorToken.password).ifEmpty { null }, actorTokenType.text.trim().ifEmpty { null },
-            requestedTokenType.text.trim().ifEmpty { null })
+        settings, grantBox.selectedItem as OAuthGrant, resolveConfiguration(username.text), resolveConfiguration(String(password.password)),
+        resolveConfiguration(String(refreshTokenField.password)).ifEmpty { tokens?.refreshToken.orEmpty() },
+        OAuthTokenExchange(resolveConfiguration(String(subjectToken.password)), resolveConfiguration(subjectTokenType.text.trim()),
+            resolveConfiguration(String(actorToken.password)).ifEmpty { null }, resolveConfiguration(actorTokenType.text.trim()).ifEmpty { null },
+            resolveConfiguration(requestedTokenType.text.trim()).ifEmpty { null })
     )
 
     private fun takeListener(config: OAuthClientConfig): LoopbackListener {
@@ -640,45 +912,44 @@ class HttpOAuthPanel(
 
     private fun refresh() {
         val config = readConfig() ?: return
+        val gateway = readGatewayPreparation() ?: return
         val refreshToken = String(refreshTokenField.password).ifEmpty { tokens?.refreshToken.orEmpty() }
         if (refreshToken.isEmpty()) {
             status.text = Messages.text("http.oauth.missingRefreshToken")
             return
         }
-        async("refresh") { setTokens(runner().refresh(config, refreshToken)) }
+        async("refresh") { setTokens(runner().refresh(config.copy(gatewaySession = prepareGateway(gateway)), refreshToken)) }
     }
 
     private fun revoke() {
         val config = readConfig() ?: return
+        val gateway = readGatewayPreparation() ?: return
         val token = tokens?.accessToken ?: return
         async("revoke") {
-            runner().revoke(config, token)
+            runner().revoke(config.copy(gatewaySession = prepareGateway(gateway)), token)
             onUi {
-                if (appliedToken == token) useToken("")
-                appliedToken = null
                 tokens = null
                 nonceCheck = null
                 renderTokens()
+                tokensCleared()
             }
         }
     }
 
     private fun introspect() {
         val config = readConfig() ?: return
+        val gateway = readGatewayPreparation() ?: return
         val token = tokens?.accessToken ?: return
         async("introspect") {
-            val body = runner().introspect(config, token)
+            val body = runner().introspect(config.copy(gatewaySession = prepareGateway(gateway)), token)
             onUi { output.text = if (revealBox.isSelected) body else Messages.text("http.oauth.responseHidden") }
         }
     }
 
     private fun setTokens(set: OAuthTokenSet, nonce: NonceCheck? = null) {
         onUi {
-            if (tokens?.accessToken == appliedToken && appliedToken != null) {
-                appliedToken = set.accessToken
-                useToken(set.accessToken)
-            }
             tokens = set
+            tokenChanged(set)
             nonceCheck = nonce
             set.refreshToken?.let { refreshTokenField.text = it }
             renderTokens()
@@ -688,7 +959,6 @@ class HttpOAuthPanel(
     private fun renderTokens() {
         val set = tokens
         copyButton.isEnabled = set != null
-        useButton.isEnabled = set != null
         if (set == null) {
             output.text = Messages.text("http.oauth.empty")
             return
@@ -722,6 +992,7 @@ class HttpOAuthPanel(
     }
 
     private fun stop() {
+        gatewayGeneration++
         if (operation != null) trace("CANCELLED OAuth operation")
         operation?.flag = true
         operation = null
@@ -737,10 +1008,10 @@ class HttpOAuthPanel(
         status.text = Messages.text("http.oauth.stopped")
     }
 
-    fun clear() {
+    fun clear() = clear(true)
+
+    private fun clear(resetTokens: Boolean) {
         stop()
-        if (appliedToken != null) useToken("")
-        appliedToken = null
         tokens = null
         nonceCheck = null
         deviceAuthorization = null
@@ -748,7 +1019,11 @@ class HttpOAuthPanel(
         deviceUriLabel.text = " "
         listOf(issuerField, tokenUrl, authUrl, deviceAuthUrl, revokeUrl, introspectUrl, clientId, clientSecret,
             scope, username, password, refreshTokenField, subjectToken, actorToken, actorTokenType,
-            requestedTokenType, audience, resource).forEach { it.text = "" }
+            requestedTokenType, audience, resource, gatewayOrigins, gatewayCookies).forEach { it.text = "" }
+        managedGateway.isSelected = true
+        if (gatewayEnabled.isSelected) gatewayEnabled.doClick()
+        managedSession = null
+        gatewayPath.text = "/"
         subjectTokenType.text = "urn:ietf:params:oauth:token-type:access_token"
         grantBox.selectedItem = OAuthGrant.CLIENT_CREDENTIALS
         authBox.selectedItem = OAuthClientAuth.CLIENT_SECRET_BASIC
@@ -761,67 +1036,21 @@ class HttpOAuthPanel(
         redirectValue.text = ""
         listOf(authorizationParameters, tokenQuery, tokenHeaders, tokenFields).forEach { it.setFields(emptyList()) }
         revealBox.isSelected = false
-        listOf(clientSecret, password, refreshTokenField, subjectToken, actorToken).forEach { it.echoChar = clientSecretEcho }
+        listOf(clientSecret, password, refreshTokenField, subjectToken, actorToken, gatewayCookies).forEach { it.echoChar = clientSecretEcho }
         consoleReveal.isSelected = false
         consoleText.setLength(0)
         renderConsole()
         renderTokens()
         configuration.selectedIndex = 0
         status.text = " "
-    }
-
-    fun renewal(existing: String, cancel: CancellationToken): (() -> String)? {
-        val set = tokens ?: return null
-        if (existing != appliedToken || existing != set.accessToken) return null
-        val expires = set.expiresAt ?: inspector.claim(set.accessToken, "exp")?.toLongOrNull()?.let(Instant::ofEpochSecond)
-        if (expires == null || expires.isAfter(Instant.now())) return null
-        check(operation == null) { Messages.text("http.oauth.authorizationBusy") }
-        val settings = config()
-        val request = tokenRequest(settings)
-        val listener = if (request.refreshToken.isEmpty() &&
-            request.grant in setOf(OAuthGrant.AUTHORIZATION_CODE, OAuthGrant.AUTHORIZATION_CODE_PKCE)
-        ) takeListener(settings) else null
-        val flag = FlagToken()
-        val cancellation = object : CancellationToken {
-            override val cancelled: Boolean get() = flag.cancelled || cancel.cancelled
-        }
-        operation = flag
-        busy(true)
-        return {
-            workerToken.set(cancellation)
-            try {
-                if (cancellation.cancelled) throw OAuthException(null, "cancelled")
-                val thread = Thread.currentThread()
-                onUi { worker = thread }
-                val flow = runner(cancellation)
-                val result = if (request.refreshToken.isNotEmpty()) OAuthAuthorizationResult(flow.refresh(settings, request.refreshToken), null)
-                    else acquire(flow, request, listener)
-                val renewed = result.tokens
-                if (cancellation.cancelled) throw OAuthException(null, "cancelled")
-                setTokens(renewed, result.nonceCheck)
-                onUi { appliedToken = renewed.accessToken; useToken(renewed.accessToken); devicePanel.isVisible = false }
-                renewed.accessToken
-            } catch (failure: Exception) {
-                trace("ERROR ${HttpUi.failureText(failure)}")
-                throw failure
-            } finally {
-                listener?.close()
-                if (activeListener === listener) activeListener = null
-                onUi { devicePanel.isVisible = false }
-                HttpUi.onEdt {
-                    if (operation === flag) {
-                        operation = null
-                        worker = null
-                        busy(false)
-                    }
-                }
-                workerToken.remove()
-            }
-        }
+        if (resetTokens) tokensCleared()
     }
 
     override fun close() {
         stop()
+        gatewayCookies.text = ""
+        managedSession = null
+        gatewayGeneration++
     }
 
     private companion object {

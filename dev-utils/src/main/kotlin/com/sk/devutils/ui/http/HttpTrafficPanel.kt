@@ -28,6 +28,7 @@ import javax.swing.table.DefaultTableModel
 
 class HttpTrafficPanel(
     private val session: HttpClientSession,
+    private val traffic: com.sk.devutils.util.http.TrafficInspectorModel = session.traffic,
     private val sendToClient: (HttpRequestModel) -> Unit
 ) : JPanel(BorderLayout()) {
 
@@ -48,6 +49,7 @@ class HttpTrafficPanel(
     private val responseArea = HttpUi.readOnlyArea(Messages.text("http.traffic.response"))
     private val detailArea = HttpUi.readOnlyArea(Messages.text("http.traffic.details"))
     private val summary = JLabel(" ")
+    private val selectedActions = linkedMapOf<String, JButton>()
 
     init {
         table.selectionModel.selectionMode = ListSelectionModel.MULTIPLE_INTERVAL_SELECTION
@@ -62,12 +64,12 @@ class HttpTrafficPanel(
         filters.add(button("http.traffic.apply", ActionIcons.FIND, primary = true) { refresh() })
         filters.add(revealBox)
         val actions = JPanel(WrapLayout(FlowLayout.LEFT))
-        actions.add(button("http.traffic.clear", ActionIcons.CLEAR) { clear() })
-        actions.add(button("http.traffic.compare", ActionIcons.SIDE_BY_SIDE) { compare() })
-        actions.add(button("http.traffic.exportHar", ActionIcons.EXPORT) { exportHar() })
+        actions.add(button("http.traffic.clear", ActionIcons.CLEAR) { clear() }.also { selectedActions[it.name] = it })
+        actions.add(button("http.traffic.compare", ActionIcons.SIDE_BY_SIDE) { compare() }.also { selectedActions[it.name] = it })
+        actions.add(button("http.traffic.exportHar", ActionIcons.EXPORT) { exportHar() }.also { selectedActions[it.name] = it })
         actions.add(includeSecretsBox)
         actions.add(button("http.traffic.importHar", ActionIcons.IMPORT) { importHar() })
-        actions.add(button("http.traffic.sendToClient", ActionIcons.MOVE) { sendSelected() })
+        actions.add(button("http.traffic.sendToClient", ActionIcons.MOVE) { sendSelected() }.also { selectedActions[it.name] = it })
         actions.add(summary)
         val top = JPanel(BorderLayout())
         top.add(filters, BorderLayout.NORTH)
@@ -82,34 +84,47 @@ class HttpTrafficPanel(
         add(split, BorderLayout.CENTER)
         table.selectionModel.addListSelectionListener { if (!it.valueIsAdjusting) showSelected() }
         revealBox.addActionListener {
-            session.reveal = revealBox.isSelected
+            traffic.reveal = revealBox.isSelected
             refresh()
         }
+        refresh()
     }
 
     fun refresh() {
+        val selected = selectedIds().toSet()
         val methods = methodField.text.split(',').map { it.trim().uppercase() }.filter { it.isNotEmpty() }.toSet()
-        session.traffic.filter = ExchangeFilter(methods = methods, host = hostField.text.trim(), text = textField.text.trim())
-        model.rowCount = 0
-        val rows = session.traffic.rows()
-        rows.forEach {
-            model.addRow(arrayOf<Any>(it.id, it.time.toString(), it.method, it.url, it.status, it.durationMillis, it.sizeBytes, it.source.name))
+        traffic.filter = ExchangeFilter(methods = methods, host = hostField.text.trim(), text = textField.text.trim())
+        val rows = traffic.rows()
+        table.selectionModel.valueIsAdjusting = true
+        try {
+            model.rowCount = 0
+            rows.forEachIndexed { index, row ->
+                model.addRow(arrayOf<Any>(row.id, row.time.toString(), row.method, row.url, row.status, row.durationMillis, row.sizeBytes, row.source.name))
+                if (row.id in selected) table.addRowSelectionInterval(index, index)
+            }
+        } finally {
+            table.selectionModel.valueIsAdjusting = false
         }
-        summary.text = Messages.text("http.traffic.count", rows.size, session.traffic.store.size())
+        showSelected()
+        summary.text = Messages.text("http.traffic.count", rows.size, traffic.store.size())
     }
 
     private fun selectedIds(): List<Long> = table.selectedRows.map { model.getValueAt(table.convertRowIndexToModel(it), 0) as Long }
 
     private fun showSelected() {
+        selectedActions["http.traffic.clear"]?.isEnabled = traffic.store.size() > 0
+        selectedActions["http.traffic.exportHar"]?.isEnabled = model.rowCount > 0
+        selectedActions["http.traffic.compare"]?.isEnabled = table.selectedRowCount == 2
+        selectedActions["http.traffic.sendToClient"]?.isEnabled = table.selectedRowCount > 0
         val id = selectedIds().firstOrNull()
-        val exchange = id?.let { session.traffic.store.get(it) }
+        val exchange = id?.let { traffic.store.get(it) }
         if (exchange == null) {
             requestArea.text = ""
             responseArea.text = ""
             detailArea.text = ""
             return
         }
-        val detail = session.traffic.detail(exchange.id) ?: return
+        val detail = traffic.detail(exchange.id) ?: return
         requestArea.text = detail.requestText
         responseArea.text = detail.responseText
         detailArea.text = buildString {
@@ -130,7 +145,7 @@ class HttpTrafficPanel(
     }
 
     private fun clear() {
-        session.traffic.clear()
+        traffic.clear()
         refresh()
     }
 
@@ -140,7 +155,7 @@ class HttpTrafficPanel(
             HttpUi.info(this, Messages.text("http.traffic.selectTwo"))
             return
         }
-        val comparison = session.traffic.compare(ids[0], ids[1]) ?: return
+        val comparison = traffic.compare(ids[0], ids[1]) ?: return
         val text = buildString {
             appendLine(Messages.text("http.traffic.requestHeaders"))
             comparison.requestHeaderDiff.forEach { appendLine("${it.change} ${it.name}: ${it.left.orEmpty()} | ${it.right.orEmpty()}") }
@@ -161,16 +176,16 @@ class HttpTrafficPanel(
     }
 
     private fun exportHar() {
-        val ids = selectedIds().ifEmpty { session.traffic.visible().map { it.id } }
+        val ids = selectedIds().ifEmpty { traffic.visible().map { it.id } }
         val secrets = includeSecretsBox.isSelected
         if (secrets && !HttpUi.confirmBlocking(this, Messages.text("http.includeSecrets.confirm"), Messages.text("http.warning.title"))) return
-        HttpUi.saveText(this, session.exportHar(ids, secrets), "traffic.har")
+        HttpUi.saveText(this, traffic.export(ids, secrets), "traffic.har")
     }
 
     private fun importHar() {
         val path = HttpUi.chooseOpen(this) ?: return
         try {
-            val count = session.importHar(Files.readString(path))
+            val count = traffic.import(Files.readString(path))
             refresh()
             HttpUi.info(this, Messages.text("http.traffic.imported", count))
         } catch (e: HarFormatException) {
@@ -182,7 +197,7 @@ class HttpTrafficPanel(
 
     private fun sendSelected() {
         val id = selectedIds().firstOrNull() ?: return
-        val exchange = session.traffic.store.get(id) ?: return
+        val exchange = traffic.store.get(id) ?: return
         try {
             sendToClient(CaptureReplay.toRequestModel(exchange))
         } catch (e: IllegalArgumentException) {

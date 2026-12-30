@@ -11,8 +11,6 @@ import com.sk.devutils.util.http.HttpWarning
 import java.awt.Component
 import java.awt.Font
 import java.awt.Dimension
-import java.awt.event.ComponentAdapter
-import java.awt.event.ComponentEvent
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
@@ -41,18 +39,19 @@ internal object HttpUi {
         ActionButtons.button(key, icon, action = action)
 
     fun splitPane(orientation: Int, first: JComponent, second: JComponent, ratio: Double = 0.5): JSplitPane =
-        JSplitPane(orientation, first, second).apply {
+        object : JSplitPane(orientation, first, second) {
+            override fun doLayout() {
+                super.doLayout()
+                val extent = if (orientation == JSplitPane.VERTICAL_SPLIT) height else width
+                if (extent > 0) {
+                    val available = extent - dividerSize
+                    setDividerLocation((available * ratio).toInt())
+                }
+            }
+        }.apply {
             resizeWeight = ratio
             isContinuousLayout = true
             isOneTouchExpandable = true
-            addComponentListener(object : ComponentAdapter() {
-                override fun componentResized(e: ComponentEvent) {
-                    val extent = if (orientation == JSplitPane.VERTICAL_SPLIT) height else width
-                    if (extent <= 0) return
-                    setDividerLocation(ratio)
-                    removeComponentListener(this)
-                }
-            })
         }
 
     data class CollectionDestination(val location: CollectionLocation, val label: String) {
@@ -85,6 +84,35 @@ internal object HttpUi {
                 return super.getListCellRendererComponent(list, text.orEmpty(), index, isSelected, cellHasFocus)
             }
         }
+    }
+
+    fun emptyChoice(box: JComboBox<*>, key: String) {
+        box.renderer = object : DefaultListCellRenderer() {
+            override fun getListCellRendererComponent(list: JList<*>?, value: Any?, index: Int,
+                isSelected: Boolean, cellHasFocus: Boolean): Component =
+                super.getListCellRendererComponent(list, value ?: Messages.text(key), index, isSelected, cellHasFocus)
+        }
+    }
+
+    fun heading(): javax.swing.JLabel = javax.swing.JLabel().apply {
+        font = font.deriveFont(Font.BOLD, font.size2D + 2f)
+        border = javax.swing.BorderFactory.createEmptyBorder(8, 12, 4, 12)
+    }
+
+    enum class SaveState(val key: String?) { SAVED("http.state.saved"), UNSAVED("http.state.unsaved"), NEW("http.state.new"), NONE(null) }
+
+    fun stateLabel(name: String): javax.swing.JLabel = javax.swing.JLabel().apply {
+        this.name = name
+        border = javax.swing.BorderFactory.createEmptyBorder(0, 8, 0, 8)
+    }
+
+    fun showState(label: javax.swing.JLabel, state: SaveState) {
+        label.text = state.key?.let(Messages::text).orEmpty()
+        label.putClientProperty("saveState", state)
+        label.foreground = if (state == SaveState.UNSAVED) {
+            javax.swing.UIManager.getColor("Actions.Yellow") ?: java.awt.Color(0xC77700)
+        } else javax.swing.UIManager.getColor("Label.disabledForeground")
+        label.font = label.font.deriveFont(if (state == SaveState.UNSAVED) Font.BOLD else Font.PLAIN)
     }
 
     fun onEdt(block: () -> Unit) {

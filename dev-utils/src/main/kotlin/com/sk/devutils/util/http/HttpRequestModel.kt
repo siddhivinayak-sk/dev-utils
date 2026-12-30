@@ -45,6 +45,8 @@ sealed interface HttpBody {
 
 sealed interface HttpAuth {
     data object None : HttpAuth
+    data class OAuth2(val profileId: String) : HttpAuth
+    data class BrowserCookie(val checkUrl: String = "") : HttpAuth
 
     data class Basic(val username: String, val password: String) : HttpAuth {
         override fun toString(): String = "Basic(username=$username)"
@@ -239,6 +241,8 @@ data class HttpRequestModel(
 
     private fun transformAuth(auth: HttpAuth, f: (String) -> String): HttpAuth = when (auth) {
         HttpAuth.None -> auth
+        is HttpAuth.OAuth2 -> auth
+        is HttpAuth.BrowserCookie -> auth.copy(checkUrl = f(auth.checkUrl))
         is HttpAuth.Basic -> auth.copy(username = f(auth.username), password = f(auth.password))
         is HttpAuth.Bearer -> auth.copy(token = f(auth.token))
         is HttpAuth.ApiKey -> auth.copy(name = f(auth.name), value = f(auth.value))

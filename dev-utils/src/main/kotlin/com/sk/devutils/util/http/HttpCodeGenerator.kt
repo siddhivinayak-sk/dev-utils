@@ -70,6 +70,8 @@ object HttpCodeGenerator {
             is HttpAuth.JwtBearer -> headers += "Authorization" to "Bearer <JWT>"
             is HttpAuth.Asap -> headers += "Authorization" to "Bearer <ASAP JWT>"
             HttpAuth.None -> Unit
+            is HttpAuth.OAuth2 -> headers += "Authorization" to "Bearer <OAuth 2.0 access token>"
+            is HttpAuth.BrowserCookie -> headers += "Cookie" to "<browser session cookies>"
         }
         val cookies = m.cookies.filter { it.enabled }
         if (cookies.isNotEmpty()) headers += "Cookie" to cookies.joinToString("; ") { "${it.name}=${it.value}" }

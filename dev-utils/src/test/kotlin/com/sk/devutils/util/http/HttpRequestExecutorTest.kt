@@ -75,6 +75,90 @@ class HttpRequestExecutorTest {
     private fun success(outcome: HttpOutcome): HttpResult = (outcome as HttpOutcome.Success).result
 
     @Test
+    fun `panel Traffic records actual redirect bodies methods headers and failures without mixing sessions`() {
+        server.createContext("/redirect") { ex ->
+            ex.responseHeaders.add("Location", "/echo")
+            ex.responseHeaders.add("X-Hop", "first")
+            respond(ex, 303, "redirect body".toByteArray())
+        }
+        server.createContext("/loop") { ex ->
+            ex.responseHeaders.add("Location", "/loop")
+            respond(ex, 302, "loop body".toByteArray())
+        }
+        val session = HttpClientSession(executor())
+        val first = TrafficInspectorModel()
+        val second = TrafficInspectorModel()
+        val original = HttpRequestModel(method = "POST", url = "$base/redirect", auth = HttpAuth.OAuth2("shared"),
+            body = HttpBody.Raw("request body"), version = HttpVersionChoice.HTTP_1_1)
+        val sent = session.send(original, allow, targetTraffic = first,
+            preparedModel = original.copy(auth = HttpAuth.Bearer("provided-access")))
+        assertTrue(sent.outcome is HttpOutcome.Success)
+        assertEquals(listOf(303, 200), sent.exchanges.map { it.status })
+        assertEquals(listOf("POST", "GET"), sent.exchanges.map { it.method })
+        assertEquals("$base/redirect", sent.exchanges.first().url)
+        assertEquals("redirect body", sent.exchanges.first().responseBody.asText())
+        assertEquals("first", sent.exchanges.first().responseHeaders.single { it.name.equals("X-Hop", true) }.value)
+        assertEquals("request body", sent.exchanges.first().requestBody.asText())
+        assertEquals(CappedBody.EMPTY, sent.exchanges.last().requestBody)
+        assertEquals("Bearer provided-access", sent.exchanges.last().requestHeaders.single { it.name.equals("Authorization", true) }.value)
+        assertEquals(HttpAuth.OAuth2("shared"), session.history.entries(true).single().request.auth)
+        assertEquals(0, session.traffic.store.size())
+        val failed = session.send(HttpRequestModel(url = "$base/loop", options = HttpRequestOptions(maxRedirects = 1)),
+            allow, targetTraffic = second)
+        assertEquals(FailureStage.REDIRECT, (failed.outcome as HttpOutcome.Failure).failure.stage)
+        assertEquals(listOf(302, 302, null), failed.exchanges.map { it.status })
+        assertEquals(2, first.store.size())
+        assertEquals(3, second.store.size())
+        assertTrue(failed.exchanges.last().failure!!.contains("REDIRECT"))
+        val unusedPort = java.net.ServerSocket(0).use { it.localPort }
+        val unreachable = "http://127.0.0.1:$unusedPort/target"
+        server.createContext("/unreachable") { ex ->
+            ex.responseHeaders.add("Location", unreachable)
+            respond(ex, 303, ByteArray(0))
+        }
+        val transport = session.send(original.copy(url = "$base/unreachable", auth = HttpAuth.Bearer("private-token")),
+            allow, targetTraffic = TrafficInspectorModel())
+        assertTrue(transport.outcome is HttpOutcome.Failure)
+        assertEquals(listOf(303, null), transport.exchanges.map { it.status })
+        assertEquals(unreachable, transport.exchanges.last().url)
+        assertEquals("GET", transport.exchanges.last().method)
+        assertFalse(transport.exchanges.last().requestHeaders.any { it.name.equals("Authorization", true) })
+    }
+
+    @Test
+    fun `persistence failure preserves the actual HTTP result and reports the save error`() {
+        val session = HttpClientSession(executor())
+        val path = Files.createTempDirectory("http-save-test").resolve("workspace.json")
+        try {
+            session.openWorkspace(path)
+            Files.createDirectory(path)
+            val result = session.send(HttpRequestModel(url = "$base/echo"), allow)
+            assertEquals(200, success(result.outcome).status)
+            assertTrue(result.workspaceFailure != null)
+            assertEquals(1, session.history.entries(true).size)
+        } finally {
+            Files.deleteIfExists(path)
+            Files.deleteIfExists(path.parent)
+        }
+    }
+
+    @Test
+    fun `environment snapshot keeps OAuth credentials and API target consistent during workspace edits`() {
+        val session = HttpClientSession(executor())
+        session.environments = EnvironmentSet(listOf(HttpEnvironment("Dev", listOf(
+            EnvVariable("base", "https://changed.example"), EnvVariable("token", "changed-token")
+        ))), "Dev")
+        val result = session.send(HttpRequestModel(url = "{{base}}/echo", auth = HttpAuth.Bearer("{{token}}"),
+            extractions = listOf(ExtractionRule("id", ExtractionSource.JsonPathSource("$.data.id")))), allow,
+            environmentName = "Dev", variablesSnapshot = mapOf("base" to base, "token" to "original-token"))
+        assertTrue(success(result.outcome).bodyText().contains("Bearer original-token"))
+        assertEquals("$base/echo", result.exchanges.single().url)
+        assertTrue(result.environmentChanged)
+        assertEquals("https://changed.example", session.environments.activeValues()["base"])
+        assertFalse("id" in session.environments.activeValues())
+    }
+
+    @Test
     fun `resolves variables auth query form body cookies assertions and extraction`() {
         val executor = executor()
         val model = HttpRequestModel(

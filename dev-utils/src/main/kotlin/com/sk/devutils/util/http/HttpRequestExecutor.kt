@@ -1,5 +1,8 @@
 package com.sk.devutils.util.http
 
+import com.sk.devutils.util.http.oauth.GatewaySessionManager
+import com.sk.devutils.util.http.oauth.OAuthGatewaySession
+
 import com.sk.cryptoutils.crypto.jose.JwtClaims
 import com.sk.cryptoutils.crypto.jose.JwtCreateRequest
 import com.sk.cryptoutils.crypto.jose.JwtMode
@@ -117,15 +120,18 @@ class HttpRequestExecutor(
         variables: Map<String, String> = emptyMap(),
         hook: HttpSafetyHook = HttpSafetyHook.DENY,
         cancel: CancellationToken = CancellationToken.NEVER,
-        listener: TransferListener = TransferListener.NONE
+        listener: TransferListener = TransferListener.NONE,
+        gatewaySession: OAuthGatewaySession? = null,
+        exchangeObserver: ((HttpExchange) -> Unit)? = null,
+        historyModel: HttpRequestModel = model
     ): HttpOutcome {
         val resolved = model.resolveWith(variables)
         val started = System.nanoTime()
-        val outcome = run(resolved, hook, cancel, listener)
+        val outcome = run(resolved, hook, cancel, listener, gatewaySession, exchangeObserver)
         val elapsed = (System.nanoTime() - started) / NANOS_PER_MILLI
         when (outcome) {
-            is HttpOutcome.Success -> history.record(model, outcome.result.status, null, elapsed)
-            is HttpOutcome.Failure -> history.record(model, null, outcome.failure, elapsed)
+            is HttpOutcome.Success -> history.record(historyModel, outcome.result.status, null, elapsed)
+            is HttpOutcome.Failure -> history.record(historyModel, null, outcome.failure, elapsed)
         }
         return outcome
     }
@@ -153,7 +159,9 @@ class HttpRequestExecutor(
         resolved: HttpRequestModel,
         hook: HttpSafetyHook,
         cancel: CancellationToken,
-        listener: TransferListener
+        listener: TransferListener,
+        gatewaySession: OAuthGatewaySession?,
+        exchangeObserver: ((HttpExchange) -> Unit)?
     ): HttpOutcome {
         invalidReason(resolved)?.let { return HttpOutcome.Failure(HttpFailure(FailureStage.INVALID_REQUEST, it), 0) }
         val policy = resolved.options.retry
@@ -162,7 +170,7 @@ class HttpRequestExecutor(
             attempt++
             try {
                 if (cancel.cancelled) return HttpOutcome.Failure(HttpFailure(FailureStage.CANCELLED, "Cancelled"), attempt)
-                val result = attemptOnce(resolved, hook, cancel, listener, attempt)
+                val result = attemptOnce(resolved, hook, cancel, listener, attempt, gatewaySession, exchangeObserver)
                 if (result.status in RETRY_STATUSES && attempt <= policy.count) {
                     pause(policy)
                     continue
@@ -192,18 +200,22 @@ class HttpRequestExecutor(
         hook: HttpSafetyHook,
         cancel: CancellationToken,
         listener: TransferListener,
-        attempt: Int
+        attempt: Int,
+        gatewaySession: OAuthGatewaySession?,
+        exchangeObserver: ((HttpExchange) -> Unit)?
     ): HttpResult {
         val started = System.nanoTime()
-        val prepared = prepare(resolved, cancel, listener, emptyMap(), download = false)
+        val prepared = prepare(resolved, cancel, listener, emptyMap(), download = false, gatewaySession = gatewaySession)
+        val gateway = gatewaySession?.takeIf { it.appliesTo(prepared.uri) }
         val core = HttpClientCore(resolved.options.toSettings(resolved.version, resolved.tls), guard)
         var buffer = ByteArrayOutputStream()
-        val response = send(core, prepared, resolved, hook) { _, _ ->
+        val response = send(core, prepared, resolved, hook, gateway, exchangeObserver) { _, _ ->
             buffer = ByteArrayOutputStream()
             CancellableOutputStream(buffer, cancel)
         }
+        val headers = gateway?.withoutSessionCookies(response.headers) ?: response.headers
         if (resolved.options.useCookieJar) {
-            cookieJar.store(response.finalUri, ResponseEvaluator.header(response.headers, "Set-Cookie"))
+            cookieJar.store(response.finalUri, ResponseEvaluator.header(headers, "Set-Cookie"))
         }
         val raw = buffer.toByteArray()
         val encodings = ResponseEvaluator.header(response.headers, "Content-Encoding")
@@ -213,12 +225,19 @@ class HttpRequestExecutor(
         } else {
             ContentDecoder.Decoded(raw, encodings)
         }
+        val redirectedToLogin = gateway != null && resolved.auth is HttpAuth.BrowserCookie && (response.status == 401 ||
+            response.finalUri != prepared.uri && (GatewaySessionManager.LOGIN_PATH.containsMatchIn(response.finalUri.rawPath.orEmpty()) ||
+                response.finalUri.host.orEmpty().contains("login", true)))
+        if (redirectedToLogin ||
+            gateway?.loginRequired(response.status, response.headers, decoded.bytes.toString(Charsets.UTF_8), expectsJson = false) == true) {
+            throw HttpCoreException(HttpCoreException.Kind.REFUSED, "gateway_login_required: ${OAuthGatewaySession.LOGIN_REQUIRED_MESSAGE}")
+        }
         val evaluation = ResponseEvaluator.evaluate(
-            resolved.assertions, resolved.extractions, response.status, response.headers, decoded.bytes
+            resolved.assertions, resolved.extractions, response.status, headers, decoded.bytes
         )
         return HttpResult(
             status = response.status,
-            headers = response.headers,
+            headers = headers,
             finalUri = response.finalUri,
             redirects = response.redirects,
             rawBody = raw,
@@ -237,10 +256,23 @@ class HttpRequestExecutor(
         prepared: PreparedRequest,
         resolved: HttpRequestModel,
         hook: HttpSafetyHook,
+        gatewaySession: OAuthGatewaySession? = null,
+        exchangeObserver: ((HttpExchange) -> Unit)? = null,
         sinkFor: (Int, Map<String, List<String>>) -> OutputStream
     ): CoreResponse {
         val auth = resolved.auth
-        val initial = coreRequest(prepared, emptyMap(), prepared.uri)
+        fun observed(request: CoreRequest): CoreRequest = request.copy(
+            requestCapture = CappedBody(prepared.body?.inMemory?.let { it.copyOf(minOf(it.size, HttpExchangeStore.BODY_CAP_BYTES)) } ?: ByteArray(0),
+                prepared.body?.length ?: 0),
+            exchangeObserver = exchangeObserver?.let { observer -> { exchange ->
+                val safeHeaders = gatewaySession?.withoutSessionCookies(exchange.responseHeaders.groupBy({ it.name }, { it.value }))
+                    ?.flatMap { (name, values) -> values.map { HttpField(name, it) } } ?: exchange.responseHeaders
+                observer(exchange.copy(responseHeaders = safeHeaders, requestHeaders = exchange.requestHeaders.map {
+                    if (gatewaySession != null && it.name.equals("Cookie", true)) it.copy(value = SecretMasker.MASK) else it
+                }))
+            } }
+        )
+        val initial = observed(coreRequest(prepared, emptyMap(), prepared.uri, gatewaySession))
         val request = if (auth is HttpAuth.OAuth1 || auth is HttpAuth.Hawk || auth is HttpAuth.EdgeGrid) {
             initial.copy(redirectSigner = { redirected ->
                 val headers = TreeMap<String, String>(String.CASE_INSENSITIVE_ORDER).apply { putAll(redirected.headers) }
@@ -252,6 +284,15 @@ class HttpRequestExecutor(
                 }
                 redirected.copy(headers = headers)
             })
+        } else if (auth is HttpAuth.BrowserCookie && gatewaySession != null) {
+            initial.copy(followRedirects = resolved.options.followRedirects, redirectSigner = { redirected ->
+                val headers = TreeMap<String, String>(String.CASE_INSENSITIVE_ORDER).apply {
+                    putAll(redirected.headers)
+                    remove("Cookie")
+                }
+                applyCookies(resolved, redirected.uri, headers, gatewaySession.takeIf { it.hasMatchingCookies(redirected.uri) })
+                redirected.copy(headers = headers)
+            })
         } else initial
         val first = core.execute(request, hook, sinkFor)
         if (auth is HttpAuth.Digest && first.status == HTTP_UNAUTHORIZED) {
@@ -261,7 +302,7 @@ class HttpRequestExecutor(
                     challenge, auth.username, auth.password, prepared.method, first.finalUri, prepared.body?.inMemory
                 )
                 return core.execute(
-                    coreRequest(prepared, mapOf("Authorization" to authorization), first.finalUri),
+                    observed(coreRequest(prepared, mapOf("Authorization" to authorization), first.finalUri, gatewaySession)),
                     hook,
                     sinkFor
                 )
@@ -270,12 +311,18 @@ class HttpRequestExecutor(
         return first
     }
 
-    private fun coreRequest(prepared: PreparedRequest, extra: Map<String, String>, uri: URI) = CoreRequest(
+    private fun coreRequest(
+        prepared: PreparedRequest,
+        extra: Map<String, String>,
+        uri: URI,
+        gatewaySession: OAuthGatewaySession? = null
+    ) = CoreRequest(
         uri = uri,
         method = prepared.method,
         headers = prepared.headers + extra,
         body = prepared.body?.publisher(),
-        hasCredentials = prepared.hasCredentials
+        hasCredentials = prepared.hasCredentials,
+        followRedirects = gatewaySession == null
     )
 
     private fun invalidReason(model: HttpRequestModel): String? = when {
@@ -289,10 +336,14 @@ class HttpRequestExecutor(
         cancel: CancellationToken,
         listener: TransferListener,
         extraHeaders: Map<String, String>,
-        download: Boolean
+        download: Boolean,
+        gatewaySession: OAuthGatewaySession? = null
     ): PreparedRequest {
         val auth = resolved.auth
         var uri = buildUri(resolved)
+        if (auth is HttpAuth.BrowserCookie) require(gatewaySession?.hasMatchingCookies(uri) == true) {
+            "Browser cookie authentication requires a verified browser session for this endpoint."
+        }
         if (auth is HttpAuth.ApiKey && auth.inQuery) uri = appendQuery(uri, auth.name, auth.value)
         var body = HttpBodyFactory.prepare(resolved.body, cancel, listener)
         val headers = TreeMap<String, String>(String.CASE_INSENSITIVE_ORDER)
@@ -316,7 +367,7 @@ class HttpRequestExecutor(
             }
         }
         applyAuthHeaders(auth, headers)
-        applyCookies(resolved, uri, headers)
+        applyCookies(resolved, uri, headers, gatewaySession)
         if (auth is HttpAuth.AwsSigV4) {
             val payload = AwsSigV4Signer.payloadHash(body?.inMemory ?: if (body == null) ByteArray(0) else null)
             headers.putAll(AwsSigV4Signer.sign(resolved.method, uri, headers, payload, auth, clock.instant()))
@@ -330,7 +381,8 @@ class HttpRequestExecutor(
         if (auth is HttpAuth.EdgeGrid) {
             headers["Authorization"] = edgeGridAuthorization(auth, resolved.method, uri, headers, body)
         }
-        return PreparedRequest(uri, resolved.method, headers, body, resolved.carriesCredentials())
+        return PreparedRequest(uri, resolved.method, headers, body,
+            resolved.carriesCredentials() || gatewaySession?.appliesTo(uri) == true)
     }
 
     private fun applyAuthHeaders(auth: HttpAuth, headers: MutableMap<String, String>) {
@@ -342,6 +394,8 @@ class HttpRequestExecutor(
             is HttpAuth.CustomHeader -> headers[auth.name] = auth.value
             is HttpAuth.JwtBearer -> headers["Authorization"] = "Bearer ${jwt(auth)}"
             is HttpAuth.Asap -> headers["Authorization"] = "Bearer ${jwt(auth.jwt, asap = true)}"
+            is HttpAuth.OAuth2 -> throw IllegalArgumentException("Resolve the global OAuth profile before executing this request.")
+            is HttpAuth.BrowserCookie -> Unit
             HttpAuth.None, is HttpAuth.Digest, is HttpAuth.AwsSigV4, is HttpAuth.OAuth1, is HttpAuth.Hawk,
             is HttpAuth.EdgeGrid -> Unit
         }
@@ -454,13 +508,19 @@ class HttpRequestExecutor(
         }
     }
 
-    private fun applyCookies(resolved: HttpRequestModel, uri: URI, headers: MutableMap<String, String>) {
+    private fun applyCookies(
+        resolved: HttpRequestModel,
+        uri: URI,
+        headers: MutableMap<String, String>,
+        gatewaySession: OAuthGatewaySession?
+    ) {
         val merged = linkedMapOf<String, String>()
         headers["Cookie"]?.let { merged.putAll(parseCookieHeader(it)) }
         if (resolved.options.useCookieJar) {
             cookieJar.headerFor(uri)?.let { merged.putAll(parseCookieHeader(it)) }
         }
         resolved.cookies.filter { it.enabled && it.name.isNotBlank() }.forEach { merged[it.name] = it.value }
+        if (gatewaySession?.appliesTo(uri) == true) merged.putAll(parseCookieHeader(gatewaySession.headerFor(uri)))
         if (merged.isNotEmpty()) headers["Cookie"] = merged.entries.joinToString("; ") { "${it.key}=${it.value}" }
     }
 
@@ -468,7 +528,7 @@ class HttpRequestExecutor(
         value.split(';').map { it.trim() }.filter { it.contains('=') }
             .associate { it.substringBefore('=') to it.substringAfter('=') }
 
-    private fun buildUri(model: HttpRequestModel): URI {
+    fun buildUri(model: HttpRequestModel): URI {
         val query = model.query.filter { it.enabled && it.name.isNotBlank() }.joinToString("&") {
             URLEncoder.encode(it.name, StandardCharsets.UTF_8) + "=" + URLEncoder.encode(it.value, StandardCharsets.UTF_8)
         }

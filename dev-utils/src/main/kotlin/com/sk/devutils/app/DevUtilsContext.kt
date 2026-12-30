@@ -92,6 +92,7 @@ class DevUtilsContext internal constructor(
         quietly("appearance") { appearanceService.shutdown() }
         quietly("executor") { executor.close() }
         quietly("engine") { engine.close() }
+        quietly("http-workspace") { httpSession?.flush() }
         quietly("session-writer") { sessionWriter.close() }
         quietly("notes") { notesRepository?.close() }
         quietly("presets") { presetService?.close() }

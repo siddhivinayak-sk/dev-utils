@@ -53,14 +53,57 @@ class HttpClientCore(
         var current = request
 
         while (true) {
-            screen(current, approvedHosts, hook)
-            val remaining = totalNanos - (System.nanoTime() - startedAt)
-            if (remaining <= 0) throw timeout()
-            val response = send(current, minOf(Duration.ofNanos(remaining), settings.requestTimeout))
+            val hopStarted = java.time.Instant.now()
+            val hopNanos = System.nanoTime()
+            val response = try {
+                screen(current, approvedHosts, hook)
+                val remaining = totalNanos - (System.nanoTime() - startedAt)
+                if (remaining <= 0) throw timeout()
+                send(current, minOf(Duration.ofNanos(remaining), settings.requestTimeout))
+            } catch (failure: HttpCoreException) {
+                current.exchangeObserver?.invoke(HttpExchange(
+                    startedAt = hopStarted, method = current.method, url = current.uri.toASCIIString(),
+                    requestHeaders = current.headers.map { HttpField(it.key, it.value) },
+                    requestBody = if (current.body == null) CappedBody.EMPTY else current.requestCapture,
+                    failure = failure.message, durationMillis = (System.nanoTime() - hopNanos) / 1_000_000, hop = hops.size
+                ))
+                throw failure
+            }
+            val headersNanos = System.nanoTime()
             val status = response.statusCode()
             val location = response.headers().firstValue("Location").orElse(null)
-            if (status in REDIRECT_STATUSES && location != null && settings.followRedirects) {
+            val follow = status in REDIRECT_STATUSES && location != null && settings.followRedirects && current.followRedirects
+            val remainingForBody = totalNanos - (System.nanoTime() - startedAt)
+            val sink = try {
+                if (follow) OutputStream.nullOutputStream() else sinkFor(status, response.headers().map())
+            } catch (e: IOException) {
                 closeQuietly(response.body())
+                throw HttpCoreException(HttpCoreException.Kind.IO, e.message ?: e.javaClass.simpleName, e)
+            }
+            val tls = tlsOf(response)
+            val capture = current.exchangeObserver?.let { ExchangeOutputStream(sink) }
+            val bytes = try {
+                if (follow && capture == null) {
+                    closeQuietly(response.body())
+                    0L
+                } else copyBody(response, capture ?: sink, remainingForBody, if (follow) Long.MAX_VALUE else settings.maxBodyBytes)
+            } finally {
+                if (capture != null) current.exchangeObserver.invoke(HttpExchange(
+                    startedAt = hopStarted, method = current.method, url = current.uri.toASCIIString(),
+                    httpVersion = if (response.version() == HttpClient.Version.HTTP_2) "HTTP/2" else "HTTP/1.1",
+                    requestHeaders = current.headers.map { HttpField(it.key, it.value) },
+                    requestBody = if (current.body == null) CappedBody.EMPTY else current.requestCapture,
+                    status = status, statusText = HttpStatusText.reason(status),
+                    responseHeaders = response.headers().map().flatMap { (name, values) -> values.map { HttpField(name, it) } },
+                    responseBody = capture.body(), durationMillis = (System.nanoTime() - hopNanos) / 1_000_000,
+                    hop = hops.size, redirect = status in REDIRECT_STATUSES && location != null, tls = tls,
+                    timing = ExchangeTiming(firstByteMillis = (headersNanos - hopNanos) / 1_000_000,
+                        downloadMillis = (System.nanoTime() - headersNanos) / 1_000_000),
+                    contentEncodings = response.headers().allValues("Content-Encoding").flatMap { it.split(',') }
+                        .map(String::trim).filter(String::isNotEmpty)
+                ))
+            }
+            if (follow) {
                 if (hops.size >= settings.maxRedirects) {
                     throw HttpCoreException(
                         HttpCoreException.Kind.REDIRECT,
@@ -72,15 +115,6 @@ class HttpClientCore(
                 current = redirected(current, target, status)
                 continue
             }
-            val remainingForBody = totalNanos - (System.nanoTime() - startedAt)
-            val sink = try {
-                sinkFor(status, response.headers().map())
-            } catch (e: IOException) {
-                closeQuietly(response.body())
-                throw HttpCoreException(HttpCoreException.Kind.IO, e.message ?: e.javaClass.simpleName, e)
-            }
-            val tls = tlsOf(response)
-            val bytes = copyBody(response, sink, remainingForBody)
             return CoreResponse(status, response.headers().map(), current.uri, hops.toList(), bytes, tls)
         }
     }
@@ -209,13 +243,14 @@ class HttpClientCore(
     private fun effectivePort(uri: URI): Int =
         if (uri.port >= 0) uri.port else if (uri.scheme.equals("https", ignoreCase = true)) HTTPS_PORT else HTTP_PORT
 
-    private fun copyBody(response: HttpResponse<InputStream>, sink: OutputStream, remainingNanos: Long): Long {
-        val max = settings.maxBodyBytes
+    private fun copyBody(response: HttpResponse<InputStream>, sink: OutputStream, remainingNanos: Long,
+        max: Long = settings.maxBodyBytes): Long {
         val declared = response.headers().firstValueAsLong("Content-Length")
         if (declared.isPresent && declared.asLong > max) {
             closeQuietly(response.body())
             throw sizeExceeded(max)
         }
+
         if (remainingNanos <= 0) {
             closeQuietly(response.body())
             throw timeout()
@@ -252,6 +287,23 @@ class HttpClientCore(
 
     private fun sizeExceeded(max: Long) =
         HttpCoreException(HttpCoreException.Kind.SIZE, "The response is larger than $max bytes")
+
+    private class ExchangeOutputStream(private val sink: OutputStream) : OutputStream() {
+        private val buffer = ByteArrayOutputStream()
+        private var total = 0L
+        override fun write(value: Int) {
+            sink.write(value)
+            if (buffer.size() < HttpExchangeStore.BODY_CAP_BYTES) buffer.write(value)
+            total++
+        }
+        override fun write(bytes: ByteArray, offset: Int, length: Int) {
+            sink.write(bytes, offset, length)
+            buffer.write(bytes, offset, minOf(length, HttpExchangeStore.BODY_CAP_BYTES - buffer.size()))
+            total += length
+        }
+        override fun flush() = sink.flush()
+        fun body() = CappedBody(buffer.toByteArray(), total)
+    }
 
     private fun timeout() = HttpCoreException(HttpCoreException.Kind.TIMEOUT, "The request timed out")
 

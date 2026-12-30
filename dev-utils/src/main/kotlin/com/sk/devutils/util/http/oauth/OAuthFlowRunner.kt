@@ -27,16 +27,10 @@ class OAuthFlowRunner(
     private val trace: (String) -> Unit = {},
     private val cancellation: CancellationToken = CancellationToken.NEVER
 ) {
-    fun discover(issuer: String): OAuthEndpoints {
-        val input = issuer.trim()
-        val supplied = URI.create(input)
-        val uri = if (supplied.path?.trimEnd('/')?.endsWith(DISCOVERY_PATH) == true) {
-            supplied
-        } else {
-            URI.create(input.trimEnd('/') + DISCOVERY_PATH)
-        }
+    fun discover(issuer: String, gatewaySession: OAuthGatewaySession? = null): OAuthEndpoints {
+        val uri = discoveryUri(issuer)
         val response = try {
-            fetch(CoreRequest(uri, "GET", mapOf("Accept" to "application/json")))
+            fetch(CoreRequest(uri, "GET", mapOf("Accept" to "application/json")), gatewaySession = gatewaySession)
         } catch (e: HttpCoreException) {
             throw OAuthException(null, "discovery_failed", e.message, e)
         }
@@ -183,13 +177,13 @@ class OAuthFlowRunner(
     fun revoke(config: OAuthClientConfig, token: String, hint: String = "access_token") {
         val url = config.revocationUrl ?: throw OAuthException(null, "missing_revocation_url")
         val response = post(config, url, linkedMapOf("token" to token, "token_type_hint" to hint))
-        if (response.status !in HTTP_OK_RANGE) throw failure(response.status, response.body)
+        if (response.status !in HTTP_OK_RANGE) throw failure(response.status, response.body, config.gatewaySession)
     }
 
     fun introspect(config: OAuthClientConfig, token: String): String {
         val url = config.introspectionUrl ?: throw OAuthException(null, "missing_introspection_url")
         val response = post(config, url, linkedMapOf("token" to token))
-        if (response.status !in HTTP_OK_RANGE) throw failure(response.status, response.body)
+        if (response.status !in HTTP_OK_RANGE) throw failure(response.status, response.body, config.gatewaySession)
         return String(response.body, Charsets.UTF_8)
     }
 
@@ -205,7 +199,7 @@ class OAuthFlowRunner(
         config.audience?.let { form["audience"] = it }
         config.resource?.let { form["resource"] = it }
         val response = post(config, url, form)
-        if (response.status !in HTTP_OK_RANGE) throw failure(response.status, response.body)
+        if (response.status !in HTTP_OK_RANGE) throw failure(response.status, response.body, config.gatewaySession)
         val node = readJson(response.body) ?: throw OAuthException(response.status, "invalid_device_response")
         return parseDeviceAuthorization(response.status, node)
     }
@@ -248,7 +242,7 @@ class OAuthFlowRunner(
         val form = linkedMapOf("grant_type" to DEVICE_GRANT_TYPE, "device_code" to authorization.deviceCode)
         val response = post(config, config.tokenUrl, form.withTokenExtras(config), tokenRequest = true)
         if (response.status in HTTP_OK_RANGE) return DevicePoll.Granted(parseTokens(config, response))
-        val error = failure(response.status, response.body)
+        val error = failure(response.status, response.body, config.gatewaySession)
         return when (error.error) {
             "authorization_pending" -> DevicePoll.Pending
             "slow_down" -> DevicePoll.SlowDown
@@ -263,7 +257,7 @@ class OAuthFlowRunner(
 
     private fun requestToken(config: OAuthClientConfig, form: LinkedHashMap<String, String>): OAuthTokenSet {
         val response = post(config, config.tokenUrl, form.withTokenExtras(config), tokenRequest = true)
-        if (response.status !in HTTP_OK_RANGE) throw failure(response.status, response.body)
+        if (response.status !in HTTP_OK_RANGE) throw failure(response.status, response.body, config.gatewaySession)
         return parseTokens(config, response)
     }
 
@@ -296,6 +290,9 @@ class OAuthFlowRunner(
                 if (name.equals("Authorization", true) || name.equals("Content-Type", true)) {
                     throw OAuthException(null, "reserved_token_header", name)
                 }
+                if (config.gatewaySession != null && name.equals("Cookie", true)) {
+                    throw OAuthException(null, "conflicting_gateway_cookie", "Remove Cookie from Token headers when using gateway session cookies.")
+                }
                 headers.keys.firstOrNull { it.equals(name, true) }?.let(headers::remove)
                 headers[name] = value
             }
@@ -314,7 +311,7 @@ class OAuthFlowRunner(
         val body = form.entries.joinToString("&") { "${formEncode(it.key)}=${formEncode(it.value)}" }
         val request = CoreRequest(uri, "POST", headers, HttpRequest.BodyPublishers.ofString(body), hasCredentials = true)
         return try {
-            val response = fetch(request, body)
+            val response = fetch(request, body, config.gatewaySession)
             Reply(response.response.status, response.body, ResponseEvaluator.header(response.response.headers, "Set-Cookie"))
         } catch (e: HttpCoreException) {
             throw OAuthException(null, "request_failed", e.message, e)
@@ -325,27 +322,48 @@ class OAuthFlowRunner(
         if (cancellation.cancelled || Thread.currentThread().isInterrupted) throw OAuthException(null, "cancelled")
     }
 
-    private fun fetch(request: CoreRequest, body: String = ""): com.sk.devutils.util.http.BufferedResponse {
+    private fun fetch(
+        request: CoreRequest,
+        body: String = "",
+        gatewaySession: OAuthGatewaySession? = null
+    ): com.sk.devutils.util.http.BufferedResponse {
         checkCancelled()
-        trace(buildString {
-            appendLine("${request.method} ${request.uri}")
-            request.headers.forEach { (name, value) -> appendLine("$name: $value") }
+        val session = gatewaySession?.takeIf { it.appliesTo(request.uri) }
+        val usesGateway = session != null
+        val outgoing = if (session != null) request.copy(
+            headers = request.headers + ("Cookie" to session.headerFor(request.uri)),
+            hasCredentials = true,
+            followRedirects = false
+        ) else request
+        val record: (String) -> Unit = { trace(gatewaySession?.redact(it) ?: it) }
+        record(buildString {
+            appendLine("${outgoing.method} ${outgoing.uri}")
+            outgoing.headers.forEach { (name, value) ->
+                appendLine("$name: ${if (usesGateway && name.equals("Cookie", true)) "[gateway cookies hidden]" else value}")
+            }
             appendLine()
             append(body)
         })
         return try {
-            core.fetch(request, hook).also { reply ->
-                trace(buildString {
+            core.fetch(outgoing, hook).also { reply ->
+                record(buildString {
                     reply.response.redirects.forEach { appendLine("REDIRECT ${it.status} ${it.uri}") }
                     appendLine("HTTP ${reply.response.status} ${reply.response.finalUri}")
-                    reply.response.headers.forEach { (name, values) -> values.forEach { appendLine("$name: $it") } }
+                    reply.response.headers.forEach { (name, values) ->
+                        values.forEach {
+                            appendLine("$name: ${if (usesGateway && name.equals("Set-Cookie", true)) "[gateway cookies hidden]" else it}")
+                        }
+                    }
                     appendLine()
                     append(reply.body.toString(Charsets.UTF_8))
                 })
                 checkCancelled()
+                if (session?.loginRequired(reply.response.status, reply.response.headers, reply.body.toString(Charsets.UTF_8)) == true) {
+                    throw OAuthException(reply.response.status, "gateway_login_required", OAuthGatewaySession.LOGIN_REQUIRED_MESSAGE)
+                }
             }
         } catch (failure: HttpCoreException) {
-            trace("ERROR ${failure.kind}: ${failure.message}")
+            record("ERROR ${failure.kind}: ${failure.message}")
             throw failure
         }
     }
@@ -356,9 +374,11 @@ class OAuthFlowRunner(
         }
     }
 
-    private fun failure(status: Int, body: ByteArray): OAuthException {
+    private fun failure(status: Int, body: ByteArray, gatewaySession: OAuthGatewaySession? = null): OAuthException {
         val node = readJson(body)
-        return OAuthException(status, node?.text("error") ?: "http_error", node?.text("error_description"))
+        val error = node?.text("error") ?: "http_error"
+        val description = node?.text("error_description")
+        return OAuthException(status, gatewaySession?.redact(error) ?: error, description?.let { gatewaySession?.redact(it) ?: it })
     }
 
     private fun readJson(body: ByteArray): JsonNode? =
@@ -403,19 +423,26 @@ class OAuthFlowRunner(
 
     private fun formEncode(value: String): String = URLEncoder.encode(value, Charsets.UTF_8)
 
-    private companion object {
-        const val DISCOVERY_PATH = "/.well-known/openid-configuration"
-        const val DEVICE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:device_code"
-        const val TOKEN_EXCHANGE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:token-exchange"
-        val PROTECTED_AUTHORIZATION_PARAMS = setOf(
+    companion object {
+        internal fun discoveryUri(issuer: String): URI {
+            val input = issuer.trim()
+            val supplied = URI.create(input)
+            return if (supplied.path?.trimEnd('/')?.endsWith(DISCOVERY_PATH) == true) supplied
+                else URI.create(input.trimEnd('/') + DISCOVERY_PATH)
+        }
+
+        private const val DISCOVERY_PATH = "/.well-known/openid-configuration"
+        private const val DEVICE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:device_code"
+        private const val TOKEN_EXCHANGE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:token-exchange"
+        private val PROTECTED_AUTHORIZATION_PARAMS = setOf(
             "response_type", "client_id", "redirect_uri", "state", "code_challenge", "code_challenge_method", "nonce"
         )
-        const val DEFAULT_DEVICE_INTERVAL_SECONDS = 5L
-        const val DEFAULT_DEVICE_EXPIRY_SECONDS = 600L
-        const val SLOW_DOWN_STEP_SECONDS = 5L
-        const val DEVICE_EXPIRED_DESCRIPTION = "The device code expired before the authorization finished"
-        const val DEVICE_DENIED_DESCRIPTION = "The user denied the authorization"
-        val HTTP_OK_RANGE = 200..299
+        private const val DEFAULT_DEVICE_INTERVAL_SECONDS = 5L
+        private const val DEFAULT_DEVICE_EXPIRY_SECONDS = 600L
+        private const val SLOW_DOWN_STEP_SECONDS = 5L
+        private const val DEVICE_EXPIRED_DESCRIPTION = "The device code expired before the authorization finished"
+        private const val DEVICE_DENIED_DESCRIPTION = "The user denied the authorization"
+        private val HTTP_OK_RANGE = 200..299
     }
 }
 

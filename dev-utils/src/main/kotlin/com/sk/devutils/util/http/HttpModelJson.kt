@@ -93,6 +93,8 @@ object HttpModelJson {
         val node = mapper.createObjectNode()
         when (auth) {
             HttpAuth.None -> node.put("type", "none")
+            is HttpAuth.OAuth2 -> node.put("type", "oauth2").put("profileId", auth.profileId)
+            is HttpAuth.BrowserCookie -> node.put("type", "browser-cookie").put("checkUrl", auth.checkUrl)
             is HttpAuth.Basic -> node.put("type", "basic").put("username", auth.username).put("password", auth.password)
             is HttpAuth.Bearer -> node.put("type", "bearer").put("token", auth.token)
             is HttpAuth.ApiKey -> node.put("type", "apikey").put("name", auth.name).put("value", auth.value)
@@ -132,6 +134,8 @@ object HttpModelJson {
     private fun readAuth(node: JsonNode?): HttpAuth {
         if (node == null) return HttpAuth.None
         return when (text(node, "type")) {
+            "oauth2" -> HttpAuth.OAuth2(text(node, "profileId"))
+            "browser-cookie" -> HttpAuth.BrowserCookie(text(node, "checkUrl"))
             "basic" -> HttpAuth.Basic(text(node, "username"), text(node, "password"))
             "bearer" -> HttpAuth.Bearer(text(node, "token"))
             "apikey" -> HttpAuth.ApiKey(text(node, "name"), text(node, "value"), node.get("inQuery")?.asBoolean() ?: false)

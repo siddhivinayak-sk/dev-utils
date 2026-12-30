@@ -77,6 +77,18 @@ class HttpClientCoreTest {
     }
 
     @Test
+    fun `a request can disable redirects without overriding the client redirect policy`() {
+        val client = core()
+        val request = CoreRequest(URI.create("$base/hop"), followRedirects = false)
+        val response = client.fetch(request, HttpSafetyHook.ALLOW)
+        assertEquals(302, response.response.status)
+        assertTrue(response.response.redirects.isEmpty())
+        assertEquals(200, client.fetch(request.copy(followRedirects = true), HttpSafetyHook.ALLOW).response.status)
+        assertEquals(302, core(HttpClientSettings(followRedirects = false))
+            .fetch(request.copy(followRedirects = true), HttpSafetyHook.ALLOW).response.status)
+    }
+
+    @Test
     fun `plain http with credentials asks for confirmation`() {
         val seen = mutableListOf<HttpWarning>()
         core(HttpClientSettings(guardPrivateAddresses = false))

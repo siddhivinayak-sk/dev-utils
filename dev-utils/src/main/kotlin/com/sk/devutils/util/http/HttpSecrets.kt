@@ -53,6 +53,8 @@ object SecretMasker {
 
     fun mask(auth: HttpAuth): HttpAuth = when (auth) {
         HttpAuth.None -> auth
+        is HttpAuth.OAuth2 -> auth
+        is HttpAuth.BrowserCookie -> auth.copy(checkUrl = maskUrl(auth.checkUrl))
         is HttpAuth.Basic -> auth.copy(password = mask(auth.password))
         is HttpAuth.Bearer -> auth.copy(token = mask(auth.token))
         is HttpAuth.ApiKey -> auth.copy(value = mask(auth.value))

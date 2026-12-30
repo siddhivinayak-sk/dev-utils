@@ -112,6 +112,11 @@ class SseSession(
 
     fun awaitDone(timeoutMillis: Long): Boolean = done.await(timeoutMillis, TimeUnit.MILLISECONDS)
 
+    fun clearLog() {
+        log.clear()
+        nonStream = null
+    }
+
     override fun close() {
         stop()
         awaitDone(CLOSE_WAIT_MILLIS)

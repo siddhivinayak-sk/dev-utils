@@ -200,6 +200,8 @@ object PostmanExporter {
         }
         when (auth) {
             HttpAuth.None -> Unit
+            is HttpAuth.OAuth2 -> report.ignored(path, "Global OAuth profile references require Dev Utils workspace export")
+            is HttpAuth.BrowserCookie -> report.ignored(path, "Browser cookie authentication is not exported to Postman")
             is HttpAuth.Basic -> block("basic", "username" to auth.username, "password" to auth.password)
             is HttpAuth.Bearer -> block("bearer", "token" to auth.token)
             is HttpAuth.ApiKey -> block("apikey", "key" to auth.name, "value" to auth.value, "in" to if (auth.inQuery) "query" else "header")

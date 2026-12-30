@@ -50,6 +50,11 @@ class HttpHistory(private val maxEntries: Int = DEFAULT_MAX_ENTRIES) {
 
     @Synchronized
     fun save(path: Path, includeSecrets: Boolean = false) {
+        writeText(path, toJson(includeSecrets).toPrettyString())
+    }
+
+    @Synchronized
+    fun toJson(includeSecrets: Boolean = false): com.fasterxml.jackson.databind.node.ObjectNode {
         val root = HttpModelJson.mapper.createObjectNode()
         root.put("format", HISTORY_FORMAT)
         val array = root.putArray("entries")
@@ -61,12 +66,17 @@ class HttpHistory(private val maxEntries: Int = DEFAULT_MAX_ENTRIES) {
             entry.failure?.let { node.put("failureStage", it.stage.name).put("failureMessage", it.message) }
             node.set<com.fasterxml.jackson.databind.JsonNode>("request", HttpModelJson.toJson(entry.request, includeSecrets))
         }
-        writeText(path, root.toPrettyString())
+        return root
     }
 
     @Synchronized
     fun load(path: Path) {
         val root = HttpModelJson.mapper.readTree(Files.readString(path, StandardCharsets.UTF_8))
+        readJson(root)
+    }
+
+    @Synchronized
+    fun readJson(root: com.fasterxml.jackson.databind.JsonNode) {
         require(root.get("format")?.asText() == HISTORY_FORMAT) { "Not a Dev Utils HTTP history file" }
         items.clear()
         root.get("entries")?.forEach { node ->
@@ -128,7 +138,7 @@ object CollectionFiles {
         return HttpCollection(root.get("name")?.asText().orEmpty(), root.get("items")?.map(::readItem).orEmpty())
     }
 
-    private fun itemJson(item: CollectionItem, includeSecrets: Boolean): com.fasterxml.jackson.databind.node.ObjectNode {
+    internal fun itemJson(item: CollectionItem, includeSecrets: Boolean): com.fasterxml.jackson.databind.node.ObjectNode {
         val node = HttpModelJson.mapper.createObjectNode()
         when (item) {
             is CollectionItem.Folder -> {
@@ -144,7 +154,7 @@ object CollectionFiles {
         return node
     }
 
-    private fun readItem(node: com.fasterxml.jackson.databind.JsonNode): CollectionItem =
+    internal fun readItem(node: com.fasterxml.jackson.databind.JsonNode): CollectionItem =
         if (node.get("type")?.asText() == "folder") {
             CollectionItem.Folder(node.get("name")?.asText().orEmpty(), node.get("items")?.map(::readItem).orEmpty())
         } else {

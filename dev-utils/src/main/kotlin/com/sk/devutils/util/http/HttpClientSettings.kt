@@ -65,7 +65,10 @@ data class CoreRequest(
     val headers: Map<String, String> = emptyMap(),
     val body: HttpRequest.BodyPublisher? = null,
     val hasCredentials: Boolean = false,
-    val redirectSigner: ((CoreRequest) -> CoreRequest)? = null
+    val redirectSigner: ((CoreRequest) -> CoreRequest)? = null,
+    val followRedirects: Boolean = true,
+    val exchangeObserver: ((HttpExchange) -> Unit)? = null,
+    val requestCapture: CappedBody = CappedBody.EMPTY
 )
 
 data class RedirectHop(val uri: URI, val status: Int)

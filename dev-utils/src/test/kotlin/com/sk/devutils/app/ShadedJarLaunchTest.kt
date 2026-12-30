@@ -7,6 +7,8 @@ import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.test.assertFalse
+import kotlin.test.assertSame
 import kotlin.test.fail
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.io.TempDir
@@ -21,6 +23,28 @@ class ShadedJarLaunchTest {
 
     @TempDir
     lateinit var workDirectory: Path
+
+    @Test
+    fun `isolated gateway helper launches from shaded jar and reports headless failure privately`() {
+        val jar = shadedJar()
+        val cookieHandler = java.net.CookieHandler.getDefault()
+        val profile = Files.createDirectory(workDirectory.resolve("gateway-profile"))
+        val process = ProcessBuilder(javaExecutable().toString(), NATIVE_ACCESS, "-Djava.awt.headless=true",
+            "-cp", jar.toString(), "com.sk.devutils.util.http.oauth.GatewayLoginBrowser",
+            "https://gateway.example/auth/.well-known/openid-configuration", profile.toString())
+            .redirectError(ProcessBuilder.Redirect.DISCARD).start()
+        try {
+            assertTrue(process.waitFor(VERSION_TIMEOUT_SECONDS, TimeUnit.SECONDS), "Gateway helper did not exit.")
+            assertEquals(0, process.exitValue())
+            val result = com.sk.devutils.util.http.HttpModelJson.mapper.readTree(process.inputStream.readNBytes(64 * 1024))
+            assertFalse(result.path("ok").asBoolean())
+            assertEquals("gateway_browser_failed", result.path("error").asText())
+            assertFalse(result.has("cookies"))
+            assertSame(cookieHandler, java.net.CookieHandler.getDefault())
+        } finally {
+            if (process.isAlive) process.destroyForcibly().waitFor(KILL_WAIT_SECONDS, TimeUnit.SECONDS)
+        }
+    }
 
     @Test
     fun `version option prints the single version line and exits 0`() {
